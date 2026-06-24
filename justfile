@@ -14,7 +14,7 @@ vm *args:
 
 # Boot in VM with VNC display
 vnc *args:
-    {{M}} vm --qemu-args='-vnc :0 -device virtio-gpu-pci' {{ args }}
+    {{M}} vm --qemu-args='-vnc :0 -vga virtio' {{ args }}
 
 # Boot in VM with SPICE display
 spice *args:
