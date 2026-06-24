@@ -1,4 +1,4 @@
-# ParticleOS Justfile — wraps uv run mkosi
+# Operator Justfile — wraps uv run mkosi
 
 M := "uv run mkosi"
 
