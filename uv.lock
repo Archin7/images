@@ -1,0 +1,19 @@
+version = 1
+revision = 3
+requires-python = ">=3.13"
+
+[[package]]
+name = "mkosi"
+version = "26"
+source = { git = "https://github.com/systemd/mkosi.git#bdd341ff9bae876fb8354f20caefa0ff0b69ea07" }
+
+[[package]]
+name = "playos"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "mkosi" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "mkosi", git = "https://github.com/systemd/mkosi.git" }]
