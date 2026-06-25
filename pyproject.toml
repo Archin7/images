@@ -9,4 +9,4 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-mkosi = { git = "https://github.com/systemd/mkosi.git" }
+mkosi = { path = "vendor/mkosi" }

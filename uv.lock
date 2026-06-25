@@ -5,7 +5,11 @@ requires-python = ">=3.13"
 [[package]]
 name = "mkosi"
 version = "26"
-source = { git = "https://github.com/systemd/mkosi.git#bdd341ff9bae876fb8354f20caefa0ff0b69ea07" }
+source = { directory = "vendor/mkosi" }
+
+[package.metadata]
+requires-dist = [{ name = "pefile", marker = "extra == 'bootable'", specifier = ">=2021.9.3" }]
+provides-extras = ["bootable"]
 
 [[package]]
 name = "playos"
@@ -16,4 +20,4 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "mkosi", git = "https://github.com/systemd/mkosi.git" }]
+requires-dist = [{ name = "mkosi", directory = "vendor/mkosi" }]
