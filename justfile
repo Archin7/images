@@ -34,6 +34,7 @@ update:
 
 # Clean build artifacts
 clean:
+    rm -rf mkosi.output/*.tpmstate
     {{M}} -f clean
 
 # Clean everything (including cache)
