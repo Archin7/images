@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+#
+# Hide ParticleOS system partitions from udisks2 and desktop file managers.
+# These are internal immutability partitions — never user-mountable.
+
+SUBSYSTEM!="block", GOTO="operator_hide_system_parts_end"
+
+# Partition type UUIDs from the Discoverable Partitions Specification
+
+# usr partition (arch-specific types)
+ENV{ID_PART_ENTRY_TYPE}=="75250d76-8cc6-458e-bd66-bd47cc81a812", ENV{UDISKS_SYSTEM}="1"  # usr-x86
+ENV{ID_PART_ENTRY_TYPE}=="8484680c-9521-48c6-9c11-b0720656f69e", ENV{UDISKS_SYSTEM}="1"  # usr-x86-64
+ENV{ID_PART_ENTRY_TYPE}=="0933cefe-d79c-4c2d-abc9-5d3f2a0b34c3", ENV{UDISKS_SYSTEM}="1"  # usr-arm
+ENV{ID_PART_ENTRY_TYPE}=="e7b34dd9-b83c-4ae2-b312-7e10b9ec1b8d", ENV{UDISKS_SYSTEM}="1"  # usr-arm64
+ENV{ID_PART_ENTRY_TYPE}=="bdf3d36b-11a1-4878-b1a1-1c2a20bdfc2e", ENV{UDISKS_SYSTEM}="1"  # usr-ia64
+ENV{ID_PART_ENTRY_TYPE}=="e13b0c16-5b55-41b7-a6d6-52c40c08fb0d", ENV{UDISKS_SYSTEM}="1"  # usr-riscv32
+ENV{ID_PART_ENTRY_TYPE}=="fda1c991-ec27-4f51-90c8-ff4cbc6e6864", ENV{UDISKS_SYSTEM}="1"  # usr-riscv64
+
+# usr-verity and usr-verity-sig partitions (architecture-independent)
+ENV{ID_PART_ENTRY_TYPE}=="77ff5f63-e7b3-4634-acf4-1565b864c2e6", ENV{UDISKS_SYSTEM}="1"  # usr-verity
+ENV{ID_PART_ENTRY_TYPE}=="e7bb33fb-06cf-4e81-8273-e543b413e2e2", ENV{UDISKS_SYSTEM}="1"  # usr-verity-sig
+
+LABEL="operator_hide_system_parts_end"
