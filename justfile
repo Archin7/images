@@ -39,7 +39,8 @@ clean:
 
 # Clean everything (including cache)
 distclean:
-    {{M}} -f clean --all
+    {{M}} -f clean
+    rm -rf mkosi.cache/
 
 # Show config summary
 summary:

@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# Pre-warm systemd-homed user records so the first login attempt succeeds.
+# Works around systemd#20619 — first PAM auth silently drops password before
+# the homed user record is cached in memory.
+
+[Unit]
+Description=Pre-warm systemd-homed user records
+After=systemd-homed.service
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/bash -c 'for u in $$(busctl call org.freedesktop.home1 /org/freedesktop/home1 org.freedesktop.home1.Manager ListHomes --json=pretty 2>/dev/null | jq -r ".data.[].[].[0]"); do busctl call org.freedesktop.home1 /org/freedesktop/home1 org.freedesktop.home1.Manager GetUserRecordJSON s $$u --json=off >/dev/null 2>&1; done'
+
+[Install]
+WantedBy=multi-user.target

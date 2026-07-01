@@ -30,3 +30,6 @@ disable ssh.service
 enable sshd.socket
 enable ssh.socket
 enable sshd-keygen.service
+
+# Pre-warm homed user records before display manager starts
+enable homed-prewarm.service
