@@ -7,35 +7,3 @@ set -e
 mkdir -p "$BUILDROOT/usr/share/factory/"
 cp --archive --no-target-directory --update=none "$BUILDROOT/etc" "$BUILDROOT/usr/share/factory/etc"
 ln -sr "$BUILDROOT/usr" "$BUILDROOT/usr/share/factory/usr"
-
-# Generate a tmpfiles config that symlinks everything from factory/etc into /etc.
-# This avoids maintaining a manual whitelist that breaks whenever new packages
-# are added to the image.
-cat >"$BUILDROOT/usr/lib/tmpfiles.d/etc.conf" <<EOF
-# SPDX-License-Identifier: LGPL-2.1-or-later
-# Auto-generated — symlinks all of /etc from /usr/share/factory/etc.
-L+ /etc/mtab - - - - ../proc/self/mounts
-$(find "$BUILDROOT/etc" -mindepth 1 -maxdepth 1 \
-    -not -name .updated \
-    -not -name mtab \
-    -not -name machine-id \
-    -not -name resolv.conf \
-    -not -name adjtime \
-    -not -name passwd \
-    -not -name 'passwd-*' \
-    -not -name shadow \
-    -not -name 'shadow-*' \
-    -not -name group \
-    -not -name 'group-*' \
-    -not -name gshadow \
-    -not -name 'gshadow-*' \
-    -not -name subuid \
-    -not -name subgid \
-    -not -name credstore \
-    -not -name credstore.encrypted \
-    -printf 'L /etc/%P\n')
-$(find "$BUILDROOT/etc" -mindepth 2 -maxdepth 2 \
-    -not -name .updated \
-    -not -name '*.lock' \
-    -printf 'L /etc/%P\n')
-EOF
