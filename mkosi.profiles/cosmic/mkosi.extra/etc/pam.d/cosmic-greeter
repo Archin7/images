@@ -2,9 +2,7 @@
 auth       substack    system-auth
 auth       include     postlogin
 
-account    required    pam_sepermit.so
-account    required    pam_nologin.so
-account    include     system-auth
+account    required    pam_permit.so
 
 password   include     system-auth
 
