@@ -30,49 +30,6 @@ To install software, users can go through one of three main methods:
 
 This repository hosts the mkosi configurations for Operator.
 
-## License
-
-Operator is an explicitly ideological project in the service of Free Software.
-
-Free Software is not a matter of price, but of freedom. It is the idea that the
-operator of a given system has the natural right to use, modify and share their
-code. In operating systems such as Microsoft Windows, you are restricted by law
-from studying the source code: men with guns will come to your home and take you
-away for releasing your changes, while they themselves rely on the work of many
-thousands of permissive and unpaid maintainers.
-
-Free Software is not a matter of practicality either. Often, we must accept that
-much of the software of the modern world is built to restrict our freedom and
-thus must reject their usage, making our lives harder in the short run in the
-service of personal virtue - though in many cases, there exist Free programs
-which perform similarly or even better to proprietary counterparts, and without
-creating a culture of dependency on a given maintaining entity.
-
-However, there are some programs without which any kind of computing is made
-impossible or at least significantly harder, primarily coming in the form of
-microcode, device drivers or firmware. Pragmatism must unfortunately win here
-over software freedom: without them, Operator simply would not run on the vast
-majority of devices.
-
----
-
-This project is based on [ParticleOS](https://github.com/systemd/particleos),
-which is originally licensed under the GNU Lesser General Public License 2.1.
-The Operator Project invokes LGPL§3 to relicense the Library under the terms of
-the GNU General Public License 3.0 in order to ensure the work is as copylefted
-as possible under law.
-
-**The ISO images, configurations and all other code works under the Operator
-project are licensed under the [GNU General Public License 3.0](./LICENSE-V3).**
-This means that you have a non-revocable, non-exclusive right to use the system,
-read and modify the code, share copies and share your modified copies.
-
-To the extent possible under law, [the copyrights and related or neighboring
-rights to the documentation and art assets are fully waived](https://creativecommons.org/publicdomain/zero/1.0/).
-
-Software used inside Operator which is not a part of the Operator Project are
-licensed under their own licenses.
-
 ## Building
 
 The Operator image is built using [mkosi](https://github.com/systemd/mkosi).
@@ -155,4 +112,47 @@ Install with `uv sync`.
 | `just vm` | Boot via serial console |
 | `just vnc` | Boot with VNC on `:0` (`-vga virtio`) |
 | `just ssh` | SSH into running VM |
+
+## License
+
+Operator is an explicitly ideological project in the service of Free Software.
+
+Free Software is not a matter of price, but of freedom. It is the idea that the
+operator of a given system has the natural right to use, modify and share their
+code. In operating systems such as Microsoft Windows, you are restricted by law
+from studying the source code: men with guns will come to your home and take you
+away for releasing your changes, while they themselves rely on the work of many
+thousands of permissive and unpaid maintainers.
+
+Free Software is not a matter of practicality either. Often, we must accept that
+much of the software of the modern world is built to restrict our freedom and
+thus must reject their usage, making our lives harder in the short run in the
+service of personal virtue - though in many cases, there exist Free programs
+which perform similarly or even better to proprietary counterparts, and without
+creating a culture of dependency on a given maintaining entity.
+
+However, there are some programs without which any kind of computing is made
+impossible or at least significantly harder, primarily coming in the form of
+microcode, device drivers or firmware. Pragmatism must unfortunately win here
+over software freedom: without them, Operator simply would not run on the vast
+majority of devices.
+
+---
+
+This project is based on [ParticleOS](https://github.com/systemd/particleos),
+which is originally licensed under the GNU Lesser General Public License 2.1.
+The Operator Project invokes LGPL§3 to relicense the Library under the terms of
+the GNU General Public License 3.0 in order to ensure the work is as copylefted
+as possible under law.
+
+**The ISO images, configurations and all other code works under the Operator
+project are licensed under the [GNU General Public License 3.0](./LICENSE-V3).**
+This means that you have a non-revocable, non-exclusive right to use the system,
+read and modify the code, share copies and share your modified copies.
+
+To the extent possible under law, [the copyrights and related or neighboring
+rights to the documentation and art assets are fully waived](https://creativecommons.org/publicdomain/zero/1.0/).
+
+Software used inside Operator which is not a part of the Operator Project are
+licensed under their own licenses.
 
