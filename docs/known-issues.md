@@ -42,11 +42,11 @@ See `docs/auth.md` for details on the PAM mechanism.
 
 **Symptom**: Every login attempt fails with "Password is incorrect" even though it's right.
 
-**Root cause**: The `mkosi.credentials/home.create.particleos` file used MD5 crypt (`$1$` prefix).
+**Root cause**: The `mkosi.credentials/home.create.oper` file used MD5 crypt (`$1$` prefix).
 Fedora 44's libxcrypt drops support for MD5 hashes — `crypt()` returns NULL, so systemd-homed
 can never verify the password.
 
-**Fix**: Changed to SHA512 (`$6$` prefix). Generate with `openssl passwd -6 particleos`.
+**Fix**: Changed to SHA512 (`$6$` prefix). Generate with `openssl passwd -6 oper`.
 
 ## Missing /etc config files (services failing at boot)
 
@@ -95,7 +95,7 @@ Attempted workarounds that were tried and discarded:
   instead of JSON secret), always silently failed
 - `homed-prewarm.service` as root with correct JSON — pre-activation doesn't fix the
   session-phase issue because greetd opens the session BEFORE any pre-warming can run
-- `su particleos` as root — uses `pam_rootok.so`, bypasses password auth and never calls homed
+- `su oper` as root — uses `pam_rootok.so`, bypasses password auth and never calls homed
 - `login` from a systemd service — requires a real TTY
 - Pre-warming via `GetUserRecordByName` in the greeter wrapper — loads the user record
   into homed's cache but doesn't store a LUKS key token, so session-phase still prompts

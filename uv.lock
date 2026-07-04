@@ -12,7 +12,7 @@ requires-dist = [{ name = "pefile", marker = "extra == 'bootable'", specifier = 
 provides-extras = ["bootable"]
 
 [[package]]
-name = "playos"
+name = "operator-linux"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

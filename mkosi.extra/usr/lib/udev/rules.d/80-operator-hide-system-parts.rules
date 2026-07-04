@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
-# Hide ParticleOS system partitions from udisks2 and desktop file managers.
+# Hide Operator system partitions from udisks2 and desktop file managers.
 # These are internal immutability partitions — never user-mountable.
 
 SUBSYSTEM!="block", GOTO="operator_hide_system_parts_end"
