@@ -1,0 +1,13 @@
+// Allow wheel group members to perform common system actions
+// without re-authentication.
+
+polkit.addRule(function(action, subject) {
+    if (subject.isInGroup("wheel") && (
+        action.id == "org.freedesktop.timedate1.set-timezone" ||
+        action.id == "org.freedesktop.timedate1.set-ntp" ||
+        action.id == "org.freedesktop.hostname1.set-hostname" ||
+        action.id == "org.freedesktop.locale1.set-locale"
+    )) {
+        return polkit.Result.YES;
+    }
+});
