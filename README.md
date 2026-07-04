@@ -1,22 +1,81 @@
-# ⸭ Operator
+# Operator
 
-Operator is a fully customizable immutable distribution implementing the
-concepts described in
-[Fitting Everything Together](https://0pointer.net/blog/fitting-everything-together.html).
+Operator is a pragmatic, high-stability Linux® based operating system.
 
-Note that Operator is still in development, and we don't provide any backwards
-compatibility guarantees at all.
+Operator comes with a desktop (Operator D) and server variant (Operator S). It
+is designed to be infinitely hackable while retaining all security and stability
+guarantees.
 
-The crucial difference that makes Operator unique compared to other immutable
-distributions is that users build the Operator image themselves and sign it
-with their own keys instead of installing vendor signed images. This allows
-configuring the image to your liking by having full control over which
-distribution is used as the base and which packages are installed into the
-image.
+Like systems such as MacOS or Android, there is a meaningful difference between
+system software and application software due to the system being distributed as
+an image, rather than as individual packages.
+
+To install software, users can go through one of three main methods:
+1. Installing it via Flatpak (preferred)
+2. Installing it within a `systemd-nspawn` container
+3. Extending the system directly using `systemd-sysext`
+
+## Principles
+
+1. Forgiving. If a competent administrator accidentally bricks their Operator
+   installation, it's the system's fault.
+2. Same everywhere. Every Operator machine on the same release runs the same set
+   of core packages and system software.
+3. Low maintenance. A well-configured (or default) Operator machine should
+   require little intervention to continue running.
+4. Freedom. Operator is Free Software, and as such, an operator may use it as
+   they please.
+
+## Repository
+
+This repository hosts the mkosi configurations for Operator.
+
+## License
+
+Operator is an explicitly ideological project in the service of Free Software.
+
+Free Software is not a matter of price, but of freedom. It is the idea that the
+operator of a given system has the natural right to use, modify and share their
+code. In operating systems such as Microsoft Windows, you are restricted by law
+from studying the source code: men with guns will come to your home and take you
+away for releasing your changes, while they themselves rely on the work of many
+thousands of permissive and unpaid maintainers.
+
+Free Software is not a matter of practicality either. Often, we must accept that
+much of the software of the modern world is built to restrict our freedom and
+thus must reject their usage, making our lives harder in the short run in the
+service of personal virtue - though in many cases, there exist Free programs
+which perform similarly or even better to proprietary counterparts, and without
+creating a culture of dependency on a given maintaining entity.
+
+However, there are some programs without which any kind of computing is made
+impossible or at least significantly harder, primarily coming in the form of
+microcode, device drivers or firmware. Pragmatism must unfortunately win here
+over software freedom: without them, Operator simply would not run on the vast
+majority of devices.
+
+---
+
+This project is based on [ParticleOS](https://github.com/systemd/particleos),
+which is originally licensed under the GNU Lesser General Public License 2.1.
+The Operator Project invokes LGPL§3 to relicense the Library under the terms of
+the GNU General Public License 3.0 in order to ensure the work is as copylefted
+as possible under law.
+
+**The ISO images, configurations and all other code works under the Operator
+project are licensed under the [GNU General Public License 3.0](./LICENSE-V3).**
+This means that you have a non-revocable, non-exclusive right to use the system,
+read and modify the code, share copies and share your modified copies.
+
+To the extent possible under law, [the copyrights and related or neighboring
+rights to the documentation and art assets are fully waived](https://creativecommons.org/publicdomain/zero/1.0/).
+
+Software used inside Operator which is not a part of the Operator Project are
+licensed under their own licenses.
+
+## Building
 
 The Operator image is built using [mkosi](https://github.com/systemd/mkosi).
-You will need to install the current main branch of mkosi to build current
-Operator images.
 
 First, configure the distribution and release in `mkosi.local.conf`:
 
@@ -26,8 +85,7 @@ Distribution=fedora
 Release=44
 ```
 
-Third, make sure a recent enough systemd is available. For that, clone the
-systemd repository and build the latest version:
+Make sure a recent enough systemd is available. Clone the systemd repository and build the latest version:
 
 ```sh
 git clone https://github.com/systemd/systemd
@@ -43,77 +101,7 @@ Then configure the build in `mkosi.local.conf`:
 ExtraSearchPaths=../systemd/build
 ```
 
-Make sure the distribution and release in `mkosi.local.conf` are identical in the
-systemd checkout and the Operator checkout.
-
-To build a newer systemd, run `git pull` in the systemd repository followed by
- `mkosi -f sandbox -- meson compile -C build` and `mkosi -t none`.
-
-## Signing keys
-
-Operator images are signed for Secure Boot with the user's keys. To generate a new key,
-run `mkosi genkey`. The key must be stored safely, it will be required to sign updates.
-
-The key can be stored in a smartcard. Then you have to set the key in `mkosi.local.conf`:
-
-```
-[Validation]
-SecureBootKey=pkcs11:object=Private key 1;type=private
-SecureBootKeySource=provider:pkcs11
-SignExpectedPcrKey=pkcs11:object=Private key 1;type=private
-SignExpectedPcrKeySource=provider:pkcs11
-VerityKey=pkcs11:object=Private key 1;type=private
-VerityKeySource=provider:pkcs11
-```
-
-With a YubiKey you can generate a key and certificate in PIV:
-
-## Dracut
-
-Operator supports multiple initrds, which allows tailoring the
-initramfs to the deployment. The `live` UKI profile (`ID=live`) uses the
-`mkosi-initrd` initrd which only includes the minimal kernel modules needed for
-live boots. The `install` UKI profile uses the `mkosi-initrd` initrd as well.
-
-The default initrd is built by dracut as part of the Operator image build and
-includes all kernel modules from the kernel package plus `systemd-timedated`,
-`dbus`, and `nss-systemd`. It's used for the install target system and for VMs
-via `mkosi.vm`.
-
-## License
-
-The build scripts and configurations are LGPL-2.1-or-later (same as mkosi).
-The resulting image contains packages under various licenses (GPL, MIT, etc.).
-
-## COSMIC desktop
-
-To build with the COSMIC desktop, enable the `desktop` and `cosmic` profiles in
-`mkosi.local.conf`:
-
-```
-[Config]
-Profiles=desktop,cosmic
-```
-
-You also need to the COSMIC user environment packages from the `copr` repository
-`@ryanabx/cosmic-epoch`. Enable the repository in `mkosi.local.conf`:
-
-```
-[Distribution]
-Repositories=cosmic-epoch
-```
-
-The repository is defined in `mkosi.repos/cosmic/mkosi-simple.d/` and is already
-available as a source.
-
-The first boot sets up `oper` as the default user.
-
-If you get stuck at "authenticating...", see `docs/known-issues.md`.
-
-## Building
-
-The build uses [mkosi](https://github.com/systemd/mkosi) extensively. The
-following command builds the final bootable disk image:
+The following command builds the final bootable disk image:
 
 ```sh
 just build
@@ -121,32 +109,44 @@ just build
 
 The generated image is at `mkosi.output/Operator-<version>.raw`.
 
-To boot the image:
+### Booting
 
 ```sh
 just vm          # serial console
 just vnc         # VNC with virtio GPU
+just ssh         # SSH via vsock
 ```
 
-To SSH into the running VM (the user's SSH key is automatically forwarded
-into the image so the user can log in with their SSH key):
-
-```sh
-just ssh
-```
-
-The build is configured in `mkosi.conf`. Profile-specific configs are in
-`mkosi.profiles/`. The `live` and `install` UKI profiles are in
-`mkosi.uki-profiles/`.
+The build is configured in `mkosi.conf`. Profile-specific configs are in `mkosi.profiles/`. The `live` and `install` UKI profiles are in `mkosi.uki-profiles/`.
 
 ### Local overrides
 
-Local overrides go in `mkosi.local.conf` (not tracked by git). Common overrides:
+Local overrides go in `mkosi.local.conf` (not tracked by git):
 
 ```conf
 [Config]
 Profiles=cosmic
 ```
+
+### Signing keys
+
+Operator images are signed for Secure Boot with the user's keys. To generate a new key, run `mkosi genkey`.
+
+### COSMIC desktop
+
+To build with the COSMIC desktop, enable the `desktop` and `cosmic` profiles in `mkosi.local.conf` and add the COSMIC repository:
+
+```conf
+[Distribution]
+Repositories=cosmic-epoch
+
+[Config]
+Profiles=desktop,cosmic
+```
+
+The first boot sets up `oper` as the default user.
+
+If you get stuck at "authenticating...", see `docs/known-issues.md`.
 
 ## Dependencies
 
@@ -155,16 +155,11 @@ Profiles=cosmic
 - [just](https://github.com/casey/just) — command runner
 - systemd source build (for homed, etc.)
 
-``mkosi bootstrap`` is used to build the base image, then mkosi applies UKI
-profiles to produce the final image.
-
 ### Python dependencies
 
 Install with `uv sync`.
 
 ## Justfile commands
-
-From the justfile:
 
 | Command | Description |
 |---------|-------------|
@@ -173,3 +168,4 @@ From the justfile:
 | `just vm` | Boot via serial console |
 | `just vnc` | Boot with VNC on `:0` (`-vga virtio`) |
 | `just ssh` | SSH into running VM |
+
