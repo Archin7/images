@@ -69,11 +69,14 @@ pub fn create_user(username: &str, password: &str) -> Result<(), String> {
     };
     let hashed = hash_password(password)?;
 
+    let disk_size: u64 = 2 * 1024 * 1024 * 1024; // 2 GiB
+
     let record_with_hash = serde_json::json!({
         "userName": &record.user_name,
         "disposition": &record.disposition,
         "enforcePasswordPolicy": record.enforce_password_policy,
         "memberOf": &record.member_of,
+        "diskSize": disk_size,
         "secret": { "password": &record.secret.password },
         "privileged": { "hashedPassword": [hashed] },
     });
