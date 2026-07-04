@@ -1,5 +1,19 @@
 #!/bin/sh
-if [ -f /var/lib/operator-firstboot-done ]; then
-    exec runuser -u cosmic-greeter -- cosmic-greeter-start
-fi
-exec cosmic-comp /usr/lib/operator/operator-first-setup
+HOMES=$(busctl call org.freedesktop.home1 /org/freedesktop/home1 \
+    org.freedesktop.home1.Manager ListHomes 2>&1)
+echo "operator-greeter-wrapper: ListHomes -> $HOMES" >&2
+
+case "$HOMES" in
+    *'"'*)
+        echo "operator-greeter-wrapper: users found, pre-warming homed" >&2
+        # Pre-warm each user's cache to avoid systemd#20619 password drop in PAM
+        for user in $(echo "$HOMES" | awk -F'"' '{print $2}'); do
+            busctl call org.freedesktop.home1 /org/freedesktop/home1 \
+                org.freedesktop.home1.Manager GetUserRecordByName s "$user" >/dev/null 2>&1
+        done
+        echo "operator-greeter-wrapper: starting greeter" >&2
+        exec cosmic-greeter-start ;;
+    *)
+        echo "operator-greeter-wrapper: no users, starting wizard" >&2
+        exec cosmic-comp /usr/lib/operator/operator-first-setup ;;
+esac

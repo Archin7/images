@@ -44,12 +44,16 @@ update:
 # Clean build artifacts
 clean:
     rm -rf mkosi.output/*.tpmstate
+    rm -f mkosi.profiles/cosmic/mkosi.extra/usr/lib/operator/operator-first-setup
     {{M}} -f clean
 
-# Clean everything (including cache)
-distclean:
-    {{M}} -f clean
-    rm -rf mkosi.cache/
+# Clean just the staged setup binary (forces rebuild on next just build)
+clean-setup:
+    rm -f mkosi.profiles/cosmic/mkosi.extra/usr/lib/operator/operator-first-setup
+
+# Clean everything (including cache and Rust target dir)
+distclean: clean
+    rm -rf mkosi.cache/ software/operator-first-setup/target/
 
 # Show config summary
 summary:

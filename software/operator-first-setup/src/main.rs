@@ -6,7 +6,6 @@ mod i18n;
 
 fn main() -> cosmic::iced::Result {
     if homed::users_exist() {
-        std::fs::write(homed::FLAG_FILE, b"").ok();
         std::process::exit(0);
     }
 

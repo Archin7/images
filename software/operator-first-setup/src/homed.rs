@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use serde::Serialize;
-use std::{fs, process::Command};
+use std::process::Command;
 
-use zbus::blocking::Connection;
-
-pub const FLAG_FILE: &str = "/var/lib/operator-firstboot-done";
+use zbus::{blocking::Connection, zvariant::OwnedObjectPath};
 
 pub fn users_exist() -> bool {
     let Ok(conn) = Connection::system() else {
@@ -22,7 +20,7 @@ pub fn users_exist() -> bool {
     };
     reply
         .body()
-        .deserialize::<Vec<(String, String, u32)>>()
+        .deserialize::<Vec<(String, u32, String, u32, String, String, String, OwnedObjectPath)>>()
         .map(|v| !v.is_empty())
         .unwrap_or(false)
 }
@@ -88,11 +86,9 @@ pub fn create_user(username: &str, password: &str) -> Result<(), String> {
         "/org/freedesktop/home1",
         Some("org.freedesktop.home1.Manager"),
         "CreateHome",
-        &(json, 0u64),
+        &json,
     )
     .map_err(|e| format!("CreateHome failed: {e}"))?;
-
-    fs::write(FLAG_FILE, b"").map_err(|e| format!("Flag write: {e}"))?;
 
     Ok(())
 }

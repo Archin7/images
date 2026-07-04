@@ -1,7 +1,4 @@
 #%PAM-1.0
-# Absorb the first homed activation failure (systemd#20619)
-auth       [default=ignore] pam_systemd_home.so
-# Normal auth
 auth       substack    system-auth
 auth       include     postlogin
 
