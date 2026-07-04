@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Operator First Setup
+Comment=A first setup wizard for Operator Linux
+Type=Application
+Icon=com.operatorlinux.first-setup
+Exec=operator-first-setup %F
+Terminal=false
+StartupNotify=true
+Categories=COSMIC
+Keywords=COSMIC
+MimeType=

@@ -4,8 +4,17 @@ M := "uv run mkosi"
 
 set positional-arguments := true
 
+# Build and stage the first-setup wizard binary (skips if already built)
+setup:
+    #!/bin/sh
+    if [ ! -x mkosi.profiles/cosmic/mkosi.extra/usr/lib/operator/operator-first-setup ]; then
+        cargo build --release --manifest-path software/operator-first-setup/Cargo.toml
+        cp -v software/operator-first-setup/target/release/operator-first-setup \
+            mkosi.profiles/cosmic/mkosi.extra/usr/lib/operator/operator-first-setup
+    fi
+
 # Build the image
-build *args:
+build *args: setup
     {{M}} -B -f {{ args }}
 
 # Boot in VM (serial console, good over SSH)

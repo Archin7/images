@@ -1,0 +1,5 @@
+#!/bin/sh
+if [ -f /var/lib/operator-firstboot-done ]; then
+    exec runuser -u cosmic-greeter -- cosmic-greeter-start
+fi
+exec cosmic-comp /usr/lib/operator/operator-first-setup
