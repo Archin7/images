@@ -85,22 +85,6 @@ Distribution=fedora
 Release=44
 ```
 
-Make sure a recent enough systemd is available. Clone the systemd repository and build the latest version:
-
-```sh
-git clone https://github.com/systemd/systemd
-cd systemd
-mkosi sandbox -- meson setup build
-mkosi sandbox -- meson compile -C build
-```
-
-Then configure the build in `mkosi.local.conf`:
-
-```conf
-[Build]
-ExtraSearchPaths=../systemd/build
-```
-
 The following command builds the final bootable disk image:
 
 ```sh
