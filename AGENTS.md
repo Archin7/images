@@ -18,7 +18,7 @@
 - `just clean-setup` — clean just the staged setup binary
 - `just distclean` — clean everything (cache + Rust target dir)
 - `just summary` — show config summary
-- `just genkey` — generate secure boot keys
+- `just genkey` — generate secure boot keys (dev only; production images use pre-signed Operator key)
 - `just burn <dev>` — burn image to USB device
 - `just kill-vnc` — kill anything on port 5900
 - `just output` — list build outputs (`mkosi.output/`)

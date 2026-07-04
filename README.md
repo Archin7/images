@@ -128,9 +128,12 @@ Local overrides go in `mkosi.local.conf` (not tracked by git):
 Profiles=cosmic
 ```
 
-### Signing keys
+### Secure Boot
 
-Operator images are signed for Secure Boot with the user's keys. To generate a new key, run `mkosi genkey`.
+Operator images are pre-signed for UEFI Secure Boot with the Operator signing key.
+On first boot, put your machine in **setup mode** to enroll the key automatically
+(`SecureBootAutoEnroll=yes` is set in the build config). If your firmware doesn't
+support auto-enrollment, use `mokutil --import` from the boot menu.
 
 ### COSMIC desktop
 
