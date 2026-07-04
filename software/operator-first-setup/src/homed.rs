@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use serde::Serialize;
 use std::process::Command;
 
 use zbus::{blocking::Connection, zvariant::OwnedObjectPath};
@@ -36,48 +35,18 @@ fn hash_password(password: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-#[derive(Serialize)]
-struct UserRecord {
-    #[serde(rename = "userName")]
-    user_name: String,
-    disposition: String,
-    #[serde(rename = "enforcePasswordPolicy")]
-    enforce_password_policy: bool,
-    #[serde(rename = "memberOf")]
-    member_of: Vec<String>,
-    secret: UserSecret,
-}
-
-#[derive(Serialize)]
-struct UserSecret {
-    password: Vec<String>,
-}
-
 pub fn create_user(username: &str, password: &str) -> Result<(), String> {
-    let record = UserRecord {
-        user_name: username.to_string(),
-        disposition: "regular".to_string(),
-        enforce_password_policy: false,
-        member_of: vec![
-            "sudo".into(),
-            "wheel".into(),
-            "systemd-journal".into(),
-        ],
-        secret: UserSecret {
-            password: vec![password.to_string()],
-        },
-    };
     let hashed = hash_password(password)?;
 
-    let record_with_hash = serde_json::json!({
-        "userName": &record.user_name,
-        "disposition": &record.disposition,
-        "enforcePasswordPolicy": record.enforce_password_policy,
-        "memberOf": &record.member_of,
-        "secret": { "password": &record.secret.password },
+    let json = serde_json::json!({
+        "userName": username,
+        "disposition": "regular",
+        "enforcePasswordPolicy": false,
+        "memberOf": ["sudo", "wheel", "systemd-journal"],
+        "secret": { "password": [password] },
         "privileged": { "hashedPassword": [hashed] },
     });
-    let json = serde_json::to_string(&record_with_hash)
+    let json = serde_json::to_string(&json)
         .map_err(|e| format!("JSON err: {e}"))?;
 
     let conn = Connection::system().map_err(|e| format!("D-Bus: {e}"))?;

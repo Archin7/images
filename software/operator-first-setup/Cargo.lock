@@ -3262,7 +3262,6 @@ dependencies = [
  "libcosmic",
  "open",
  "rust-embed",
- "serde",
  "serde_json",
  "tokio",
  "zbus",
