@@ -29,6 +29,10 @@ vnc *args:
 spice *args:
     {{M}} vm --qemu-args='-spice port=5900,disable-ticketing' {{ args }}
 
+# SSH into running VM (vsock)
+ssh *args:
+    {{M}} ssh {{ args }}
+
 # Boot shell in image
 shell *args:
     {{M}} -f shell {{ args }}
