@@ -125,7 +125,7 @@ Local overrides go in `mkosi.local.conf` (not tracked by git):
 
 ```conf
 [Config]
-Profiles=cosmic
+Profiles=desktop,cosmic
 ```
 
 ### Secure Boot
