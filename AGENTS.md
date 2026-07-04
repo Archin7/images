@@ -1,11 +1,27 @@
-# AGENTS.md
+# Agent Instructions
+
+## Rules
+
+- Follow Conventional Commits for commit messages
+- Write documentation often in `docs/`!
 
 ## Build
-- `just build` — builds the image via `uv run mkosi -B -f`
-- `just distclean` — cleans build artifacts and cache (`uv run mkosi -f clean && rm -rf mkosi.cache/`)
+- `just setup` — build and stage the first-setup wizard binary
+- `just build` — builds the image (`uv run mkosi -B -f`, runs setup first)
 - `just vm` — boots via serial console
 - `just vnc` — boots with VNC on `:0` using `-vga virtio`
-- `just ssh` — SSH into running VM (mkosi ssh via vsock)
+- `just spice` — boots with SPICE display on port 5900
+- `just shell` — boot shell in image
+- `just run <cmd>` — run a command inside the image
+- `just update` — update installed system via sysupdate
+- `just clean` — clean build artifacts
+- `just clean-setup` — clean just the staged setup binary
+- `just distclean` — clean everything (cache + Rust target dir)
+- `just summary` — show config summary
+- `just genkey` — generate secure boot keys
+- `just burn <dev>` — burn image to USB device
+- `just kill-vnc` — kill anything on port 5900
+- `just output` — list build outputs (`mkosi.output/`)
 
 ## Editing /etc
 Entires for new config files MUST be added to `mkosi.extra/usr/lib/tmpfiles.d/etc.conf` (see @docs/architecture.md for the factory+tmpfiles mechanism).
