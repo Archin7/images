@@ -4,6 +4,8 @@
 
 - Follow Conventional Commits for commit messages
 - Write documentation often in `docs/`!
+- If you need a space to write temporary local notes that are **not tracked by Git**, place them in `.agent-notes/`
+- Human-facing Markdown files should be capped at 80 characters per line - agent-facing should not
 
 ## Build
 - `just setup` — build and stage the first-setup wizard binary
