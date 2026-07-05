@@ -27,6 +27,10 @@ if [[ -f /usr/lib/tmpfiles.d/20-systemd-userdb.conf.example ]]; then
     ln --symbolic 20-systemd-userdb.conf.example /usr/lib/tmpfiles.d/20-systemd-userdb.conf
 fi
 
+# Drop the D-Bus activation file for abrt-dbus so it doesn't race with
+# abrtd.service for the org.freedesktop.problems.daemon bus name.
+rm -f /usr/share/dbus-1/system-services/org.freedesktop.problems.service
+
 (
     . /usr/lib/os-release
     cat >/usr/lib/os-release <<EOF
