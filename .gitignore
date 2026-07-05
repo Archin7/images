@@ -12,3 +12,4 @@ mkosi.version
 mkosi.rootpw
 .mkosi-private
 mkosi.profiles/cosmic/mkosi.extra/usr/lib/operator/operator-first-setup
+.agent-notes/
