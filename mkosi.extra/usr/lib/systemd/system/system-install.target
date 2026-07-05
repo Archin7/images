@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
+[Unit]
+Description=Operator Linux Installer
+Documentation=https://operatorlinux.org
+Requires=basic.target getty.target
+After=basic.target
+AllowIsolate=yes
