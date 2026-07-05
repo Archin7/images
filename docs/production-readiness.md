@@ -1,0 +1,141 @@
+# Production Readiness
+
+## P0: Must-have before any deployment
+
+### Installer (TODO)
+- "installer tool (wrapping repart, bootctl install, tpm2-clear, reboot)"
+- No way to write image to bare metal
+- Needs a system-install.target entry point, UKI profile already exists
+  (20-install.conf) but no implementation
+- Must handle: detect target disk, run systemd-repart, install bootloader,
+  enroll Secure Boot keys, provision TPM, reboot into installed system
+
+### TPM PCR policy (TODO: pcrlock)
+- LUKS root and swap volumes are encrypted with tpm2 but unbound — no PCR
+  policy configured
+- Without PCR binding, an attacker who steals the disk can decrypt if they
+  also boot via TPM
+- Need: pcrlock.json policy file, enroll during install/first-boot, bind
+  PCRs 0+7+11 at minimum (firmware, secure boot state, kernel cmdline)
+
+### Boot counting (DONE 2026-07-05)
+- /etc/kernel/tries = 3, +@l-@d in UKI format, default @saved in loader.conf
+- systemd-boot-check-no-failures.service enabled via preset
+- Sysupdate transfers already had TriesLeft=3 — OTA path was already covered
+- Remaining: verify end-to-end in VM (UKI suffix, tries decrement, success
+  mark, fallback on exhaustion)
+
+### Testing
+- Zero tests exist (no unit, integration, image-level, CI)
+- See .agent-notes/testing-strategy.md for the full catalog
+- Minimum viable: homed.rs unit tests + app.rs state machine + journalctl
+  smoke test (boot + `journalctl -p err` = zero failures)
+
+### CI/CD pipeline
+- Only OBS on `obs` branch pushes — no PR gating, no automated test runs
+- Need: GitHub Actions (or Forgejo) with `just build` + VM smoke test +
+  homed.rs unit tests on every PR
+- Need: automated signing pipeline for releases (Secure Boot key management)
+
+## P1: Needed for confident operation
+
+### OTA updates over HTTP (TODO)
+- sysupdate transfers currently local-filesystem-only
+- mkosi.sysupdate/ uses `Type=regular-file` with `Path=/`
+- obs-sysupdate profiles have `Type=url-file` with OBS URLs — these are the
+  real update path but sit in profile dirs, not wired into the base image
+- Need: ship OTA-capable transfers in the base image, switch to HTTP, handle
+  signature verification (PKCS7 or signed verity)
+
+### Factory reset UX (TODO)
+- UKI profiles exist (90-factory-reset.conf, 91-factory-reset-with-tpm-clear)
+  but there's no user-facing confirmation flow
+- "ask for confirmation before factory reset" — needs a prompt before
+  proceeding, either in systemd-boot menu or a minimal initrd dialog
+- Reset/factory entries must be excluded from auto-selection ("never
+  candidates for auto selection in menu")
+
+### Firstboot UX polish (TODO)
+- Keyboard layout: preselect UEFI firmware default, don't ask blindly
+- Hostname: preselect default, allow user to change
+- Need: extend first-setup wizard past just user creation, or a separate
+  firstboot service
+- Lowers friction and prevents "how do I type my password on the wrong
+  layout" problems
+
+### Secure Boot menu hardening
+- Emergency, debug, factory-reset, and installer entries should not be
+  auto-selected by systemd-boot
+- "make sure reset and so on are never candidates for auto selection in menu"
+- Can use boot counting (0 tries) or entry sort-key manipulation
+
+### systemd-boot config hardening
+- Consider: `editor no` to prevent kernel cmdline tampering at the boot menu
+  (only relevant once secure boot + PCR binding are fully in place)
+
+## P2: Security hardening
+
+### IPE LSM (integrity policy enforcement)
+- Profile exists (20-ipe.conf with ipe.enforce=1) but base cmdline has
+  ipe.enforce=0
+- No IPE policy file deployed — needs a policy that whitelists signed
+  binaries only
+- Enables: immutable /usr with dm-verity + code integrity enforcement
+
+### PKCS7 for image downloads (TODO: later)
+- Currently GPG for image verification
+- PKCS7 is the modern signed-PE / signed-verity standard
+- Required for proper HTTPS boot + OTA trust chain
+
+### HTTPS boot (TODO: later)
+- UEFI HTTPS boot for network-based provisioning
+- Requires PKCS7-signed images
+
+### Live mode hardening (TODO: later)
+- "in live mode: mark root block device read-only on block level"
+- Prevents tampering with live system during install/demo
+
+## P3: Operational maturity
+
+### Monitoring and debugging
+- No crash collection: systemd-coredump not configured, no remote upload
+- No health endpoints: systemd-journal-gatewayd not enabled
+- No metrics: no node_exporter or equivalent
+- Minimal: enable coredump + journal-gatewayd, ship basic health-check unit
+- Future: remote journal upload, crash reporting (abrt is installed but not
+  fully wired)
+
+### Hostname identification (TODO: posted)
+- "hostnamectl should show image id" — at minimum, `hostnamectl` should
+  expose which build version is running
+- Helps with fleet management and "is this device on the latest update?"
+
+### i18n
+- Fluent framework is wired up (i18n.rs, .ftl file) but only English exists
+- Need: at minimum provide the infrastructure for community translations;
+  consider top-N languages based on target audience
+
+### Cleanup cruft
+- homed-prewarm.service shipped in cosmic profile but documented as obsolete
+  (known-issues.md:93)
+- Multiple particleos-name leftovers in configs (10-particleos.preset,
+  particleos-network-online-mask.conf, particleos-sway.conf)
+- oss-fuzz or audit for dependency freshness (libcosmic pulled from git main,
+  not a tag)
+
+## Architecture notes (for discussion, not bugs)
+
+### Cargo dependency pinning
+- libcosmic is pulled from `git = "https://github.com/pop-os/libcosmic.git"`
+  with no rev/tag — builds whatever HEAD is at checkout time
+- Production images need a pinned revision for reproducibility
+
+### Python version pin
+- `.python-version` says 3.13 — fine for now but should track Fedora's
+  default Python at build time to avoid mismatch between host (uv) and image
+
+### Secure Boot key management
+- Current: dev keys generated with `just genkey` (mkosi.key, mkosi.crt)
+- Production: Operator signs with project key, shipped to users as a
+  pre-enrolled MOK or Microsoft-signed shim
+- Need: key ceremony docs, off-HSM key storage, revocation plan

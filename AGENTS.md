@@ -5,6 +5,7 @@
 - Follow Conventional Commits for commit messages
 - Write documentation often in `docs/`!
 - If you need a space to write temporary local notes that are **not tracked by Git**, place them in `.agent-notes/`
+- Documentation meant to be shared and committed goes in `docs/`
 - Human-facing Markdown files should be capped at 80 characters per line - agent-facing should not
 
 ## Build
