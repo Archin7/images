@@ -7,6 +7,11 @@ if command -v authselect >/dev/null; then
     authselect enable-feature with-systemd-homed
 fi
 
+# Lock root. Users gain admin via sudo (homed users are added to wheel).
+# An unlocked root with no password and authselect's nullok PAM allows
+# unauthenticated tty login.
+passwd -l root
+
 if [[ -d /etc/pam.d ]]; then
     find /etc/pam.d -mindepth 1 -exec mv {} /usr/lib/pam.d \;
     rmdir /etc/pam.d
