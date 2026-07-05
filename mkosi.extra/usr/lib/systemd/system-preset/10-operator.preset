@@ -34,5 +34,10 @@ enable sshd-keygen.service
 # homed-prewarm.service is obsolete — first-setup wizard handles user creation,
 # and the cosmic-greeter PAM config has the systemd#20619 workaround.
 
+# authselect tries to write to /etc/pam.d which was moved to /usr/lib/pam.d
+# during the build — PAM is immutable at runtime.
+disable authselect-apply-changes.service
+disable authselect-apply-changes.path
+
 # Mark successful boots to reset the tries counter (boot counting)
 enable systemd-boot-check-no-failures.service
