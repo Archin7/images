@@ -41,6 +41,24 @@ find_esp() {
         awk -v type="$ESP_TYPE" 'tolower($1) == type { print $2; exit }'
 }
 
+# Generate a Type #1 boot entry for a dangerous/one-shot profile.
+# These entries get +0-0 tries (never auto-selected, sorted last).
+generate_entry() {
+    local esp_mnt="$1"
+    local id="$2"
+    local title="$3"
+    local cmdline="$4"
+    local dir="$esp_mnt/loader/entries"
+    mkdir -p "$dir"
+    {
+        echo "title     $title"
+        echo "sort-key  z-$id"
+        echo "efi       /EFI/Linux/$UKI_BASENAME"
+        echo "options   $cmdline"
+    } > "$dir/operator-$id+0-0.conf"
+    echo "  => operator-$id+0-0.conf"
+}
+
 # --- main ---
 
 DISK="${1:-}"
@@ -54,23 +72,10 @@ echo "==> Wiping existing partition table on $DISK ..."
 sgdisk --zap-all "$DISK" 2>/dev/null || true
 
 echo "==> Partitioning $DISK ..."
-# systemd-repart %M expands to machine-id, but the kernel cmdline image
-# filter expects labels starting with "Operator_". Temporarily override
-# the machine-id so partition labels get the right prefix.
-OLD_MACHINE_ID=""
-if [ -f /etc/machine-id ]; then
-    OLD_MACHINE_ID=$(cat /etc/machine-id)
-fi
-echo "Operator" > /etc/machine-id
-
 systemd-repart "$DISK" \
     --definitions="$DEFINITIONS" \
     --empty=force \
     --dry-run=no
-
-if [ -n "$OLD_MACHINE_ID" ]; then
-    echo "$OLD_MACHINE_ID" > /etc/machine-id
-fi
 
 echo
 echo "==> Detecting ESP on $DISK ..."
@@ -91,6 +96,33 @@ if SRC_ESP=$(bootctl --print-esp-path 2>/dev/null) && \
    [ -n "$SRC_ESP" ] && [ -d "$SRC_ESP/EFI/Linux" ]; then
     mkdir -p "$ESP_MNT/EFI/Linux"
     cp -v "$SRC_ESP/EFI/Linux/"*.efi "$ESP_MNT/EFI/Linux/"
+
+    # Generate Type #1 entries for dangerous/one-shot profiles.
+    # These use +0-0 tries in the filename so systemd-boot treats them
+    # as "bad" entries: sorted last, never auto-selected, never saved.
+    echo
+    echo "==> Creating one-shot boot entries (never auto-selected) ..."
+    UKI_BASENAME=$(basename "$(ls "$ESP_MNT/EFI/Linux/"*.efi 2>/dev/null | head -1)")
+
+    generate_entry "$ESP_MNT" "factory-reset" \
+        "Reset System to Factory Defaults [CAUTION!]" \
+        "root=dissect mount.usr=dissect systemd.factory_reset=1 rw audit=0 systemd.image_policy=esp=unprotected:xbootldr=unprotected+unused+absent:usr=signed:root=encrypted+absent:swap=encrypted+unused+absent:home=unprotected+absent:=ignore systemd.image_filter=usr=Operator_*:usr-verity=Operator_*:usr-verity-sig=Operator_*:root=Operator-*:swap=Operator-*:home=Operator-* ipe.enforce=0"
+
+    generate_entry "$ESP_MNT" "factory-reset-tpm2-clear" \
+        "Reset System to Factory Defaults + TPM2 Clear [CAUTION!]" \
+        "rd.systemd.unit=factory-reset.target ro audit=0 systemd.image_policy=- root=off ipe.enforce=0"
+
+    generate_entry "$ESP_MNT" "emergency" \
+        "Boot into Emergency Mode" \
+        "root=dissect mount.usr=dissect systemd.unit=emergency.target rw audit=0 systemd.image_policy=esp=unprotected:xbootldr=unprotected+unused+absent:usr=signed:root=encrypted+absent:swap=encrypted+unused+absent:home=unprotected+absent:=ignore systemd.image_filter=usr=Operator_*:usr-verity=Operator_*:usr-verity-sig=Operator_*:root=Operator-*:swap=Operator-*:home=Operator-* ipe.enforce=0"
+
+    generate_entry "$ESP_MNT" "debug" \
+        "Boot with debug logs enabled" \
+        "root=dissect mount.usr=dissect debug systemd.log_level=debug systemd.journald.forward_to_console=1 rw audit=0 systemd.image_policy=esp=unprotected:xbootldr=unprotected+unused+absent:usr=signed:root=encrypted+absent:swap=encrypted+unused+absent:home=unprotected+absent:=ignore systemd.image_filter=usr=Operator_*:usr-verity=Operator_*:usr-verity-sig=Operator_*:root=Operator-*:swap=Operator-*:home=Operator-* ipe.enforce=0"
+
+    generate_entry "$ESP_MNT" "storagetm" \
+        "Storage Target Mode with Public Access" \
+        "rd.systemd.unit=storage-target-mode.target ip=any ro audit=0 systemd.image_policy=- root=off ipe.enforce=0"
 else
     echo "==> WARNING: No source UKIs found, skipping copy."
 fi

@@ -2,7 +2,7 @@
 
 M := "uv run mkosi"
 
-set positional-arguments := true
+set positional-arguments
 
 # Build and stage the first-setup wizard binary (skips if already built)
 setup:
@@ -15,41 +15,64 @@ setup:
 
 # Build the image
 build *args: setup
-    {{M}} -B -f {{ args }}
+    {{ M }} -B -f {{ args }}
 
 # Boot in VM (serial console, good over SSH)
 vm *args:
-    {{M}} vm {{ args }}
+    {{ M }} vm {{ args }}
 
 # Boot in VM with VNC display
 vnc *args:
-    {{M}} vm --qemu-args='-vnc :0 -vga virtio' {{ args }}
+    {{ M }} vm --qemu-args='-vnc :0 -vga virtio' {{ args }}
 
 # Boot in VM with SPICE display
 spice *args:
-    {{M}} vm --qemu-args='-spice port=5900,disable-ticketing' {{ args }}
+    {{ M }} vm --qemu-args='-spice port=5900,disable-ticketing' {{ args }}
+
+# Boot live image with an empty target disk for installer testing.
+# After exiting the VM, inspect the target disk with:
+# sfdisk -l .test-target-*.raw
+test-install *args:
+    #!/bin/bash
+    set -euo pipefail
+    TARGET=".test-target-$(date +%Y%m%dT%H%M%S).raw"
+    truncate -s 20G "$TARGET"
+    echo "Target disk: $TARGET"
+    echo "Inside the VM, run: operator-install /dev/vdb"
+    echo "After VM exits, inspect with: sfdisk -l $TARGET"
+    echo
+    {{ M }} vm \
+        --vsock=never \
+        --qemu-args="-drive if=none,id=target,file=$(realpath \"$TARGET\"),format=raw,discard=unmap" \
+        --qemu-args="-device virtio-blk-pci,drive=target" \
+        --qemu-args="-vnc :0 -vga virtio" \
+        {{ args }}
 
 # SSH into running VM (vsock)
 ssh *args:
-    {{M}} ssh {{ args }}
+    {{ M }} ssh {{ args }}
 
 # Boot shell in image
 shell *args:
-    {{M}} -f shell {{ args }}
+    {{ M }} -f shell {{ args }}
 
 # Run a command inside the image
 run *cmd:
-    {{M}} -f run {{ cmd }}
+    {{ M }} -f run {{ cmd }}
 
 # Update the installed system via sysupdate
 update:
-    {{M}} -B -ff sysupdate -- update --reboot
+    {{ M }} -B -ff sysupdate -- update --reboot
+
+# Remove installer test target disks
+clean-test:
+    rm -f .test-target-*.raw
 
 # Clean build artifacts
 clean:
     rm -rf mkosi.output/*.tpmstate
     rm -f mkosi.profiles/cosmic/mkosi.extra/usr/lib/operator/operator-first-setup
-    {{M}} -f clean
+    {{ M }} -f clean
 
 # Clean just the staged setup binary (forces rebuild on next just build)
 clean-setup:
@@ -61,15 +84,15 @@ distclean: clean
 
 # Show config summary
 summary:
-    {{M}} summary
+    {{ M }} summary
 
 # Generate secure boot keys
 genkey:
-    {{M}} genkey
+    {{ M }} genkey
 
 # Burn image to USB drive
 burn dev:
-    {{M}} burn {{ dev }}
+    {{ M }} burn {{ dev }}
 
 # Kill anything on port 5900 (VNC/SPICE)
 kill-vnc:
