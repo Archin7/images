@@ -15,7 +15,28 @@ setup:
 
 # Build the image
 build *args: setup
-    {{ M }} -B -f {{ args }}
+    #!/bin/bash
+    set -euo pipefail
+    # Generate Secure Boot auto-enrollment .auth files (if key+cert exist)
+    AUTO_DIR="mkosi.extra/usr/lib/operator/auto"
+    if [ -f mkosi.key ] && [ -f mkosi.crt ]; then
+        mkdir -p "$AUTO_DIR"
+        cp mkosi.crt "$AUTO_DIR/../"
+        GUID="$(uuidgen)"
+        cert-to-efi-sig-list -g "$GUID" mkosi.crt /tmp/operator.esl
+        for var in PK KEK db; do
+            sbvarsign --key mkosi.key --cert mkosi.crt \
+                --output "$AUTO_DIR/${var}.auth" \
+                "${var,,}" /tmp/operator.esl
+        done
+        rm -f /tmp/operator.esl
+        echo "Generated Secure Boot auto-enrollment .auth files in $AUTO_DIR"
+    else
+        echo "WARNING: mkosi.key or mkosi.crt not found — skipping SB auth files."
+        echo "Run 'just genkey' first, or Secure Boot auto-enrollment won't work."
+        rm -rf "$AUTO_DIR"
+    fi
+    uv run mkosi -B -f {{ args }}
 
 # Boot in VM (serial console, good over SSH)
 vm *args:

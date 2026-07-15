@@ -41,3 +41,7 @@ disable authselect-apply-changes.path
 
 # Mark successful boots to reset the tries counter (boot counting)
 enable systemd-boot-check-no-failures.service
+
+# TPM PCR locking — measure and lock PCRs, then bind LUKS to the policy
+enable systemd-pcrlock-make-policy.service
+enable operator-pcrlock-enroll.service

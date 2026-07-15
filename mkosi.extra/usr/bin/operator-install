@@ -71,6 +71,10 @@ echo
 echo "==> Wiping existing partition table on $DISK ..."
 sgdisk --zap-all "$DISK" 2>/dev/null || true
 
+echo "==> Clearing TPM (fresh state for new install) ..."
+tpm2_clear -c p 2>/dev/null || \
+    echo "  => TPM clear skipped (no TPM device available)"
+
 echo "==> Partitioning $DISK ..."
 systemd-repart "$DISK" \
     --definitions="$DEFINITIONS" \
@@ -128,14 +132,20 @@ else
 fi
 
 echo
+echo "==> Enrolling Secure Boot keys for auto-enrollment on first boot ..."
+if [ -d /usr/lib/operator/auto ]; then
+    mkdir -p "$ESP_MNT/loader/keys/auto"
+    cp /usr/lib/operator/auto/*.auth "$ESP_MNT/loader/keys/auto/"
+    echo "  => Installed PK.auth, KEK.auth, db.auth on ESP"
+    echo "  => On next boot, systemd-boot will auto-enroll if Secure Boot is in setup mode"
+else
+    echo "  => Skipped (no auto-enrollment keys found in image)"
+fi
+
+echo
 echo "==> Unmounting ESP ..."
 umount "$ESP_MNT"
 rmdir "$ESP_MNT"
-
-echo
-echo "==> Clearing TPM (for fresh PCR state) ..."
-tpm2_clear -c p 2>/dev/null || \
-    echo "==> TPM clear skipped (may need to clear via firmware setup)"
 
 echo
 echo "Installation complete."
