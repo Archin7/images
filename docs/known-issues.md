@@ -102,22 +102,18 @@ the GPT partition type GUID from the plain root GUID (`4f68bce3-…`) to the LUK
 
 The initrd should bridge this via `systemd-cryptsetup-generator`, which scans for partitions
 with the LUKS root type GUID and creates a `systemd-cryptsetup@.service` to unlock them.
-The actual unlock fails because:
+The auto-discovery doesn't work reliably with the LUKS variant type GUID.
 
-1. **`systemd-cryptsetup-generator`** may not recognize the LUKS variant type GUID, or
-2. **`systemd-repart.service`** (runs `systemd-repart --dry-run=no` at boot) may not
-   generate the crypttab drop-in for a pre-existing (install-time created) partition
-
-**Current mitigation**: Root is left unencrypted. Only swap has `Encrypt=tpm2:pcrs=0+7`
-since it's not needed for boot discovery. The immutable root is protected by dm-verity;
-user data lives in encrypted `/var` and systemd-homed LUKS homes.
+**Fix**: `operator-install` detects the root partition's LUKS UUID after `systemd-repart`
+and adds `rd.luks.name=<uuid>=root rd.luks.uuid=<uuid>` to the ESP's `loader.conf` via
+the `options` directive. This tells the initrd exactly which LUKS device to unlock and
+what DM name to use, bypassing the GPT type GUID discovery issue.
 
 **Key files**:
 - `/usr/lib/udev/rules.d/90-image-dissect.rules` — udev rules for `by-designator/*` symlinks
 - `/usr/lib/systemd/systemd-gpt-auto-generator` — initrd generator for LUKS discovery
-- `/usr/lib/systemd/system/systemd-repart.service` — boot-time repart + crypttab generation
-- `mkosi.extra/usr/lib/repart.d/40-root.conf` — repart definition; removing `Encrypt=tpm2`
-  keeps the plain root type GUID so discovery works
+- `mkosi.extra/usr/bin/operator-install` — installer script that adds `rd.luks.*` to
+  the ESP's `loader.conf`
 
 ## Broken workarounds
 

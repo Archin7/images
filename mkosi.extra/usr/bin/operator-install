@@ -94,6 +94,22 @@ echo
 echo "==> Installing systemd-boot to ESP ..."
 bootctl install --esp-path="$ESP_MNT" --no-variables
 
+# If the root partition is LUKS-encrypted, tell the initrd how to unlock it.
+# Without rd.luks.*, the initrd can't auto-discover the LUKS root because the
+# GPT type changes to the LUKS variant, and udev creates by-designator/root-luks
+# instead of by-designator/root. Adding the LUKS UUID to the kernel cmdline
+# ensures systemd-cryptsetup-generator creates the unlock service.
+ROOT_PART="/dev/disk/by-partlabel/Operator-root"
+if [ -b "$ROOT_PART" ] && cryptsetup isLuks "$ROOT_PART" 2>/dev/null; then
+    ROOT_LUKS_UUID=$(blkid -s UUID -o value "$ROOT_PART")
+    if [ -n "$ROOT_LUKS_UUID" ]; then
+        LUKS_OPTS="rd.luks.name=$ROOT_LUKS_UUID=root rd.luks.uuid=$ROOT_LUKS_UUID"
+        echo "  => Root is LUKS (UUID=$ROOT_LUKS_UUID)"
+        echo "  => Adding to kernel cmdline: $LUKS_OPTS"
+        echo "options $LUKS_OPTS" >> "$ESP_MNT/loader/loader.conf"
+    fi
+fi
+
 echo
 echo "==> Copying UKIs to ESP ..."
 if SRC_ESP=$(bootctl --print-esp-path 2>/dev/null) && \
