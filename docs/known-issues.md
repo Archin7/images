@@ -87,6 +87,38 @@ sshd can't write host keys because the dir points to read-only `/usr`.
 **Fix**: The etc.conf whitelist only symlinks individual files (`L /etc/ssh/ssh_config` etc.),
 leaving `/etc/ssh/` as a writable directory for host key generation.
 
+## LUKS root partition not discovered at boot
+
+**Symptom**: After `operator-install` with `Encrypt=tpm2` on the root partition, booting
+from the installed disk times out waiting for `/dev/disk/by-designator/root`.
+
+**Root cause**: When `systemd-repart` creates a partition with `Encrypt=tpm2`, it changes
+the GPT partition type GUID from the plain root GUID (`4f68bce3-…`) to the LUKS root variant
+(`772fab9f-…`). The udev rule in `90-image-dissect.rules` handles this:
+
+- Non-LUKS partitions → `by-designator/root` (what `sysroot.mount` waits for)
+- LUKS partitions → `by-designator/root-luks` (the `-luks` suffix)
+- After cryptsetup unlock → DM device → `by-designator/root`
+
+The initrd should bridge this via `systemd-cryptsetup-generator`, which scans for partitions
+with the LUKS root type GUID and creates a `systemd-cryptsetup@.service` to unlock them.
+The actual unlock fails because:
+
+1. **`systemd-cryptsetup-generator`** may not recognize the LUKS variant type GUID, or
+2. **`systemd-repart.service`** (runs `systemd-repart --dry-run=no` at boot) may not
+   generate the crypttab drop-in for a pre-existing (install-time created) partition
+
+**Current mitigation**: Root is left unencrypted. Only swap has `Encrypt=tpm2:pcrs=0+7`
+since it's not needed for boot discovery. The immutable root is protected by dm-verity;
+user data lives in encrypted `/var` and systemd-homed LUKS homes.
+
+**Key files**:
+- `/usr/lib/udev/rules.d/90-image-dissect.rules` — udev rules for `by-designator/*` symlinks
+- `/usr/lib/systemd/systemd-gpt-auto-generator` — initrd generator for LUKS discovery
+- `/usr/lib/systemd/system/systemd-repart.service` — boot-time repart + crypttab generation
+- `mkosi.extra/usr/lib/repart.d/40-root.conf` — repart definition; removing `Encrypt=tpm2`
+  keeps the plain root type GUID so discovery works
+
 ## Broken workarounds
 
 Attempted workarounds that were tried and discarded:
