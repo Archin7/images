@@ -12,8 +12,7 @@ ConditionPathExists=!/var/lib/.pcrlock-enrolled
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/lib/systemd/systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=0+7+11 --tpm2-public-key=/run/systemd/pcrlock/policy.json /dev/disk/by-partlabel/Operator-root
-ExecStart=/usr/lib/systemd/systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=0+7+11 --tpm2-public-key=/run/systemd/pcrlock/policy.json /dev/disk/by-partlabel/Operator-swap
+ExecStart=/bin/bash -c 'for part in Operator-root Operator-swap; do if cryptsetup isLuks "/dev/disk/by-partlabel/$part" 2>/dev/null; then /usr/lib/systemd/systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=0+7+11 --tpm2-public-key=/run/systemd/pcrlock/policy.json "/dev/disk/by-partlabel/$part"; fi; done'
 ExecStart=touch /var/lib/.pcrlock-enrolled
 
 [Install]
