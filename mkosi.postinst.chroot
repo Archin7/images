@@ -53,3 +53,7 @@ EOF
 
 EOF
 )
+
+# Install Firefox as a Flatpak (system-wide) instead of an RPM.
+flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo ||:
+flatpak install --system --noninteractive flathub org.mozilla.firefox ||:
