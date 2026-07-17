@@ -89,31 +89,48 @@ leaving `/etc/ssh/` as a writable directory for host key generation.
 
 ## LUKS root partition not discovered at boot
 
-**Symptom**: After `operator-install` with `Encrypt=tpm2` on the root partition, booting
-from the installed disk times out waiting for `/dev/disk/by-designator/root`.
+**Symptom**: After `operator-install` with `Encrypt=tpm2` on the root partition,
+booting from the installed disk times out waiting for
+`/dev/disk/by-designator/root`.
 
-**Root cause**: When `systemd-repart` creates a partition with `Encrypt=tpm2`, it changes
-the GPT partition type GUID from the plain root GUID (`4f68bce3-…`) to the LUKS root variant
-(`772fab9f-…`). The udev rule in `90-image-dissect.rules` handles this:
+**Root cause**: `systemd-cryptsetup-generator` (the initrd generator that creates
+unlock services for LUKS volumes) does **not** auto-discover LUKS partitions by
+GPT type. It only processes `rd.luks.uuid=` from the kernel cmdline or entries
+from `/etc/crypttab`. Without either, no `systemd-cryptsetup@.service` is created,
+the LUKS volume is never unlocked, and `by-designator/root` never appears.
 
-- Non-LUKS partitions → `by-designator/root` (what `sysroot.mount` waits for)
-- LUKS partitions → `by-designator/root-luks` (the `-luks` suffix)
-- After cryptsetup unlock → DM device → `by-designator/root`
+The straightforward fix — injecting `rd.luks.name=<uuid>=root rd.luks.uuid=<uuid>`
+via a boot entry's `options` key — is blocked by systemd-stub's
+`settle_command_line()` at `src/boot/stub.c:1139`: when Secure Boot is enabled
+AND the UKI has an embedded `.cmdline` section (both true for us), systemd-stub
+drops `options` from Type #1 entries and uses only the embedded `.cmdline`.
 
-The initrd should bridge this via `systemd-cryptsetup-generator`, which scans for partitions
-with the LUKS root type GUID and creates a `systemd-cryptsetup@.service` to unlock them.
-The auto-discovery doesn't work reliably with the LUKS variant type GUID.
+An attempted fix wrote `options rd.luks.uuid=…` to `loader.conf`, but
+`loader.conf` does not support the `options` key (that belongs in per-entry
+`.conf` files), and even if it did, Secure Boot cmdline suppression would
+drop it.
 
-**Fix**: `operator-install` detects the root partition's LUKS UUID after `systemd-repart`
-and adds `rd.luks.name=<uuid>=root rd.luks.uuid=<uuid>` to the ESP's `loader.conf` via
-the `options` directive. This tells the initrd exactly which LUKS device to unlock and
-what DM name to use, bypassing the GPT type GUID discovery issue.
+**Current mitigation**: Root is left unencrypted. Only swap has
+`Encrypt=tpm2:pcrs=0+7`. The immutable root is protected by dm-verity; user data
+lives in systemd-homed LUKS homes.
+
+**Proper fix** (planned): Embed `/etc/crypttab` in the initrd via
+`mkosi.initrd.conf/` with a PARTLABEL-based entry:
+
+    root  /dev/disk/by-partlabel/Operator-root  -
+
+This avoids all the constraints — PARTLABEL is deterministic (no UUID needed at
+build time), runs in the initrd filesystem (not on the kernel cmdline), survives
+Secure Boot suppression, and requires no UKI modification. Needs `tpm2-tss` in
+the initrd for TPM2 unlock.
 
 **Key files**:
-- `/usr/lib/udev/rules.d/90-image-dissect.rules` — udev rules for `by-designator/*` symlinks
-- `/usr/lib/systemd/systemd-gpt-auto-generator` — initrd generator for LUKS discovery
-- `mkosi.extra/usr/bin/operator-install` — installer script that adds `rd.luks.*` to
-  the ESP's `loader.conf`
+- `sysfs/boot/stub.c:1139` — `settle_command_line()` suppresses `options` with
+  Secure Boot + embedded `.cmdline`
+- `/usr/lib/systemd/system-generators/systemd-cryptsetup-generator` — only
+  creates unlock services from `rd.luks.*` or `/etc/crypttab`
+- `mkosi.extra/usr/lib/repart.d/40-root.conf` — `Encrypt=tpm2:pcrs=0+7`
+  removed (pending proper fix)
 
 ## Broken workarounds
 
