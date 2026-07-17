@@ -144,3 +144,30 @@ Attempted workarounds that were tried and discarded:
 - `login` from a systemd service — requires a real TTY
 - Pre-warming via `GetUserRecordByName` in the greeter wrapper — loads the user record
   into homed's cache but doesn't store a LUKS key token, so session-phase still prompts
+
+## Installed boot regression after Secure Boot auto-enrollment
+
+**Symptom**: After installing to a target disk with `operator-install`, booting
+from that disk times out waiting for `dev-disk-by\x2ddesignator-root.device`.
+
+**Bisect result**: `62c754e` works — installed boot succeeds. `29d9cbe` is the
+first broken commit. It made two changes:
+
+1. Added explicit PCR binding: `Encrypt=tpm2` → `Encrypt=tpm2:pcrs=0+7`
+2. Added Secure Boot key auto-enrollment (generating PK/KEK/db.auth at build
+   time, copying them to the target ESP during install)
+
+**Hypothesis**: Secure Boot auto-enrollment activates the full signing chain,
+triggering systemd-stub's `settle_command_line()` to suppress `options` from
+boot entries. Since systemd-dissect in the initrd discovers the LUKS root
+partition via GPT type and attempts TPM2 unlock internally (no `rd.luks.*`
+cmdline parameters needed), the PCR binding change may also affect whether
+the TPM2 unlock succeeds.
+
+**Key observation**: The working commit has `Encrypt=tpm2` (no explicit PCRs)
+and no SB key auto-enrollment on the target ESP. Both Secure Boot itself and
+TPM2 LUKS encryption were already enabled — the regression is specifically in
+the PCR specification and/or the auto-enrollment of SB keys.
+
+**Next step**: Test `29d9cbe` with just one of its two changes to isolate the
+actual cause.
