@@ -7,6 +7,9 @@
 - If you need a space to write temporary local notes that are **not tracked by Git**, place them in `.agent-notes/`
 - Documentation meant to be shared and committed goes in `docs/`
 - Human-facing Markdown files should be capped at 80 characters per line - agent-facing should not
+- Never do hard git resets unless explicitly asked
+- When writing config or code, **always test it before claiming it works**
+- When debugging a problem, always make sure to gather as much telemetry as possible before solving
 
 ## Build
 - `just setup` — build and stage the first-setup wizard binary

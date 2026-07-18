@@ -171,3 +171,92 @@ the PCR specification and/or the auto-enrollment of SB keys.
 
 **Next step**: Test `29d9cbe` with just one of its two changes to isolate the
 actual cause.
+
+## Testing installed boot
+
+```bash
+# Terminal 1
+tmux new-session -s test-vm "just test-install"
+
+# Terminal 2 (after the VM starts)
+just vnc-install
+```
+
+How it works:
+
+1. `just test-install` boots the live image (vda) with an empty target disk
+   (vdb, 20 GB). vdb gets `bootindex=0` — the highest QEMU boot priority.
+
+2. On first boot, vdb is empty (no ESP), so OVMF falls through to vda and
+   boots the live image. The SB auto-enrollment keys (if present on the
+   live ESP) are enrolled during OVMF POST, triggering a one-time extra
+   reboot.
+
+3. VNC displays the systemd-boot menu. `just vnc-install` sends Down+Enter
+   to select the second entry ("Live" boot), then uses `tmux send-keys` to
+   drive the serial console (hvc0): logs in as root and runs
+   `operator-install /dev/vdb` with `YES` confirmation.
+
+4. On reboot, vdb now has an ESP with systemd-boot and UKIs. Since
+   `bootindex=0` on vdb outranks mkosi's `bootindex=1` on vda, OVMF
+   boots the installed system from vdb's ESP.
+
+5. A screenshot is captured to `/tmp/vnc-post-install.png` for
+   verification.
+
+### Security limitation
+
+The serial console login uses the root password from build-time
+credentials (`passwd.plaintext-password.root=oper` in `mkosi.conf`). This
+only works on the **live image** — the installed system regenerates
+/etc on first boot and does not carry these credentials. You cannot get
+a shell on the installed system this way.
+
+### Alternative: vsock SSH (no root password needed)
+
+Instead of serial console login, inject an SSH key at build time and
+use `mkosi ssh` via vsock:
+
+1. Generate a key: `ssh-keygen -t ed25519 -f mkosi.ssh -N ""`
+2. Add to `mkosi.conf`:
+   ```
+   [Runtime]
+   SshKey=mkosi.ssh
+   ```
+3. Remove `--vsock=never` from the `test-install` recipe.
+4. After the Live entry boots, instead of serial console commands, run:
+   ```
+   echo -e 'YES\n\n' | just ssh operator-install /dev/vdb
+   ```
+
+This avoids the root password requirement entirely and works for any
+image with vsock+SSH enabled. However, it requires `Ssh=yes` in the
+build config, which may not be desired for production images.
+
+### Alternative: systemd ESP credentials (production-compatible)
+
+systemd-stub automatically loads `.cred` files from
+`/loader/credentials/` on the ESP and injects them into the initrd.
+The credential name `passwd.hashed-password.root` is recognized by
+`systemd-firstboot.service` and `systemd-sysusers.service` — they
+consume it to set the root password hash on first boot.
+
+This means `operator-install` could write a credential during install:
+
+```bash
+# During operator-install, after mounting the target ESP:
+ESP_MNT="/mnt/esp"
+ROOT_PW="$(openssl passwd -6)"
+echo -n "$ROOT_PW" > "$ESP_MNT/loader/credentials/passwd.hashed-password.root.cred"
+```
+
+On first boot of the installed system, systemd-stub picks up the file,
+systemd-firstboot processes it, and the root password is set — no SSH,
+no serial console login, no build-time credentials needed. The `.cred`
+file could be encrypted to TPM2 with `systemd-creds encrypt` for
+additional security.
+
+For a fully automated test loop, `operator-install` could accept an
+`--auto` hint that writes this credential and calls `systemctl
+poweroff` instead of `reboot`, making the installed system immediately
+accessible over either serial console or vsock:
