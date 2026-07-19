@@ -178,8 +178,20 @@ is the breaking change. Tests show:
 - `Encrypt=tpm2` (no explicit PCRs) → installed boot succeeds, LUKS root
   unlocked via TPM2, system reaches multi-user.target
 
-The SB auto-enrollment from `29d9cbe` has not yet been tested in isolation
-with `Encrypt=tpm2` (without pcrs).
+The SB auto-enrollment from `29d9cbe` does NOT cause the regression —
+it works fine with `Encrypt=tpm2`.
+
+**Fixed in**: `233b126`. PCR binding is handled by
+`operator-pcrlock-enroll.service` on first boot instead, which rebinds
+LUKS to PCRs 0+7+11 via pcrlock (`tpm2-pcrlock: true`,
+`tpm2-pubkey-pcrs: 11`). This is the proper lazy-binding approach:
+unlock on first boot without PCRs, then add PCR constraints via pcrlock.
+
+**SMBIOS credential caveat**: In the QEMU test VM, mkosi injects
+`passwd.plaintext-password.root=oper` via SMBIOS. systemd-sysusers
+processes this on every boot, overwriting any password set during
+install. The `--root-password-hashed` value only sticks in production
+(where no SMBIOS credentials are injected).
 
 ## Testing installed boot
 
