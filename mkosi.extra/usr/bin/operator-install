@@ -12,6 +12,7 @@ Usage: operator-install [options] <disk>
   Options:
     --root-password-hashed HASH  Set root password on the installed system
     --poweroff                   Power off instead of reboot after install
+    --skip-tpm-clear             Skip TPM platform clear (keep TPM state)
 
   Installs Operator Linux to the specified disk.
   WARNING: All data on the disk will be destroyed.
@@ -68,6 +69,7 @@ generate_entry() {
 DISK=""
 ROOT_PASSWORD_HASHED=""
 POWEROFF=false
+SKIP_TPM_CLEAR=false
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -77,6 +79,10 @@ while [ $# -gt 0 ]; do
             ;;
         --poweroff)
             POWEROFF=true
+            shift
+            ;;
+        --skip-tpm-clear)
+            SKIP_TPM_CLEAR=true
             shift
             ;;
         -*)
@@ -102,9 +108,13 @@ echo
 echo "==> Wiping existing partition table on $DISK ..."
 sgdisk --zap-all "$DISK" 2>/dev/null || true
 
-echo "==> Clearing TPM (fresh state for new install) ..."
-tpm2_clear -c p 2>/dev/null || \
-    echo "  => TPM clear skipped (no TPM device available)"
+if $SKIP_TPM_CLEAR; then
+    echo "==> Skipping TPM clear (--skip-tpm-clear)"
+else
+    echo "==> Clearing TPM (fresh state for new install) ..."
+    tpm2_clear -c p 2>/dev/null || \
+        echo "  => TPM clear skipped (no TPM device available)"
+fi
 
 echo "==> Partitioning $DISK ..."
 systemd-repart "$DISK" \
@@ -178,7 +188,7 @@ if SRC_ESP=$(bootctl --print-esp-path 2>/dev/null) && \
 
     generate_entry "$ESP_MNT" "factory-reset" \
         "Reset System to Factory Defaults [CAUTION!]" \
-        "root=dissect mount.usr=dissect systemd.factory_reset=1 rw audit=0 systemd.image_policy=esp=unprotected:xbootldr=unprotected+unused+absent:usr=signed:root=unprotected+absent:swap=encrypted+unused+absent:home=unprotected+absent:=ignore systemd.image_filter=usr=Operator_*:usr-verity=Operator_*:usr-verity-sig=Operator_*:root=Operator-*:swap=Operator-*:home=Operator-* ipe.enforce=0"
+        "root=dissect mount.usr=dissect systemd.factory_reset=1 rw audit=0 systemd.image_policy=esp=unprotected:xbootldr=unprotected+unused+absent:usr=signed:root=encrypted+absent:swap=encrypted+unused+absent:home=unprotected+absent:=ignore systemd.image_filter=usr=Operator_*:usr-verity=Operator_*:usr-verity-sig=Operator_*:root=Operator-*:swap=Operator-*:home=Operator-* ipe.enforce=0"
 
     generate_entry "$ESP_MNT" "factory-reset-tpm2-clear" \
         "Reset System to Factory Defaults + TPM2 Clear [CAUTION!]" \
@@ -186,11 +196,11 @@ if SRC_ESP=$(bootctl --print-esp-path 2>/dev/null) && \
 
     generate_entry "$ESP_MNT" "emergency" \
         "Boot into Emergency Mode" \
-        "root=dissect mount.usr=dissect systemd.unit=emergency.target rw audit=0 systemd.image_policy=esp=unprotected:xbootldr=unprotected+unused+absent:usr=signed:root=unprotected+absent:swap=encrypted+unused+absent:home=unprotected+absent:=ignore systemd.image_filter=usr=Operator_*:usr-verity=Operator_*:usr-verity-sig=Operator_*:root=Operator-*:swap=Operator-*:home=Operator-* ipe.enforce=0"
+        "root=dissect mount.usr=dissect systemd.unit=emergency.target rw audit=0 systemd.image_policy=esp=unprotected:xbootldr=unprotected+unused+absent:usr=signed:root=encrypted+absent:swap=encrypted+unused+absent:home=unprotected+absent:=ignore systemd.image_filter=usr=Operator_*:usr-verity=Operator_*:usr-verity-sig=Operator_*:root=Operator-*:swap=Operator-*:home=Operator-* ipe.enforce=0"
 
     generate_entry "$ESP_MNT" "debug" \
         "Boot with debug logs enabled" \
-        "root=dissect mount.usr=dissect debug systemd.log_level=debug systemd.journald.forward_to_console=1 rw audit=0 systemd.image_policy=esp=unprotected:xbootldr=unprotected+unused+absent:usr=signed:root=unprotected+absent:swap=encrypted+unused+absent:home=unprotected+absent:=ignore systemd.image_filter=usr=Operator_*:usr-verity=Operator_*:usr-verity-sig=Operator_*:root=Operator-*:swap=Operator-*:home=Operator-* ipe.enforce=0"
+        "root=dissect mount.usr=dissect debug systemd.log_level=debug systemd.journald.forward_to_console=1 rw audit=0 systemd.image_policy=esp=unprotected:xbootldr=unprotected+unused+absent:usr=signed:root=encrypted+absent:swap=encrypted+unused+absent:home=unprotected+absent:=ignore systemd.image_filter=usr=Operator_*:usr-verity=Operator_*:usr-verity-sig=Operator_*:root=Operator-*:swap=Operator-*:home=Operator-* ipe.enforce=0"
 
     generate_entry "$ESP_MNT" "storagetm" \
         "Storage Target Mode with Public Access" \
