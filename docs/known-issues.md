@@ -169,8 +169,17 @@ and no SB key auto-enrollment on the target ESP. Both Secure Boot itself and
 TPM2 LUKS encryption were already enabled — the regression is specifically in
 the PCR specification and/or the auto-enrollment of SB keys.
 
-**Next step**: Test `29d9cbe` with just one of its two changes to isolate the
-actual cause.
+**Root cause confirmed**: The `:pcrs=0+7` suffix on `Encrypt=tpm2:pcrs=0+7`
+is the breaking change. Tests show:
+
+- `Encrypt=tpm2:pcrs=0+7` → installed boot fails (root device timeout)
+- `Encrypt=tpm2:pcrs=0+7` + `--skip-tpm-clear` → still fails (PCR values
+  differ between live-boot and installed-boot contexts)
+- `Encrypt=tpm2` (no explicit PCRs) → installed boot succeeds, LUKS root
+  unlocked via TPM2, system reaches multi-user.target
+
+The SB auto-enrollment from `29d9cbe` has not yet been tested in isolation
+with `Encrypt=tpm2` (without pcrs).
 
 ## Testing installed boot
 
