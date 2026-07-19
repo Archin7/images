@@ -51,23 +51,79 @@ spice *args:
     {{ M }} vm --qemu-args='-spice port=5900,disable-ticketing' {{ args }}
 
 # Boot live image with an empty target disk for installer testing.
-# After exiting the VM, inspect the target disk with:
-# sfdisk -l .test-target-*.raw
+# vdb gets bootindex=0 (highest priority) so that:
+#   - First boot: vdb is empty, OVMF falls through to vda (live image)
+#   - After install + reboot: vdb has an ESP, OVMF boots the installed system
+# Runs inside a tmux session so 'just vnc-install' can drive the serial console.
+# To auto-install: run 'just vnc-install' after this starts.
 test-install *args:
     #!/bin/bash
     set -euo pipefail
     TARGET=".test-target-$(date +%Y%m%dT%H%M%S).raw"
     truncate -s 20G "$TARGET"
     echo "Target disk: $TARGET"
-    echo "Inside the VM, run: operator-install /dev/vdb"
-    echo "After VM exits, inspect with: sfdisk -l $TARGET"
+    echo "$TARGET" > .test-target-name
+    echo "Run 'just vnc-install' in another terminal to auto-install."
     echo
     {{ M }} vm \
-        --vsock=never \
         --qemu-args="-drive if=none,id=target,file=$(realpath \"$TARGET\"),format=raw,discard=unmap" \
-        --qemu-args="-device virtio-blk-pci,drive=target" \
+        --qemu-args="-device virtio-blk-pci,drive=target,bootindex=0" \
         --qemu-args="-vnc :0 -vga virtio" \
         {{ args }}
+
+# Connect to a running test-install VM and run the installer.
+# Requires test-install to be running in a tmux session named 'test-vm'.
+#   tmux new-session -s test-vm "just test-install"
+#
+# Boot ordering: vdb has bootindex=0, so on first boot OVMF falls through
+# to vda (vdb is empty), and after the reboot OVMF boots vdb's new ESP.
+vnc-install:
+    #!/bin/bash
+    set -euo pipefail
+    TMUX_SESSION="test-vm"
+    if ! tmux has-session -t "$TMUX_SESSION" 2>/dev/null; then
+        echo "Error: tmux session '$TMUX_SESSION' not found."
+        echo "Start test-install first:"
+        echo "  tmux new-session -s '$TMUX_SESSION' 'just test-install'"
+        exit 1
+    fi
+    echo "Waiting for VNC server on :0..."
+    for i in $(seq 1 60); do
+        if vncdo -s :0 capture /tmp/vnc-start.png 2>/dev/null; then
+            echo "Connected."
+            break
+        fi
+        sleep 2
+    done
+    echo "==> Navigating systemd-boot menu (second entry)..."
+    vncdo -s :0 key down
+    vncdo -s :0 key enter
+    echo "==> Waiting for system to boot (30s)..."
+    sleep 30
+    echo "==> Logging in via serial console and running installer..."
+    tmux send-keys -t "$TMUX_SESSION" root     Enter
+    sleep 1
+    tmux send-keys -t "$TMUX_SESSION" oper     Enter
+    sleep 2
+    HASH='$6$EfFxJBLnKewbFMK.$Juvih5CFNHBrAG0A0PL1cXm.aD9qV9YJpQWbnpgLh4kLs4iRiFSZQbayevToI6t8xcOx2TnyM/symMuUnqHmt1'
+    tmux send-keys -t "$TMUX_SESSION" "operator-install --root-password-hashed '$HASH' /dev/vdb"  Enter
+    sleep 3
+    tmux send-keys -t "$TMUX_SESSION" YES      Enter
+    echo "==> Waiting for systemd-repart + password setup (up to 30s)..."
+    sleep 30
+    tmux send-keys -t "$TMUX_SESSION" ""       Enter
+    echo "==> Waiting for reboot (40s)..."
+    sleep 40
+    echo "==> Testing root login with password 'test123'..."
+    tmux send-keys -t "$TMUX_SESSION" root   Enter
+    sleep 1
+    tmux send-keys -t "$TMUX_SESSION" test123 Enter
+    sleep 2
+    tmux send-keys -t "$TMUX_SESSION" "echo LOGIN_OK" Enter
+    sleep 2
+    echo "==> Capturing post-install screenshot..."
+    vncdo -s :0 capture /tmp/vnc-post-install.png 2>&1 || true
+    echo "Screenshot saved to /tmp/vnc-post-install.png"
 
 # SSH into running VM (vsock)
 ssh *args:

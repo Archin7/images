@@ -7,7 +7,11 @@ DEFINITIONS="/usr/lib/repart.d"
 
 usage() {
     cat <<'EOF'
-Usage: operator-install <disk>
+Usage: operator-install [options] <disk>
+
+  Options:
+    --root-password-hashed HASH  Set root password on the installed system
+    --poweroff                   Power off instead of reboot after install
 
   Installs Operator Linux to the specified disk.
   WARNING: All data on the disk will be destroyed.
@@ -61,7 +65,34 @@ generate_entry() {
 
 # --- main ---
 
-DISK="${1:-}"
+DISK=""
+ROOT_PASSWORD_HASHED=""
+POWEROFF=false
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --root-password-hashed)
+            ROOT_PASSWORD_HASHED="$2"
+            shift 2
+            ;;
+        --poweroff)
+            POWEROFF=true
+            shift
+            ;;
+        -*)
+            err "Unknown option: $1"
+            ;;
+        *)
+            if [ -z "$DISK" ]; then
+                DISK="$1"
+            else
+                err "Unexpected argument: $1"
+            fi
+            shift
+            ;;
+    esac
+done
+
 [ -z "$DISK" ] && usage
 [ ! -b "$DISK" ] && err "$DISK is not a block device."
 
@@ -80,6 +111,27 @@ systemd-repart "$DISK" \
     --definitions="$DEFINITIONS" \
     --empty=force \
     --dry-run=no
+
+if [ -n "$ROOT_PASSWORD_HASHED" ]; then
+    echo
+    echo "==> Configuring root password on installed system..."
+    udevadm settle
+    ROOT_PART=$(lsblk -rno PARTLABEL,PATH "$DISK" 2>/dev/null | \
+        awk '$1 == "Operator-root" {print $2; exit}')
+    [ -z "$ROOT_PART" ] && err "Could not find root partition (label=Operator-root)"
+    echo "==> Root partition: $ROOT_PART"
+
+    ROOT_MNT=$(mktemp -d)
+    mount "$ROOT_PART" "$ROOT_MNT"
+    mkdir -p "$ROOT_MNT/etc"
+    systemd-firstboot \
+        --root="$ROOT_MNT" \
+        --root-password-hashed="$ROOT_PASSWORD_HASHED" \
+        --force
+    umount "$ROOT_MNT"
+    rmdir "$ROOT_MNT"
+    echo "  => Root password configured"
+fi
 
 echo
 echo "==> Detecting ESP on $DISK ..."
@@ -126,7 +178,7 @@ if SRC_ESP=$(bootctl --print-esp-path 2>/dev/null) && \
 
     generate_entry "$ESP_MNT" "factory-reset" \
         "Reset System to Factory Defaults [CAUTION!]" \
-        "root=dissect mount.usr=dissect systemd.factory_reset=1 rw audit=0 systemd.image_policy=esp=unprotected:xbootldr=unprotected+unused+absent:usr=signed:root=encrypted+absent:swap=encrypted+unused+absent:home=unprotected+absent:=ignore systemd.image_filter=usr=Operator_*:usr-verity=Operator_*:usr-verity-sig=Operator_*:root=Operator-*:swap=Operator-*:home=Operator-* ipe.enforce=0"
+        "root=dissect mount.usr=dissect systemd.factory_reset=1 rw audit=0 systemd.image_policy=esp=unprotected:xbootldr=unprotected+unused+absent:usr=signed:root=unprotected+absent:swap=encrypted+unused+absent:home=unprotected+absent:=ignore systemd.image_filter=usr=Operator_*:usr-verity=Operator_*:usr-verity-sig=Operator_*:root=Operator-*:swap=Operator-*:home=Operator-* ipe.enforce=0"
 
     generate_entry "$ESP_MNT" "factory-reset-tpm2-clear" \
         "Reset System to Factory Defaults + TPM2 Clear [CAUTION!]" \
@@ -134,11 +186,11 @@ if SRC_ESP=$(bootctl --print-esp-path 2>/dev/null) && \
 
     generate_entry "$ESP_MNT" "emergency" \
         "Boot into Emergency Mode" \
-        "root=dissect mount.usr=dissect systemd.unit=emergency.target rw audit=0 systemd.image_policy=esp=unprotected:xbootldr=unprotected+unused+absent:usr=signed:root=encrypted+absent:swap=encrypted+unused+absent:home=unprotected+absent:=ignore systemd.image_filter=usr=Operator_*:usr-verity=Operator_*:usr-verity-sig=Operator_*:root=Operator-*:swap=Operator-*:home=Operator-* ipe.enforce=0"
+        "root=dissect mount.usr=dissect systemd.unit=emergency.target rw audit=0 systemd.image_policy=esp=unprotected:xbootldr=unprotected+unused+absent:usr=signed:root=unprotected+absent:swap=encrypted+unused+absent:home=unprotected+absent:=ignore systemd.image_filter=usr=Operator_*:usr-verity=Operator_*:usr-verity-sig=Operator_*:root=Operator-*:swap=Operator-*:home=Operator-* ipe.enforce=0"
 
     generate_entry "$ESP_MNT" "debug" \
         "Boot with debug logs enabled" \
-        "root=dissect mount.usr=dissect debug systemd.log_level=debug systemd.journald.forward_to_console=1 rw audit=0 systemd.image_policy=esp=unprotected:xbootldr=unprotected+unused+absent:usr=signed:root=encrypted+absent:swap=encrypted+unused+absent:home=unprotected+absent:=ignore systemd.image_filter=usr=Operator_*:usr-verity=Operator_*:usr-verity-sig=Operator_*:root=Operator-*:swap=Operator-*:home=Operator-* ipe.enforce=0"
+        "root=dissect mount.usr=dissect debug systemd.log_level=debug systemd.journald.forward_to_console=1 rw audit=0 systemd.image_policy=esp=unprotected:xbootldr=unprotected+unused+absent:usr=signed:root=unprotected+absent:swap=encrypted+unused+absent:home=unprotected+absent:=ignore systemd.image_filter=usr=Operator_*:usr-verity=Operator_*:usr-verity-sig=Operator_*:root=Operator-*:swap=Operator-*:home=Operator-* ipe.enforce=0"
 
     generate_entry "$ESP_MNT" "storagetm" \
         "Storage Target Mode with Public Access" \
@@ -166,7 +218,14 @@ rmdir "$ESP_MNT"
 echo
 echo "Installation complete."
 echo
-echo "Remove the installation media and reboot."
-echo "Press Enter to reboot, or Ctrl-C to return to shell."
-read -r
-systemctl reboot
+if $POWEROFF; then
+    echo "Remove the installation media."
+    echo "Press Enter to power off, or Ctrl-C to return to shell."
+    read -r
+    systemctl poweroff
+else
+    echo "Remove the installation media and reboot."
+    echo "Press Enter to reboot, or Ctrl-C to return to shell."
+    read -r
+    systemctl reboot
+fi
