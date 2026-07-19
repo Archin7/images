@@ -114,10 +114,10 @@ vnc-install:
     tmux send-keys -t "$TMUX_SESSION" ""       Enter
     echo "==> Waiting for reboot (40s)..."
     sleep 40
-    echo "==> Testing root login with password 'test123'..."
+    echo "==> Testing root login (password 'oper' set by SMBIOS credential)..."
     tmux send-keys -t "$TMUX_SESSION" root   Enter
     sleep 1
-    tmux send-keys -t "$TMUX_SESSION" test123 Enter
+    tmux send-keys -t "$TMUX_SESSION" oper Enter
     sleep 2
     tmux send-keys -t "$TMUX_SESSION" "echo LOGIN_OK" Enter
     sleep 2

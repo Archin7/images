@@ -138,6 +138,10 @@ if [ -n "$ROOT_PASSWORD_HASHED" ]; then
         --root="$ROOT_MNT" \
         --root-password-hashed="$ROOT_PASSWORD_HASHED" \
         --force
+    # Prevent systemd-firstboot from running on the installed system's
+    # first boot. Without this, SMBIOS credentials (passwd.plaintext-
+    # password.root=oper) would overwrite the password set above.
+    systemd-id128 new | tee "$ROOT_MNT/etc/machine-id" > /dev/null
     umount "$ROOT_MNT"
     rmdir "$ROOT_MNT"
     echo "  => Root password configured"
