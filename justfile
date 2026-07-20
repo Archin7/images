@@ -60,7 +60,7 @@ test-install *args:
     #!/bin/bash
     set -euo pipefail
     TARGET=".test-target-$(date +%Y%m%dT%H%M%S).raw"
-    truncate -s 20G "$TARGET"
+    truncate -s 40G "$TARGET"
     echo "Target disk: $TARGET"
     echo "$TARGET" > .test-target-name
     echo "Run 'just vnc-install' in another terminal to auto-install."
@@ -95,11 +95,9 @@ vnc-install:
         fi
         sleep 2
     done
-    echo "==> Navigating systemd-boot menu (second entry)..."
-    vncdo -s :0 key down
-    vncdo -s :0 key enter
-    echo "==> Waiting for system to boot (5s)..."
-    sleep 5
+    echo "==> Letting systemd-boot auto-select Live System..."
+    echo "==> Waiting for system to boot (90s)..."
+    sleep 90
     echo "==> Logging in via serial console and running installer..."
     tmux send-keys -t "$TMUX_SESSION" root     Enter
     sleep 1
@@ -109,11 +107,10 @@ vnc-install:
     tmux send-keys -t "$TMUX_SESSION" "operator-install --root-password-hashed '$HASH' /dev/vdb"  Enter
     sleep 3
     tmux send-keys -t "$TMUX_SESSION" YES      Enter
-    echo "==> Waiting for systemd-repart (up to 10s)..."
-    sleep 10
-    tmux send-keys -t "$TMUX_SESSION" ""       Enter
-    echo "==> Waiting for reboot (20s)..."
-    sleep 20
+    echo "==> Waiting for operator-install to complete (60s)..."
+    sleep 60
+    echo "==> Waiting for post-install reboot and login prompt (120s)..."
+    sleep 120
     echo "==> Testing root login (password 'oper' set by SMBIOS credential)..."
     tmux send-keys -t "$TMUX_SESSION" root   Enter
     sleep 1
