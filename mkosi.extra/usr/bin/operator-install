@@ -122,54 +122,24 @@ systemd-repart "$DISK" \
     --empty=force \
     --dry-run=no
 
-ROOT_PART=$(lsblk -rno PARTLABEL,PATH "$DISK" 2>/dev/null | \
-    awk '$1 == "Operator-root" {print $2; exit}')
-if [ -z "$ROOT_PART" ]; then
-    udevadm settle
-    ROOT_PART=$(lsblk -rno PARTLABEL,PATH "$DISK" 2>/dev/null | \
-        awk '$1 == "Operator-root" {print $2; exit}')
-fi
-[ -z "$ROOT_PART" ] && err "Could not find root partition (label=Operator-root)"
-echo "==> Root partition: $ROOT_PART"
-
-echo
-echo "==> Configuring installed system..."
-ROOT_MNT=$(mktemp -d)
-/usr/lib/systemd/systemd-cryptsetup attach operator-install-root "$ROOT_PART" - tpm2-device=auto
-mount /dev/mapper/operator-install-root "$ROOT_MNT"
-mkdir -p "$ROOT_MNT/etc"
-
-# Always prevent systemd-firstboot from running on the installed
-# system. Without a pre-existing machine-id, ConditionFirstBoot=yes
-# would trigger interactive prompts on the serial console.
-systemd-id128 new | tee "$ROOT_MNT/etc/machine-id" > /dev/null
-
 # Generate a LUKS recovery passphrase for when TPM PCR state changes
 # (firmware update, Secure Boot key rotation, UKI update without
 # pcrlock prediction).
 RECOVERY_KEY=$(openssl rand -base64 24)
+RECOVERY_PART=$(lsblk -rno PARTLABEL,PATH "$DISK" 2>/dev/null | \
+    awk '$1 == "Operator-root" {print $2; exit}')
 echo
-echo "  ==> LUKS recovery key (save this!):"
-echo "      $RECOVERY_KEY"
+echo "==> LUKS recovery key (save this!):"
+echo "    $RECOVERY_KEY"
 echo
-echo "      If TPM PCR state changes (firmware/UKI/SB key update),"
-echo "      enter this key at the boot prompt to unlock the disk, then"
-echo "      re-enroll TPM2 after booting."
+echo "    If TPM PCR state changes, enter this key at the boot prompt"
+echo "    to unlock the disk, then re-enroll TPM2."
 echo
-echo "      To add this key to LUKS now (requires current passphrase):"
-echo "        echo '\$key' | cryptsetup luksAddKey $ROOT_PART"
-
-if [ -n "$ROOT_PASSWORD_HASHED" ]; then
-    systemd-firstboot \
-        --root="$ROOT_MNT" \
-        --root-password-hashed="$ROOT_PASSWORD_HASHED" \
-        --force
-    echo "  => Root password configured"
-fi
-
-umount "$ROOT_MNT"
-/usr/lib/systemd/systemd-cryptsetup detach operator-install-root
-rmdir "$ROOT_MNT"
+echo "    To add this key to LUKS now:"
+echo "      echo '\$key' | cryptsetup luksAddKey $RECOVERY_PART"
+echo
+echo "    Root password and machine-id are configured on first boot."
+echo "    (SMBIOS credential sets root password to 'oper' in VMs.)"
 
 echo
 echo "==> Detecting ESP on $DISK ..."
