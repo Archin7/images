@@ -132,7 +132,8 @@ if [ -n "$ROOT_PASSWORD_HASHED" ]; then
     echo "==> Root partition: $ROOT_PART"
 
     ROOT_MNT=$(mktemp -d)
-    mount "$ROOT_PART" "$ROOT_MNT"
+    cryptsetup open --tpm2-device=auto "$ROOT_PART" operator-install-root
+    mount /dev/mapper/operator-install-root "$ROOT_MNT"
     mkdir -p "$ROOT_MNT/etc"
     systemd-firstboot \
         --root="$ROOT_MNT" \
@@ -143,6 +144,8 @@ if [ -n "$ROOT_PASSWORD_HASHED" ]; then
     # password.root=oper) would overwrite the password set above.
     systemd-id128 new | tee "$ROOT_MNT/etc/machine-id" > /dev/null
     umount "$ROOT_MNT"
+    cryptsetup close operator-install-root
+    rmdir "$ROOT_MNT"
     rmdir "$ROOT_MNT"
     echo "  => Root password configured"
 fi
