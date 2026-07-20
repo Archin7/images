@@ -122,6 +122,17 @@ systemd-repart "$DISK" \
     --empty=force \
     --dry-run=no
 
+# systemd-repart creates LUKS tokens with tpm2-pcrlock=true, which
+# prevents unlocking on first boot (no pcrlock policy exists yet).
+# Re-enroll with a basic TPM2 token so the installed system's first
+# boot works. The pcrlock policy is added on first boot by
+# operator-pcrlock-enroll.service.
+ROOT_PART=$(lsblk -rno PARTLABEL,PATH "$DISK" 2>/dev/null | \
+    awk '$1 == "Operator-root" {print $2; exit}')
+if [ -n "$ROOT_PART" ]; then
+    systemd-cryptenroll --tpm2-device=auto "$ROOT_PART" 2>/dev/null || true
+fi
+
 # Generate a LUKS recovery passphrase for when TPM PCR state changes
 # (firmware update, Secure Boot key rotation, UKI update without
 # pcrlock prediction).

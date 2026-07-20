@@ -10,6 +10,7 @@
 - Never do hard git resets unless explicitly asked
 - When writing config or code, **always test it before claiming it works**
 - When debugging a problem, always make sure to gather as much telemetry as possible before solving
+- Don't use `tail` to truncate the result of a command unless you are also logging it elsewhere (eg. in `.agent-notes/`)
 
 ## Build
 - `just setup` — build and stage the first-setup wizard binary

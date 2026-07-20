@@ -98,8 +98,8 @@ vnc-install:
     echo "==> Navigating systemd-boot menu (second entry)..."
     vncdo -s :0 key down
     vncdo -s :0 key enter
-    echo "==> Waiting for system to boot (30s)..."
-    sleep 30
+    echo "==> Waiting for system to boot (5s)..."
+    sleep 5
     echo "==> Logging in via serial console and running installer..."
     tmux send-keys -t "$TMUX_SESSION" root     Enter
     sleep 1
@@ -109,11 +109,11 @@ vnc-install:
     tmux send-keys -t "$TMUX_SESSION" "operator-install --root-password-hashed '$HASH' /dev/vdb"  Enter
     sleep 3
     tmux send-keys -t "$TMUX_SESSION" YES      Enter
-    echo "==> Waiting for systemd-repart + password setup (up to 30s)..."
-    sleep 30
+    echo "==> Waiting for systemd-repart (up to 10s)..."
+    sleep 10
     tmux send-keys -t "$TMUX_SESSION" ""       Enter
-    echo "==> Waiting for reboot (40s)..."
-    sleep 40
+    echo "==> Waiting for reboot (20s)..."
+    sleep 20
     echo "==> Testing root login (password 'oper' set by SMBIOS credential)..."
     tmux send-keys -t "$TMUX_SESSION" root   Enter
     sleep 1

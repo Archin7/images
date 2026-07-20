@@ -175,23 +175,34 @@ is the breaking change. Tests show:
 - `Encrypt=tpm2:pcrs=0+7` → installed boot fails (root device timeout)
 - `Encrypt=tpm2:pcrs=0+7` + `--skip-tpm-clear` → still fails (PCR values
   differ between live-boot and installed-boot contexts)
-- `Encrypt=tpm2` (no explicit PCRs) → installed boot succeeds, LUKS root
-  unlocked via TPM2, system reaches multi-user.target
+- `Encrypt=tpm2` (no explicit PCRs) with `SignExpectedPcr=yes` →
+  installed boot fails (`systemd-cryptsetup` requires pcrlock policy
+  that doesn't exist on first boot)
+- `Encrypt=tpm2` with `SignExpectedPcr=no` and re-enrollment after
+  systemd-repart → first boot succeeds (basic TPM2 token), pcrlock
+  added by `operator-pcrlock-enroll.service` on first boot
 
 The SB auto-enrollment from `29d9cbe` does NOT cause the regression —
 it works fine with `Encrypt=tpm2`.
 
-**Fixed in**: `233b126`. PCR binding is handled by
-`operator-pcrlock-enroll.service` on first boot instead, which rebinds
-LUKS to PCRs 0+7+11 via pcrlock (`tpm2-pcrlock: true`,
-`tpm2-pubkey-pcrs: 11`). This is the proper lazy-binding approach:
-unlock on first boot without PCRs, then add PCR constraints via pcrlock.
+## Pcrlock boot chicken-and-egg
 
-**SMBIOS credential caveat**: In the QEMU test VM, mkosi injects
-`passwd.plaintext-password.root=oper` via SMBIOS. systemd-sysusers
-processes this on every boot, overwriting any password set during
-install. The `--root-password-hashed` value only sticks in production
-(where no SMBIOS credentials are injected).
+`systemd-repart` with `Encrypt=tpm2` creates a LUKS token with
+`tpm2-pcrlock: true` regardless of `SignExpectedPcr`. On the installed
+system's first boot, `systemd-cryptsetup` requires a pcrlock policy to
+unlock the volume, but `systemd-pcrlock-make-policy.service` is
+`preset: disabled` and never runs. No policy → no unlock → emergency.
+
+**Fix** (in progress):
+1. `operator-install`: re-enrolls the LUKS token with basic TPM2 after
+   systemd-repart (`systemd-cryptenroll --tpm2-device=auto`). This
+   removes the pcrlock requirement so the first boot works.
+2. `operator-pcrlock-enroll.service`: added `Wants=` for
+   `systemd-pcrlock-make-policy` so the policy is generated and the
+   service can rebind LUKS with pcrlock on first boot.
+3. `SignExpectedPcr=no` in `mkosi.conf`: no per-volume pcrlock policy
+   embedded in the UKI at build time. The policy is generated
+   dynamically on first boot instead.
 
 ## Testing installed boot
 

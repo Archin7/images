@@ -5,6 +5,7 @@ Description=Re-bind LUKS volumes with TPM PCR policy
 Documentation=man:systemd-pcrlock(8)
 DefaultDependencies=no
 After=systemd-pcrlock-make-policy.service
+Wants=systemd-pcrlock-make-policy.service
 Before=sysinit.target shutdown.target
 ConditionSecurity=measured-uki
 ConditionPathExists=!/var/lib/.pcrlock-enrolled
