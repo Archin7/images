@@ -116,9 +116,8 @@
   consider top-N languages based on target audience
 
 ### Cleanup cruft
-- homed-prewarm.service shipped in cosmic profile but documented as obsolete
-  (known-issues.md:93)
-- Multiple particleos-name leftovers in configs (10-particleos.preset,
+- [x] ~~homed-prewarm.service shipped in cosmic profile but documented as obsolete~~
+- [ ] Multiple particleos-name leftovers in configs (10-particleos.preset,
   particleos-network-online-mask.conf, particleos-sway.conf)
 - oss-fuzz or audit for dependency freshness (libcosmic pulled from git main,
   not a tag)

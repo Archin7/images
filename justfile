@@ -4,13 +4,16 @@ M := "uv run mkosi"
 
 set positional-arguments
 
-# Build and stage the first-setup wizard binary (skips if already built)
+# Build the first-setup RPM (skips if already built)
 setup:
     #!/bin/sh
-    if [ ! -x mkosi.profiles/cosmic/mkosi.extra/usr/lib/operator/operator-first-setup ]; then
-        cargo build --release --manifest-path software/operator-first-setup/Cargo.toml
-        cp -v software/operator-first-setup/target/release/operator-first-setup \
-            mkosi.profiles/cosmic/mkosi.extra/usr/lib/operator/operator-first-setup
+    RPMDIR="software/operator-first-setup-cosmic/rpms"
+    if [ -z "$(ls -A "$RPMDIR" 2>/dev/null)" ]; then
+        cd software/operator-first-setup-cosmic
+        rpmbuild -bb --build-in-place --noprep operator-first-setup-cosmic.spec
+        cd -
+        mkdir -p "$RPMDIR"
+        mv -v ~/rpmbuild/RPMS/*/operator-first-setup-cosmic-*.rpm "$RPMDIR/" 2>/dev/null || true
     fi
 
 # Build the image
@@ -145,16 +148,16 @@ clean-test:
 # Clean build artifacts
 clean:
     rm -rf mkosi.output/*.tpmstate
-    rm -f mkosi.profiles/cosmic/mkosi.extra/usr/lib/operator/operator-first-setup
+    rm -f software/operator-first-setup-cosmic/rpms/*.rpm
     {{ M }} -f clean
 
-# Clean just the staged setup binary (forces rebuild on next just build)
+# Clean just the first-setup RPMs (forces rebuild on next just build)
 clean-setup:
-    rm -f mkosi.profiles/cosmic/mkosi.extra/usr/lib/operator/operator-first-setup
+    rm -f software/operator-first-setup-cosmic/rpms/*.rpm
 
 # Clean everything (including cache and Rust target dir)
 distclean: clean
-    rm -rf mkosi.cache/ software/operator-first-setup/target/
+    rm -rf mkosi.cache/ software/operator-first-setup-cosmic/target/
 
 # Show config summary
 summary:

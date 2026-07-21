@@ -25,7 +25,7 @@ Profiles=desktop,cosmic
 | Profile | Location | Purpose |
 |---------|----------|---------|
 | `desktop` | `mkosi.profiles/desktop/` | Base desktop packages (pipewire, bluez, xdg-desktop-portal, NetworkManager) |
-| `cosmic` | `mkosi.profiles/cosmic/` | COSMIC DE packages, greetd greeter config, PAM, homed-prewarm |
+| `cosmic` | `mkosi.profiles/cosmic/` | COSMIC DE packages, greetd config, PAM, pulls `operator-first-setup-cosmic` RPM |
 
 The `desktop` profile is required by `cosmic` (inherited).
 

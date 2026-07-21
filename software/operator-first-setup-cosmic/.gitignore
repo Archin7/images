@@ -2,7 +2,9 @@
 *.pdb
 **/*.rs.bk
 debug/
-target/
+target
+rpms
+*.list/
 vendor/
 vendor.tar
 debian/*

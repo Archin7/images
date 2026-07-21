@@ -31,9 +31,6 @@ enable sshd.socket
 enable ssh.socket
 enable sshd-keygen.service
 
-# homed-prewarm.service is obsolete — first-setup wizard handles user creation,
-# and the cosmic-greeter PAM config has the systemd#20619 workaround.
-
 # authselect tries to write to /etc/pam.d which was moved to /usr/lib/pam.d
 # during the build — PAM is immutable at runtime.
 disable authselect-apply-changes.service
