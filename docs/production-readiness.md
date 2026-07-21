@@ -10,13 +10,13 @@
 - Must handle: detect target disk, run systemd-repart, install bootloader,
   enroll Secure Boot keys, provision TPM, reboot into installed system
 
-### TPM PCR policy (TODO: pcrlock)
-- LUKS root and swap volumes are encrypted with tpm2 but unbound — no PCR
-  policy configured
-- Without PCR binding, an attacker who steals the disk can decrypt if they
-  also boot via TPM
-- Need: pcrlock.json policy file, enroll during install/first-boot, bind
-  PCRs 0+7+11 at minimum (firmware, secure boot state, kernel cmdline)
+### TPM PCR policy (DONE)
+- LUKS root and swap volumes are encrypted with tpm2 and bound to PCR
+  policy via `operator-pcrlock-enroll.service` on first boot
+- PCRs 0+7+11 bound at minimum (firmware, secure boot state, kernel
+  cmdline)
+- `systemd-pcrlock-make-policy.service` and
+  `operator-pcrlock-enroll.service` both enabled via preset
 
 ### Boot counting (DONE 2026-07-05)
 - /etc/kernel/tries = 3, +@l-@d in UKI format, default @saved in loader.conf
@@ -55,13 +55,16 @@
 - Reset/factory entries must be excluded from auto-selection ("never
   candidates for auto selection in menu")
 
-### Firstboot UX polish (TODO)
+### Firstboot UX polish (in progress)
 - Keyboard layout: preselect UEFI firmware default, don't ask blindly
 - Hostname: preselect default, allow user to change
-- Need: extend first-setup wizard past just user creation, or a separate
-  firstboot service
-- Lowers friction and prevents "how do I type my password on the wrong
-  layout" problems
+- LUKS recovery key: `operator-luks-recovery-enroll.service` enrolls on
+  first boot — user sees recovery key + QR code, must save it
+- Non-COSMIC firstboot: `systemd-homed-firstboot.service` enabled for
+  raw desktop; masked on COSMIC via drop-in
+  (`ConditionPathExists=!/usr/lib/operator/operator-first-setup`)
+- Need: extend first-setup wizard past just user creation (keyboard,
+  hostname, timezone)
 
 ### Secure Boot menu hardening
 - Emergency, debug, factory-reset, and installer entries should not be

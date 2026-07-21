@@ -1,0 +1,30 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+
+ROOT_PART="/dev/disk/by-partlabel/Operator-root"
+
+if ! cryptsetup isLuks "$ROOT_PART" 2>/dev/null; then
+    exit 0
+fi
+
+if cryptsetup luksDump "$ROOT_PART" 2>/dev/null | grep -qi "systemd-recovery"; then
+    exit 0
+fi
+
+cat <<'EOF'
+
+  ================================================
+        LUKS Recovery Key Setup
+
+        A recovery key unlocks your disk if the
+        TPM fails (firmware update, hardware
+        change, etc.).
+
+        Store this key SAFELY. Without it, your
+        data becomes permanently inaccessible.
+  ================================================
+
+EOF
+
+exec systemd-cryptenroll "$ROOT_PART" --recovery-key

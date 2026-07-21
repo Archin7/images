@@ -3,10 +3,11 @@
 ## User setup
 
 Users are created at first boot by the `operator-first-setup` wizard
-(`software/operator-first-setup/`), a libcosmic application that runs under
+(`software/operator-first-setup-cosmic/`), a libcosmic application that runs under
 `cosmic-comp` via greetd's `default_session`. The wizard calls
-`org.freedesktop.home1.Manager.CreateHome` over D-Bus. A polkit rule at
-`mkosi.profiles/cosmic/mkosi.extra/usr/share/polkit-1/rules.d/10-operator-first-setup.rules`
+`org.freedesktop.home1.Manager.CreateHome` over D-Bus. A polkit rule
+(shipped in the `operator-first-setup-cosmic` RPM at
+`/usr/share/polkit-1/rules.d/10-operator-first-setup.rules`)
 allows the `cosmic-greeter` user to invoke `CreateHome` without auth.
 
 The user record JSON includes:
@@ -63,9 +64,9 @@ Homed users are NOT in /etc/shadow — `pam_systemd_home.so` MUST succeed.
 
 During build, `mkosi.postinst.chroot` moves all `/etc/pam.d/` files to
 `/usr/lib/pam.d/` and removes the directory. At runtime, PAM falls back from
-`/etc/pam.d/` to `/usr/lib/pam.d/`. Our custom PAM config at
-`mkosi.profiles/cosmic/mkosi.extra/etc/pam.d/cosmic-greeter` ends up at
-`/usr/lib/pam.d/cosmic-greeter`.
+`/etc/pam.d/` to `/usr/lib/pam.d/`. Our custom PAM config reaches
+`/usr/lib/pam.d/cosmic-greeter` (via the cosmic profile overlay at
+`mkosi.profiles/cosmic/mkosi.extra/etc/pam.d/cosmic-greeter`).
 
 The standard Fedora `greetd` PAM also exists at `/usr/lib/pam.d/greetd`
 (ships with the `greetd` package, not our custom file).

@@ -1,10 +1,9 @@
 posted:
 • homed adopt
-• hostnamectl should show image id
 
 todo:
-• luks recovery key firstboot prompt
-• pcrlock (bind PCRs to LUKS volumes during install)
+• luks recovery key firstboot prompt [done: operator-luks-recovery-enroll.service]
+• pcrlock (bind PCRs to LUKS volumes during install) [done: operator-pcrlock-enroll.service]
 • sysupdate from http
 • ask for confirmation before factory reset
 • firstboot: when asking for kbd mapping, preselect uefi firmware default

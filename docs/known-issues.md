@@ -185,7 +185,7 @@ is the breaking change. Tests show:
 The SB auto-enrollment from `29d9cbe` does NOT cause the regression —
 it works fine with `Encrypt=tpm2`.
 
-## Pcrlock boot chicken-and-egg
+## Pcrlock boot chicken-and-egg (fixed)
 
 `systemd-repart` with `Encrypt=tpm2` creates a LUKS token with
 `tpm2-pcrlock: true` regardless of `SignExpectedPcr`. On the installed
@@ -193,16 +193,17 @@ system's first boot, `systemd-cryptsetup` requires a pcrlock policy to
 unlock the volume, but `systemd-pcrlock-make-policy.service` is
 `preset: disabled` and never runs. No policy → no unlock → emergency.
 
-**Fix** (in progress):
-1. `operator-install`: re-enrolls the LUKS token with basic TPM2 after
-   systemd-repart (`systemd-cryptenroll --tpm2-device=auto`). This
-   removes the pcrlock requirement so the first boot works.
-2. `operator-pcrlock-enroll.service`: added `Wants=` for
-   `systemd-pcrlock-make-policy` so the policy is generated and the
-   service can rebind LUKS with pcrlock on first boot.
-3. `SignExpectedPcr=no` in `mkosi.conf`: no per-volume pcrlock policy
+**Fix**:
+1. `operator-pcrlock-enroll.service`: enabled `systemd-pcrlock-make-policy`
+   via `Wants=` so the policy is generated on first boot. The service copies
+   the policy, re-enrolls LUKS volumes with `systemd-cryptenroll
+   --tpm2-public-key=`, then cleans up temporary policy files *after*
+   enrollment (previously deleted them before, breaking TPM2 auth).
+2. `SignExpectedPcr=no` in `mkosi.conf`: no per-volume pcrlock policy
    embedded in the UKI at build time. The policy is generated
    dynamically on first boot instead.
+3. `systemd-cryptenroll` calls redirect stdin from `/dev/null` to avoid
+   spurious passphrase prompts if TPM2 auth fails.
 
 ## Testing installed boot
 

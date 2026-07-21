@@ -60,3 +60,5 @@ The whitelist is at `mkosi.extra/usr/lib/tmpfiles.d/etc.conf`. Every service tha
 | `mkosi.extra/usr/lib/tmpfiles.d/etc.conf` | Factory→/etc symlink whitelist |
 | `mkosi.profiles/cosmic/mkosi.extra/etc/greetd/cosmic-greeter.toml` | Greetd config for COSMIC greeter |
 | `mkosi.profiles/cosmic/mkosi.extra/etc/pam.d/cosmic-greeter` | PAM config for COSMIC greeter login |
+| `mkosi.extra/usr/lib/systemd/system/operator-pcrlock-enroll.service` | First-boot TPM PCR policy binding |
+| `mkosi.extra/usr/lib/systemd/system/operator-luks-recovery-enroll.service` | First-boot LUKS recovery key enrollment |
