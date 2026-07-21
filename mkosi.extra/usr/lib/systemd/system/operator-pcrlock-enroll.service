@@ -8,7 +8,7 @@ After=systemd-pcrlock-make-policy.service
 Wants=systemd-pcrlock-make-policy.service
 Before=sysinit.target shutdown.target
 ConditionSecurity=measured-uki
-ConditionPathExists=/boot/loader/.operator-installed
+ConditionFirstBoot=yes
 
 [Service]
 Type=oneshot
@@ -18,9 +18,11 @@ ExecStart=/bin/bash -c '\
     for part in Operator-root Operator-swap; do \
         if cryptsetup isLuks "/dev/disk/by-partlabel/$part" 2>/dev/null; then \
             echo "Re-enrolling $part with TPM PCR policy..."; \
-            /usr/sbin/systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=0+7+11 \
+            /usr/sbin/systemd-cryptenroll \
+                --unlock-tpm2-device=auto \
+                --tpm2-device=auto --tpm2-pcrs=0+7+11 \
                 --tpm2-public-key=/tmp/pcrlock-policy.json \
-                "/dev/disk/by-partlabel/$part" </dev/null 2>&1 || true; \
+                "/dev/disk/by-partlabel/$part" || true; \
         fi; \
     done; \
     rm -f /var/lib/systemd/pcrlock.json /run/systemd/pcrlock/*.json'
