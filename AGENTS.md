@@ -8,7 +8,7 @@
 - Documentation meant to be shared and committed goes in `docs/`
 - Human-facing Markdown files should be capped at 80 characters per line - agent-facing should not
 - Never do hard git resets unless explicitly asked
-- When writing config or code, **always test it before claiming it works**
+- When writing config or code, **ALWAYS TEST IT BEFORE CLAIMING IT WORKS**
 - When debugging a problem, always make sure to gather as much telemetry as possible before solving
 - Don't use `tail` to truncate the result of a command unless you are also logging it elsewhere (you should do it almost always in `.agent-notes/`)
 - If you expect a process (eg `just build`) to have a lot of output, pipe it to a file and tail it. This is for context pollution reasons. **At most, tail the last 100 lines, then if you require any further information look inside the file.**
@@ -21,6 +21,8 @@ For example, here are some failure cases:
 - Running `tail` without logging: you end up having to do it twice since the tail doesn't come with all the informatin
 - Not piping significant output to a file: you get compacted early and lose context because the output eats a zillion tokens
 - Not gathering telemetry when debugging: you end up running into the same problem over and over, blindly flailing around
+
+**THOSE RULES ARE ABSOLUTELY NON-OPTIONAL. FOLLOW THE RULES.**
 
 ## Build
 - `just setup` - build the first-setup RPM (`operator-first-setup-cosmic`)

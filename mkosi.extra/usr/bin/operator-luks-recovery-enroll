@@ -27,4 +27,4 @@ cat <<'EOF'
 
 EOF
 
-exec systemd-cryptenroll "$ROOT_PART" --recovery-key
+exec systemd-cryptenroll "$ROOT_PART" --unlock-tpm2-device=auto --recovery-key
