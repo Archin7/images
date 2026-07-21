@@ -32,9 +32,7 @@ auth [default=ignore] pam_systemd_home.so   ← absorbs systemd#20619 failure
 auth substack system-auth                    ← real authentication
 auth include postlogin
 
-account required pam_sepermit.so
-account required pam_nologin.so
-account include system-auth
+account required pam_permit.so
 
 password include system-auth
 

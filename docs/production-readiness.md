@@ -2,13 +2,6 @@
 
 ## P0: Must-have before any deployment
 
-### Installer (TODO)
-- "installer tool (wrapping repart, bootctl install, tpm2-clear, reboot)"
-- No way to write image to bare metal
-- Needs a system-install.target entry point, UKI profile already exists
-  (20-install.conf) but no implementation
-- Must handle: detect target disk, run systemd-repart, install bootloader,
-  enroll Secure Boot keys, provision TPM, reboot into installed system
 
 ### TPM PCR policy (DONE)
 - LUKS root and swap volumes are encrypted with tpm2 and bound to PCR
@@ -67,7 +60,7 @@
   hostname, timezone)
 
 ### Secure Boot menu hardening
-- Emergency, debug, factory-reset, and installer entries should not be
+- Emergency, debug, factory-reset, and factory-reset entries should not be
   auto-selected by systemd-boot
 - "make sure reset and so on are never candidates for auto selection in menu"
 - Can use boot counting (0 tries) or entry sort-key manipulation
@@ -95,8 +88,6 @@
 - Requires PKCS7-signed images
 
 ### Live mode hardening (TODO: later)
-- "in live mode: mark root block device read-only on block level"
-- Prevents tampering with live system during install/demo
 
 ## P3: Operational maturity
 

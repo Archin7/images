@@ -70,36 +70,6 @@ and openssl.
 
 ### 10-operator.preset — service enablement
 
-- Boot the image, run `systemctl is-enabled <service>` for every enable/disable
-  directive
-- avahi.* glob disables all avahi units
-
-### Bootloader menu hardening
-
-- **Dangerous profiles no longer in multi-profile UKI** — factory-reset, emergency, debug,
-  storagetm profiles are in `mkosi.uki-profiles.dangerous/` (not joined into the main UKI)
-- **Type #1 entries with +0-0 tries** — `operator-install` generates standalone `.conf` entries
-  on the installed ESP with `+0-0` tries in the filename. systemd-boot treats them as "bad"
-  entries → sorted last, never auto-selected, never saved as `@saved`
-- **`loader.conf`:** `editor no` prevents kernel cmdline tampering at the boot menu
-- **`default @saved` ensures only the last-booted normal entry is re-selected
-- Verify after install: `ls -la /boot/loader/entries/` should show `operator-*+0-0.conf` entries
-- The live/dev environment (`just vm`) only shows safe profiles in the multi-profile menu;
-  dangerous profiles can still be booted via `--kernel-command-line-extra`
-
-### Installer smoke test (interactive)
-
-- `just test-install` — creates a timestamped empty target disk (`.test-target-*.raw`)
-  and boots the live image with it attached as `/dev/vdb`
-- From the VM root shell, run `operator-install /dev/vdb` to exercise the full install
-  flow: `sgdisk --zap-all`, `systemd-repart`, `bootctl install`, UKI copy, TPM clear,
-  Type #1 one-shot entry creation
-- After VM exit, inspect the target disk on the host:
-  - `sfdisk -l .test-target-*.raw` — verify GPT partition layout (ESP, usr, verity, root, swap, home)
-  - `blkid .test-target-*.raw` — verify partition type UUIDs
-  - Deviotools or direct sector reads to verify UKI presence on ESP
-- `just clean-test` removes leftover target disks
-
 ### Image-level smoke test (highest-RoI single test)
 
 - Boot the image, run `journalctl --boot --priority=err`, assert zero failures
