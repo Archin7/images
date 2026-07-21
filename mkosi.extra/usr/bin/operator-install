@@ -1,5 +1,5 @@
 #!/bin/bash
-# SPDX-License-Identifier: LGPL-2.1-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
 
 ESP_TYPE="c12a7328-f81f-11d2-ba4b-00a0c93ec93b"

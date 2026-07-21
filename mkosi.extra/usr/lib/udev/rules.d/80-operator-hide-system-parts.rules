@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LGPL-2.1-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Hide Operator system partitions from udisks2 and desktop file managers.
 # These are internal immutability partitions — never user-mountable.
