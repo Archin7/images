@@ -15,15 +15,15 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/bin/bash -c '\
     cp /run/systemd/pcrlock/policy.json /tmp/pcrlock-policy.json 2>/dev/null; \
-    rm -f /var/lib/systemd/pcrlock.json /run/systemd/pcrlock/*.json; \
     for part in Operator-root Operator-swap; do \
         if cryptsetup isLuks "/dev/disk/by-partlabel/$part" 2>/dev/null; then \
             echo "Re-enrolling $part with TPM PCR policy..."; \
             /usr/sbin/systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=0+7+11 \
                 --tpm2-public-key=/tmp/pcrlock-policy.json \
-                "/dev/disk/by-partlabel/$part" || true; \
+                "/dev/disk/by-partlabel/$part" </dev/null 2>&1 || true; \
         fi; \
-    done'
+    done; \
+    rm -f /var/lib/systemd/pcrlock.json /run/systemd/pcrlock/*.json'
 ExecStart=touch /var/lib/.pcrlock-enrolled
 
 [Install]
