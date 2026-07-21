@@ -10,7 +10,8 @@
 - Never do hard git resets unless explicitly asked
 - When writing config or code, **always test it before claiming it works**
 - When debugging a problem, always make sure to gather as much telemetry as possible before solving
-- Don't use `tail` to truncate the result of a command unless you are also logging it elsewhere (eg. in `.agent-notes/`)
+- Don't use `tail` to truncate the result of a command unless you are also logging it elsewhere (you should do it almost always in `.agent-notes/`)
+- If you expect a process (eg `just build`) to have a lot of output, pipe it to a file. This is for context pollution reasons. **At most, tail the last 100 lines, then if you require any further information look inside the file.**
 
 ## Build
 - `just setup` — build and stage the first-setup wizard binary

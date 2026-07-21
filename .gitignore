@@ -15,3 +15,4 @@ mkosi.profiles/cosmic/mkosi.extra/usr/lib/operator/operator-first-setup
 .agent-notes/
 .test-target-*.raw
 mkosi.extra/usr/lib/operator/auto/
+.test-target-name
