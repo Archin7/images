@@ -97,7 +97,6 @@ If you get stuck at "authenticating...", see `docs/known-issues.md`.
 - [mkosi](https://github.com/systemd/mkosi) — current main branch
 - Python ≥ 3.13 (via `uv`)
 - [just](https://github.com/casey/just) — command runner
-- systemd source build (for homed, etc.)
 
 ### Python dependencies
 

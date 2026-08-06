@@ -28,26 +28,28 @@ user = "cosmic-greeter"
 
 `mkosi.profiles/cosmic/mkosi.extra/etc/pam.d/cosmic-greeter`:
 ```
-auth [default=ignore] pam_systemd_home.so   ← absorbs systemd#20619 failure
-auth substack system-auth                    ← real authentication
-auth include postlogin
+auth       include     system-auth
+auth       include     postlogin
 
-account required pam_permit.so
+account    include     system-auth
 
-password include system-auth
+password   include     system-auth
 
-session required pam_selinux.so close
-session required pam_loginuid.so
-session required pam_selinux.so open
-session optional pam_keyinit.so force revoke
-session required pam_namespace.so
-session include system-auth
-session include postlogin
+session    required    pam_selinux.so close
+session    required    pam_loginuid.so
+session    required    pam_selinux.so open
+session    optional    pam_keyinit.so force revoke
+session    required    pam_namespace.so
+session    include     system-auth
+session    include     postlogin
 ```
 
 Key details:
-- `pam_gnome_keyring.so` and `pam_kwallet*` modules have been **removed** from both auth and session stacks — these are for user sessions, not the login screen
-- The sacrificial `pam_systemd_home.so` call before `system-auth` subsstack is the systemd#20619 workaround (see `docs/auth.md`)
+- `pam_gnome_keyring.so` and `pam_kwallet*` modules have been **removed**
+  from both auth and session stacks — these are for user sessions, not the
+  login screen
+- Standard classic passwd authentication via `pam_unix.so` in
+  `system-auth` (see `docs/auth.md`)
 
 ### RPM issue
 

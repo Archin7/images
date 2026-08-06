@@ -18,7 +18,7 @@ software/operator-first-setup-cosmic/
     greetd/cosmic-greeter.toml      # Greeter config (in overlay,
                                     #   not RPM — see below)
     pam.d/cosmic-greeter            # PAM config (in overlay)
-    polkit-1/rules.d/               # polkit rule (in RPM)
+    sudoers.d/                      # sudoers rule (in RPM)
   rpms/                             # Build output (gitignored)
 ```
 
@@ -34,7 +34,7 @@ pattern.
 | Desktop file         |                              |
 | Metainfo             |                              |
 | Icons                |                              |
-| polkit rule          |                              |
+| sudoers rule          |                              |
 
 Config files that **override files from upstream Fedora packages**
 (e.g. `cosmic-greeter.toml` and `pam.d/cosmic-greeter` already shipped
@@ -49,7 +49,7 @@ Everything else (files unique to the wizard) goes in the RPM.
 - Package name: `operator-first-setup-<de>`
 - `BuildRequires: cargo rust gcc cmake`
 - `Requires:` the DE runtime (e.g. `cosmic-comp greetd`)
-- `Requires: systemd` for homed
+- `Requires: systemd`
 - `Requires: openssl` (wizard calls `openssl passwd -6` at runtime)
 - Disable debuginfo: `%define debug_package %{nil}`
 - Build with `rpmbuild -bb --build-in-place --noprep` from the crate

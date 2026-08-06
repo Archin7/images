@@ -1,13 +1,11 @@
 #!/bin/sh
-HOMES=$(busctl call org.freedesktop.home1 /org/freedesktop/home1 \
-    org.freedesktop.home1.Manager ListHomes 2>&1)
-echo "operator-greeter-wrapper: ListHomes -> $HOMES" >>/tmp/operator-greeter-wrapper.log 2>&1
+COUNT=$(find /home -mindepth 1 -maxdepth 1 -type d -not -name 'oper' 2>/dev/null | wc -l)
+echo "operator-greeter-wrapper: found $COUNT non-oper home dirs" >>/tmp/operator-greeter-wrapper.log 2>&1
 
-case "$HOMES" in
-    *'"'*)
-        echo "operator-greeter-wrapper: users found, starting greeter" >>/tmp/operator-greeter-wrapper.log 2>&1
-        exec cosmic-greeter-start ;;
-    *)
-        echo "operator-greeter-wrapper: no users, starting wizard" >>/tmp/operator-greeter-wrapper.log 2>&1
-        exec cosmic-comp /usr/lib/operator/operator-first-setup ;;
-esac
+if [ "$COUNT" -gt 0 ]; then
+    echo "operator-greeter-wrapper: users found, starting greeter" >>/tmp/operator-greeter-wrapper.log 2>&1
+    exec cosmic-greeter-start
+else
+    echo "operator-greeter-wrapper: no users, starting wizard" >>/tmp/operator-greeter-wrapper.log 2>&1
+    exec cosmic-comp /usr/lib/operator/operator-first-setup
+fi

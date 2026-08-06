@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 mod app;
-mod homed;
 mod i18n;
+mod users;
 
 fn main() -> cosmic::iced::Result {
-    if homed::users_exist() {
+    if users::users_exist() {
         std::process::exit(0);
     }
 

@@ -5,7 +5,7 @@ Description=Enroll LUKS recovery key
 Documentation=man:systemd-cryptenroll(1)
 ConditionFirstBoot=yes
 After=local-fs.target
-Before=systemd-homed-firstboot.service systemd-user-sessions.service
+Before=systemd-user-sessions.service
 
 [Service]
 Type=oneshot

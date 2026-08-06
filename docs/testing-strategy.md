@@ -4,44 +4,34 @@
 
 A test is only worth writing when the assertion is **simpler than the code**
 under test. Tests that duplicate the complexity (e.g., a 70-line copy of
-etc.conf) produce toil, not signal. The best tests are **outcome-based**: one
-assertion catches multiple classes of bug.
+etc.conf) produce toil, not signal. The best tests are **outcome-based**:
+one assertion catches multiple classes of bug.
 
 ## Implementation approach
 
-homed.rs needs a trait/D-Bus mock layer to become testable. Currently it calls
-`zbus::blocking::Connection::system()` and `std::process::Command` directly.
-Extract these behind traits:
+users.rs needs a trait/process mock layer to become testable. Currently it
+calls `std::fs::read_dir` and `std::process::Command` directly. Extract
+these behind traits:
 
 ```rust
-trait HomedBus {
-    fn list_homes(&self) -> Result<Vec<...>>;
-    fn create_home(&self, json: &str) -> Result<()>;
-}
-
-trait PasswordHasher {
-    fn hash(&self, password: &str) -> Result<String>;
+trait UserBackend {
+    fn home_dirs(&self) -> Result<Vec<String>>;
+    fn create_user(&self, username: &str, password: &str) -> Result<()>;
 }
 ```
 
-Then write tests against mock implementations. Runtime just uses real D-Bus
-and openssl.
+Then write tests against mock implementations. Runtime just uses real
+filesystem and `sudo /usr/lib/operator/operator-create-user`.
 
 ## Test catalog
 
-### homed.rs — D-Bus user management
+### users.rs — classic user management
 
-- `users_exist` returns true when ListHomes response is non-empty
-- `users_exist` returns false on D-Bus connection failure
-- `users_exist` returns false on deserialization failure
-- `create_user` constructs correct JSON (userName, disposition=regular,
-  memberOf=[sudo, wheel, systemd-journal], enforcePasswordPolicy=false,
-  secret, privileged)
-- `create_user` propagates D-Bus errors
-- `hash_password` returns SHA-512 hash on success
-- `hash_password` returns error when openssl binary is missing
-- `hash_password` returns error on non-zero exit
-- TODO: switch from CLI arg to stdin for password to avoid /proc leakage
+- `users_exist` returns true when /home has non-oper directories
+- `users_exist` returns false when only oper exists at /home
+- `users_exist` returns false on read_dir failure
+- `create_user` calls sudo with correct args and returns Ok on success
+- `create_user` returns error on non-zero exit
 
 ### app.rs — wizard state machine
 
@@ -64,22 +54,24 @@ and openssl.
 
 ### operator-greeter-wrapper — first-boot routing
 
-- ListHomes returns users -> exec cosmic-greeter-start
-- ListHomes returns empty -> exec cosmic-comp + first-setup wizard
-- ListHomes D-Bus call fails -> exec wizard (error text won't contain quotes)
+- /home has non-oper dirs -> exec cosmic-greeter-start
+- /home has only oper dir -> exec cosmic-comp + first-setup wizard
+- /home is empty -> exec wizard
 
 ### 10-operator.preset — service enablement
 
 ### Image-level smoke test (highest-RoI single test)
 
-- Boot the image, run `journalctl --boot --priority=err`, assert zero failures
-- Catches: missing etc.conf entries, broken PAM, wrong polkit, bad service
-  enablement, broken tmpfiles rules — all simultaneously
+- Boot the image, run `journalctl --boot --priority=err`, assert zero
+  failures
+- Catches: missing etc.conf entries, broken PAM, wrong sudoers, bad
+  service enablement, broken tmpfiles rules — all simultaneously
 
 ### Boot counting
 
 - Verify UKI filename contains `+3-0` suffix after build
-- Verify `systemd-boot-check-no-failures.service` is enabled and active after boot
+- Verify `systemd-boot-check-no-failures.service` is enabled and active
+  after boot
 
 ### Postinst chroot
 
@@ -87,13 +79,13 @@ and openssl.
 - os-release: contains NAME="Operator", ID_LIKE="operator"
 - userdb ssh drop-in exists on Fedora
 
-### Polkit
+### Sudoers
 
-- cosmic-greeter can call org.freedesktop.home1.create-home
+- cosmic-greeter can run `operator-create-user` without password
 - wheel group can call timedate1/hostname1/locale1 without re-auth
 
 ## Linting
 
 - shellcheck on all shell scripts (mkosi.finalize, mkosi.postinst.chroot,
-  operator-greeter-wrapper)
+  operator-greeter-wrapper, operator-create-user)
 - clippy + rustfmt on software/operator-first-setup/

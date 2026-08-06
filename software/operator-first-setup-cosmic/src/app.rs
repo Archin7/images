@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::fl;
-use crate::homed;
+use crate::users;
 use cosmic::iced::alignment::{Horizontal, Vertical};
 use cosmic::iced::Length;
 use cosmic::prelude::*;
@@ -181,7 +181,7 @@ impl cosmic::Application for AppModel {
                         let password = self.password.clone();
                         return cosmic::task::future(async move {
                             match tokio::task::spawn_blocking(move || {
-                                homed::create_user(&username, &password)
+                                users::create_user(&username, &password)
                             })
                             .await
                             .unwrap()

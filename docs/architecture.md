@@ -33,7 +33,7 @@ The `desktop` profile is required by `cosmic` (inherited).
 
 - `/usr` — read-only, dm-verity signed (`usr=signed` in image policy)
 - `/etc` — populated via `mkosi.finalize` and `systemd-tmpfiles` factory mechanism
-- `/home` — systemd-homed managed, LUKS-encrypted per-user
+- `/home` — classic `/home/<user>` directories managed by `useradd`
 - `/boot` — ESP with systemd-boot
 - `swap` — LUKS-encrypted
 
@@ -55,8 +55,7 @@ The whitelist is at `mkosi.extra/usr/lib/tmpfiles.d/etc.conf`. Every service tha
 | `mkosi.conf` | Main build config (distro, packages, credentials, kernel cmdline) |
 | `mkosi.local.conf` | Local overrides (profiles) |
 | `mkosi.finalize` | Post-build script — captures /etc into factory |
-| `mkosi.postinst.chroot` | In-chroot post-install — authselect, PAM moves, branding |
-| `mkosi.credentials/home.create.oper` | Homed user record JSON for the `oper` user |
+| `mkosi.postinst.chroot` | In-chroot post-install — authselect, PAM moves, branding, oper user creation |
 | `mkosi.extra/usr/lib/tmpfiles.d/etc.conf` | Factory→/etc symlink whitelist |
 | `mkosi.profiles/cosmic/mkosi.extra/etc/greetd/cosmic-greeter.toml` | Greetd config for COSMIC greeter |
 | `mkosi.profiles/cosmic/mkosi.extra/etc/pam.d/cosmic-greeter` | PAM config for COSMIC greeter login |

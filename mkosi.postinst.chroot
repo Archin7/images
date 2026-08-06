@@ -4,15 +4,9 @@ set -e
 
 if command -v authselect >/dev/null; then
     authselect select local
-    authselect enable-feature with-systemd-homed
 fi
 
-# Classic admin user. Homed firstboot (or COSMIC wizard) creates the
-# primary user separately. This is the fallback/emergency admin account.
-useradd -u 1000 -U -G sudo,wheel,systemd-journal -s /bin/bash -m oper
-echo 'oper:oper' | chpasswd
-
-# Lock root. Users gain admin via sudo (homed users are added to wheel).
+# Lock root. Users gain admin via sudo (users are added to wheel).
 # An unlocked root with no password and authselect's nullok PAM allows
 # unauthenticated tty login.
 passwd -l root

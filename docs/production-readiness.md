@@ -21,13 +21,13 @@
 ### Testing
 - Zero tests exist (no unit, integration, image-level, CI)
 - See .agent-notes/testing-strategy.md for the full catalog
-- Minimum viable: homed.rs unit tests + app.rs state machine + journalctl
+- Minimum viable: users.rs unit tests + app.rs state machine + journalctl
   smoke test (boot + `journalctl -p err` = zero failures)
 
 ### CI/CD pipeline
 - Only OBS on `obs` branch pushes — no PR gating, no automated test runs
 - Need: GitHub Actions (or Forgejo) with `just build` + VM smoke test +
-  homed.rs unit tests on every PR
+  users.rs unit tests on every PR
 - Need: automated signing pipeline for releases (Secure Boot key management)
 
 ## P1: Needed for confident operation
@@ -53,9 +53,9 @@
 - Hostname: preselect default, allow user to change
 - LUKS recovery key: `operator-luks-recovery-enroll.service` enrolls on
   first boot — user sees recovery key + QR code, must save it
-- Non-COSMIC firstboot: `systemd-homed-firstboot.service` enabled for
-  raw desktop; masked on COSMIC via drop-in
-  (`ConditionPathExists=!/usr/lib/operator/operator-first-setup`)
+- Firstboot UX: `systemd-homed-firstboot.service` is disabled; user
+  accounts are created by the DE wizard (COSMIC) or the `oper` fallback
+  account (classic passwd, built into the image)
 - Need: extend first-setup wizard past just user creation (keyboard,
   hostname, timezone)
 
@@ -111,6 +111,7 @@
 
 ### Cleanup cruft
 - [x] ~~homed-prewarm.service shipped in cosmic profile but documented as obsolete~~
+- [x] ~~systemd-homed removed — classic passwd users only~~
 - [ ] Multiple particleos-name leftovers in configs (10-particleos.preset,
   particleos-network-online-mask.conf, particleos-sway.conf)
 - oss-fuzz or audit for dependency freshness (libcosmic pulled from git main,
