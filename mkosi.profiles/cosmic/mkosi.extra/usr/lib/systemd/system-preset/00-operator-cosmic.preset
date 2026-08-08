@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# The oper bootstrap account only exists in the cosmic profile, where the
+# graphical first-boot wizard is the primary provisioning path. The base
+# (desktop/server) profiles rely on systemd-firstboot instead and must not
+# expose a well-known-password account.
+enable operator-create-oper.service

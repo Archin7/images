@@ -14,7 +14,6 @@ enable NetworkManager-wait-online.service
 # These are not enabled by default in the default systemd preset.
 enable systemd-timesyncd.service
 enable operator-luks-recovery-enroll.service
-enable operator-create-oper.service
 
 # Disable avahi in favor of resolved
 disable avahi.*

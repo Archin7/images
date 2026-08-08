@@ -17,8 +17,12 @@ user to run the create-user script without a password.
 - **Groups**: new users get `wheel` and `systemd-journal`
 
 A fallback `oper` account (password `oper`, uid 1000, groups
-wheel/systemd-journal) is created at build time via
-`mkosi.postinst.chroot`.
+wheel/systemd-journal) is created at first boot by
+`operator-create-oper.service` (only in the cosmic profile — see
+`mkosi.profiles/cosmic/mkosi.extra/usr/lib/systemd/system/`). The base
+desktop/server profiles have no baked-in account and rely on
+`systemd-firstboot` instead, so they never expose a well-known-password
+login.
 
 ## PAM stack
 

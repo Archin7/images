@@ -60,6 +60,10 @@ filesystem and `sudo /usr/lib/operator/operator-create-user`.
 
 ### 10-operator.preset — service enablement
 
+- `operator-create-oper.service` is **not** enabled by the base preset;
+  it is only enabled by `00-operator-cosmic.preset` in the cosmic
+  profile. Verify a base build has no `oper` account and a cosmic build
+  has it at first boot.
 ### Image-level smoke test (highest-RoI single test)
 
 - Boot the image, run `journalctl --boot --priority=err`, assert zero

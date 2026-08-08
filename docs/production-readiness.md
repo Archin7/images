@@ -53,9 +53,10 @@
 - Hostname: preselect default, allow user to change
 - LUKS recovery key: `operator-luks-recovery-enroll.service` enrolls on
   first boot — user sees recovery key + QR code, must save it
-- Firstboot UX: `systemd-homed-firstboot.service` is disabled; user
-  accounts are created by the DE wizard (COSMIC) or the `oper` fallback
-  account (classic passwd, built into the image)
+- Firstboot UX: `systemd-homed-firstboot.service` is disabled; base
+  desktop/server profiles provision via `systemd-firstboot`, and the
+  cosmic profile uses the DE wizard (COSMIC) with an `oper` fallback
+  account (classic passwd, cosmic profile only)
 - Need: extend first-setup wizard past just user creation (keyboard,
   hostname, timezone)
 
