@@ -22,7 +22,7 @@ ExecStart=/bin/bash -c '\
                 --unlock-tpm2-device=auto \
                 --tpm2-device=auto --tpm2-pcrs=0+7+11 \
                 --tpm2-public-key=/tmp/pcrlock-policy.json \
-                "/dev/disk/by-partlabel/$part" || true; \
+                "/dev/disk/by-partlabel/$part"; \
         fi; \
     done; \
     rm -f /var/lib/systemd/pcrlock.json /run/systemd/pcrlock/*.json'
