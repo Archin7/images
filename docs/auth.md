@@ -6,9 +6,11 @@ Users are created at first boot by the `operator-first-setup` wizard
 (`software/operator-first-setup-cosmic/`), a libcosmic application that
 runs under `cosmic-comp` via greetd's `default_session`. The wizard calls
 `sudo /usr/lib/operator/operator-create-user`, which invokes `useradd` and
-`chpasswd`. A sudoers rule (shipped in the `operator-first-setup-cosmic`
-RPM at `/etc/sudoers.d/operator-first-setup`) allows the `cosmic-greeter`
-user to run the create-user script without a password.
+`chpasswd`. The same script backs the terminal first-boot wizard
+(`operator-firstboot`) on the non-cosmic profiles. A sudoers rule (shipped
+in the `operator-first-setup-cosmic` RPM at
+`/etc/sudoers.d/operator-first-setup`) allows the `cosmic-greeter` user to
+run the create-user script without a password.
 
 ## Classic passwd users
 

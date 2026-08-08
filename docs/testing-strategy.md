@@ -52,6 +52,20 @@ filesystem and `sudo /usr/lib/operator/operator-create-user`.
 - No orphan keys in .ftl that are never referenced
 - .ftl file parses without Fluent syntax errors
 
+### operator-firstboot — terminal first-boot wizard
+
+- With no user in /home and `firstboot.username` credential present, a
+  user is created non-interactively from
+  `passwd.hashed-password.<user>` / `passwd.plaintext-password.<user>`
+- SSH keys from `ssh.authorized_keys.<user>` are installed to
+  `/home/<user>/.ssh/authorized_keys`
+- With no user in /home and **no** credentials, prompts on the tty
+  (username regex `^[a-z_][a-z0-9_-]*$`, password + confirm)
+- Skips (exits 0) when a non-oper user already exists in /home
+- Creating a user locks the `oper` account (`passwd -l oper`)
+- `operator-firstboot.service` is enabled by the base preset and disabled
+  by `00-operator-cosmic.preset`
+
 ### operator-greeter-wrapper — first-boot routing
 
 - /home has non-oper dirs -> exec cosmic-greeter-start
@@ -64,6 +78,10 @@ filesystem and `sudo /usr/lib/operator/operator-create-user`.
   it is only enabled by `00-operator-cosmic.preset` in the cosmic
   profile. Verify a base build has no `oper` account and a cosmic build
   has it at first boot.
+- `operator-firstboot.service` is enabled by the base preset and disabled
+  by `00-operator-cosmic.preset` (lexicographically-earliest file wins,
+  so the cosmic `disable` overrides the base `enable`)
+
 ### Image-level smoke test (highest-RoI single test)
 
 - Boot the image, run `journalctl --boot --priority=err`, assert zero
@@ -91,5 +109,5 @@ filesystem and `sudo /usr/lib/operator/operator-create-user`.
 ## Linting
 
 - shellcheck on all shell scripts (mkosi.finalize, mkosi.postinst.chroot,
-  operator-greeter-wrapper, operator-create-user)
+  operator-greeter-wrapper, operator-create-user, operator-firstboot)
 - clippy + rustfmt on software/operator-first-setup/

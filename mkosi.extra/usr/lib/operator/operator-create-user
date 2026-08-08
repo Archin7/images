@@ -1,0 +1,40 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+
+HASHED=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --hashed)
+            HASHED=1
+            shift
+            ;;
+        *)
+            break
+            ;;
+    esac
+done
+
+USERNAME="${1:-}"
+PASSWORD="${2:-}"
+
+if [ -z "$USERNAME" ] || [ -z "$PASSWORD" ]; then
+    echo "Usage: $0 [--hashed] <username> <password>" >&2
+    exit 1
+fi
+
+if ! id "$USERNAME" >/dev/null 2>&1; then
+    useradd -U -G wheel,systemd-journal -s /bin/bash -m "$USERNAME"
+fi
+
+if [ "$HASHED" -eq 1 ]; then
+    echo "$USERNAME:$PASSWORD" | chpasswd -e
+else
+    echo "$USERNAME:$PASSWORD" | chpasswd
+fi
+
+# The oper bootstrap account has a well-known password and must not remain
+# a viable login once a real admin user exists.
+if id oper >/dev/null 2>&1; then
+    passwd -l oper
+fi

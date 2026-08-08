@@ -5,3 +5,8 @@
 # (desktop/server) profiles rely on systemd-firstboot instead and must not
 # expose a well-known-password account.
 enable operator-create-oper.service
+
+# Cosmic provisions via the graphical wizard, so the terminal first-boot
+# wizard is not needed. Sorts before 10-operator.preset, so this disable
+# takes precedence over the base preset's enable.
+disable operator-firstboot.service

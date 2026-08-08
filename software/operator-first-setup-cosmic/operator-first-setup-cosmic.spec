@@ -44,8 +44,6 @@ install -Dm0644 resources/icons/hicolor/scalable/apps/icon.svg \
 
 install -Dm0644 cosmic/sudoers.d/operator-first-setup \
     %{buildroot}%{_sysconfdir}/sudoers.d/operator-first-setup
-install -Dm0755 scripts/operator-create-user \
-    %{buildroot}%{_prefix}/lib/operator/operator-create-user
 
 %files
 %dir %{_prefix}/lib/operator
@@ -57,7 +55,6 @@ install -Dm0755 scripts/operator-create-user \
 %{_datadir}/icons/hicolor/scalable/apps/com.operatorlinux.first-setup.svg
 
 %{_sysconfdir}/sudoers.d/operator-first-setup
-%{_prefix}/lib/operator/operator-create-user
 
 %changelog
 * Tue Jul 21 2026 operatorlinux <dev@operatorlinux.org> - 0.1.0-1

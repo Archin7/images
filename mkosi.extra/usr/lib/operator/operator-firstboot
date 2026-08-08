@@ -1,0 +1,91 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+
+# Credentials imported by operator-firstboot.service live here.
+CRED_DIR="/run/credentials/operator-firstboot.service"
+CREATE_USER="/usr/lib/operator/operator-create-user"
+
+# Does /home contain a real (non-oper) user? Mirrors operator-greeter-wrapper
+# so the two wizards never fight.
+has_real_user() {
+    find /home -mindepth 1 -maxdepth 1 -type d ! -name oper -print -quit 2>/dev/null | grep -q .
+}
+
+if has_real_user; then
+    exit 0
+fi
+
+# Read a credential value, if present (credentials usually end in newline).
+read_cred() {
+    local name="$1"
+    if [ -f "$CRED_DIR/$name" ]; then
+        tr -d '\r\n' <"$CRED_DIR/$name"
+    fi
+}
+
+USERNAME="$(read_cred firstboot.username)"
+
+if [ -n "$USERNAME" ]; then
+    # Provisionable path — no prompts.
+    HASHED="$(read_cred "passwd.hashed-password.$USERNAME")"
+    PLAIN="$(read_cred "passwd.plaintext-password.$USERNAME")"
+
+    if [ -n "$HASHED" ]; then
+        "$CREATE_USER" --hashed "$USERNAME" "$HASHED"
+    elif [ -n "$PLAIN" ]; then
+        "$CREATE_USER" "$USERNAME" "$PLAIN"
+    else
+        echo "operator-firstboot: no password credential for '$USERNAME'" >&2
+        exit 1
+    fi
+
+    # SSH authorized keys, if provided.
+    if [ -f "$CRED_DIR/ssh.authorized_keys.$USERNAME" ]; then
+        install -d -m 700 -o "$USERNAME" -g "$USERNAME" "/home/$USERNAME/.ssh"
+        install -m 600 -o "$USERNAME" -g "$USERNAME" \
+            "$CRED_DIR/ssh.authorized_keys.$USERNAME" \
+            "/home/$USERNAME/.ssh/authorized_keys"
+    fi
+
+    exit 0
+fi
+
+# Interactive path — prompt on the console.
+echo
+echo "Operator first boot — create your admin user."
+echo
+
+while :; do
+    printf 'Username: '
+    read -r USERNAME || exit 1
+    if [ -z "$USERNAME" ]; then
+        echo "Username cannot be empty." >&2
+        continue
+    fi
+    if ! printf '%s' "$USERNAME" | grep -Eq '^[a-z_][a-z0-9_-]*$'; then
+        echo "Invalid username. Use lowercase letters, digits, '_' and '-'." >&2
+        continue
+    fi
+    break
+done
+
+while :; do
+    printf 'Password: '
+    read -rs PASSWORD || exit 1
+    echo
+    if [ -z "$PASSWORD" ]; then
+        echo "Password cannot be empty." >&2
+        continue
+    fi
+    printf 'Confirm password: '
+    read -rs CONFIRM || exit 1
+    echo
+    if [ "$PASSWORD" != "$CONFIRM" ]; then
+        echo "Passwords do not match." >&2
+        continue
+    fi
+    break
+done
+
+"$CREATE_USER" "$USERNAME" "$PASSWORD"

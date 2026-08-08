@@ -15,6 +15,10 @@ enable NetworkManager-wait-online.service
 enable systemd-timesyncd.service
 enable operator-luks-recovery-enroll.service
 
+# Terminal first-boot wizard: creates the admin user after systemd-firstboot
+# has handled locale/keymap/timezone/root password (non-cosmic profiles).
+enable operator-firstboot.service
+
 # Disable avahi in favor of resolved
 disable avahi.*
 
