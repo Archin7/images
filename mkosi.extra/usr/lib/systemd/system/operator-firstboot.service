@@ -12,6 +12,9 @@ After=systemd-firstboot.service
 After=operator-luks-recovery-enroll.service
 # /home is a separate partition; wait for it to be mounted.
 After=local-fs.target
+# Wait for /var/spool/mail (and other /var dirs) so useradd's mailbox
+# creation doesn't warn about a missing parent directory.
+After=systemd-tmpfiles-setup.service
 # Block login until the admin user exists.
 Before=systemd-user-sessions.service
 

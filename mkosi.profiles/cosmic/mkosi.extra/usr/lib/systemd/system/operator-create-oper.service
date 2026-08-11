@@ -4,6 +4,9 @@
 Description=Create fallback admin user (oper)
 Documentation=man:useradd(8)
 ConditionFirstBoot=yes
+# /var/spool/mail is created by systemd-tmpfiles-setup; wait for it so
+# useradd doesn't warn about a missing mailbox parent directory.
+After=systemd-tmpfiles-setup.service
 Before=systemd-user-sessions.service
 
 [Service]
