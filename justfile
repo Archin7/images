@@ -4,7 +4,7 @@ M := "uv run mkosi"
 
 set positional-arguments
 
-# Build the first-setup wizard binary and stage it into the cosmic tree
+# Build the wizard binaries and stage them into their component trees
 setup:
     #!/bin/bash
     set -euo pipefail
@@ -13,6 +13,11 @@ setup:
     cd -
     install -Dm0755 components/operator-cosmic/app/target/release/operator-first-setup \
         components/operator-cosmic/mkosi.extra/usr/lib/operator/operator-first-setup
+    cd components/operator-firstboot/app
+    cargo build --release --locked
+    cd -
+    install -Dm0755 components/operator-firstboot/app/target/release/operator-firstboot \
+        components/operator-firstboot/mkosi.extra/usr/lib/operator/operator-firstboot
 
 # Build the image
 build *args: setup
@@ -71,15 +76,17 @@ update:
 clean:
     rm -rf mkosi.output/*.tpmstate
     rm -f components/operator-cosmic/mkosi.extra/usr/lib/operator/operator-first-setup
+    rm -f components/operator-firstboot/mkosi.extra/usr/lib/operator/operator-firstboot
     {{ M }} -f clean
 
-# Clean just the staged wizard binary (forces rebuild on next just build)
+# Clean just the staged wizard binaries (forces rebuild on next just build)
 clean-setup:
     rm -f components/operator-cosmic/mkosi.extra/usr/lib/operator/operator-first-setup
+    rm -f components/operator-firstboot/mkosi.extra/usr/lib/operator/operator-firstboot
 
-# Clean everything (including cache and Rust target dir)
+# Clean everything (including cache and Rust target dirs)
 distclean: clean
-    rm -rf mkosi.cache/ components/operator-cosmic/app/target/
+    rm -rf mkosi.cache/ components/operator-cosmic/app/target/ components/operator-firstboot/app/target/
 
 # Show config summary
 summary:

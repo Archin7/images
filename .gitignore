@@ -12,6 +12,7 @@ mkosi.version
 mkosi.rootpw
 .mkosi-private
 components/operator-cosmic/mkosi.extra/usr/lib/operator/operator-first-setup
+components/operator-firstboot/mkosi.extra/usr/lib/operator/operator-firstboot
 .agent-notes/
 .test-target-*.raw
 components/operator-core/mkosi.extra/usr/lib/operator/auto/

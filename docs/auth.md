@@ -23,7 +23,7 @@ wheel/systemd-journal) is created at first boot by
 `operator-create-wizard.service` (only in the cosmic profile — see
 `components/operator-cosmic/mkosi.extra/usr/lib/systemd/system/`). The base
 desktop/server profiles have no baked-in account and rely on
-`systemd-firstboot` instead, so they never expose a well-known-password
+`operator-firstboot` instead, so they never expose a well-known-password
 login.
 
 ## PAM stack

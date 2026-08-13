@@ -54,7 +54,7 @@
 - LUKS recovery key: `operator-luks-recovery-enroll.service` enrolls on
   first boot — user sees recovery key + QR code, must save it
 - Firstboot UX: `systemd-homed-firstboot.service` is disabled; base
-  desktop/server profiles provision via `systemd-firstboot`, and the
+  desktop/server profiles provision via `operator-firstboot`, and the
   cosmic profile uses the DE wizard (COSMIC) with a `wizard` fallback
   account (classic passwd, cosmic profile only)
 - Need: extend first-setup wizard past just user creation (keyboard,

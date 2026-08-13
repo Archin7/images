@@ -25,7 +25,7 @@ For example, here are some failure cases:
 **THOSE RULES ARE ABSOLUTELY NON-OPTIONAL. FOLLOW THE RULES.**
 
 ## Build
-- `just setup` - build the first-setup wizard binary and stage it into the cosmic component tree
+- `just setup` - build the wizard binaries (operator-first-setup, operator-firstboot) and stage them into their component trees
 - `just build` - builds the image (`uv run mkosi -B -f`, runs setup first)
 - `just vm` - boots via serial console
 - `just vnc` - boots with VNC on `:0` using `-vga virtio`

@@ -40,16 +40,21 @@ the profile's `mkosi.conf`.
 ```
 components/
   operator-core/       # base plumbing: repart.d, tmpfiles, network, presets, bootloader
-  operator-firstboot/  # terminal first-boot wizard + operator-create-user
+  operator-firstboot/  # terminal first-boot wizard (Rust, desktop/server)
+                       #   replaces systemd-firstboot; excluded from cosmic via
+                       #   [Match] Profile=!cosmic
   operator-security/   # pcrlock + luks-recovery-enroll + part-hiding udev rule
   operator-desktop/    # desktop profile extras (NetworkManager, network-online-mask)
   operator-cosmic/     # DE first-setup wizard (app/ crate + greetd/pam/sudoers tree)
 ```
 
 A component is enabled simply by including its directory; mkosi
-auto-detects the `mkosi.extra` overlay. `components/operator-cosmic/app`
-holds the Rust crate; `just setup` builds it and stages the binary into
-the component's `mkosi.extra/usr/lib/operator/operator-first-setup`.
+auto-detects the `mkosi.extra` overlay. Profile-gated components use a
+`[Match]` section in their `mkosi.conf` (e.g. `Profile=!cosmic`).
+`components/*/app` holds the Rust crates; `just setup` builds them and
+stages the binaries into the component's `mkosi.extra/usr/lib/operator/`.
+The shared `operator-create-user` helper lives in operator-core so both
+the terminal and graphical wizards can use it.
 
 ## Image layout
 
