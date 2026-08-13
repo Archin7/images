@@ -113,8 +113,10 @@
 ### Cleanup cruft
 - [x] ~~homed-prewarm.service shipped in cosmic profile but documented as obsolete~~
 - [x] ~~systemd-homed removed — classic passwd users only~~
-- [ ] Multiple particleos-name leftovers in configs (10-particleos.preset,
-  particleos-network-online-mask.conf, particleos-sway.conf)
+- [x] ~~Multiple particleos-name leftovers in configs (10-particleos.preset,
+  particleos-network-online-mask.conf, particleos-sway.conf)~~ (renamed to
+  operator equivalents in the components refactor; particleos-sway.conf lives
+  in the inherited sway profile)
 - oss-fuzz or audit for dependency freshness (libcosmic pulled from git main,
   not a tag)
 
