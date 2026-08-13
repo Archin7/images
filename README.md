@@ -88,7 +88,7 @@ Repositories=cosmic-epoch
 Profiles=desktop,cosmic
 ```
 
-The first boot sets up `oper` as the default user.
+The first boot sets up `wizard` as the default user.
 
 If you get stuck at "authenticating...", see `docs/known-issues.md`.
 

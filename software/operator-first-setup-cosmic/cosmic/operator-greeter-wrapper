@@ -1,6 +1,6 @@
 #!/bin/sh
-COUNT=$(find /home -mindepth 1 -maxdepth 1 -type d -not -name 'oper' 2>/dev/null | wc -l)
-echo "operator-greeter-wrapper: found $COUNT non-oper home dirs" >>/tmp/operator-greeter-wrapper.log 2>&1
+COUNT=$(find /home -mindepth 1 -maxdepth 1 -type d -not -name 'wizard' 2>/dev/null | wc -l)
+echo "operator-greeter-wrapper: found $COUNT non-wizard home dirs" >>/tmp/operator-greeter-wrapper.log 2>&1
 
 if [ "$COUNT" -gt 0 ]; then
     echo "operator-greeter-wrapper: users found, starting greeter" >>/tmp/operator-greeter-wrapper.log 2>&1

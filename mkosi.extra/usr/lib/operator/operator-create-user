@@ -33,8 +33,8 @@ else
     echo "$USERNAME:$PASSWORD" | chpasswd
 fi
 
-# The oper bootstrap account has a well-known password and must not remain
+# The wizard bootstrap account has a well-known password and must not remain
 # a viable login once a real admin user exists.
-if id oper >/dev/null 2>&1; then
-    passwd -l oper
+if id wizard >/dev/null 2>&1; then
+    passwd -l wizard
 fi

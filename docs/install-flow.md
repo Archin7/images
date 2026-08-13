@@ -44,7 +44,6 @@ creates the state partitions from `/usr/lib/repart.d/`:
 |------------------------|---------|--------|-----------|--------------|
 | root                   | `root`  | btrfs  | tpm2      | yes          |
 | swap                   | `swap`  | swap   | tpm2      | yes          |
-| home                   | `home`  | btrfs  | no        | yes          |
 | `/usr` (version B)     | `usr`   | erofs  | (verity)  | —            |
 
 The B-slot repart configs (`Label=_empty`, `NoAuto=1`) pre-allocate the
@@ -55,9 +54,9 @@ tokens are enrolled to the target TPM2 by repart itself. This is what
 makes `dd`-ing the image to arbitrary hardware safe — nothing in the
 image is bound to the build machine.
 
-Root carries `/var` as a subvolume, so `/etc`, `/var` and `/home` all
-live on the writable, encrypted filesystem while `/usr` stays read-only
-and verity-protected.
+Root carries `/var` and `/home` as subvolumes, so `/etc`, `/var` and
+`/home` all live on the writable, encrypted root filesystem while
+`/usr` stays read-only and verity-protected.
 
 ## First-boot services
 
@@ -69,7 +68,7 @@ the job:
 | `systemd-pcrlock-make-policy.service` | Predict PCR state and store an access policy in a TPM2 NV index |
 | `operator-pcrlock-enroll.service`     | Re-enroll root/swap LUKS tokens against that policy (PCRs 0+7+11) |
 | `operator-luks-recovery-enroll.service` | Enroll a human recovery key for root/swap, print it on the tty |
-| `operator-create-oper.service`        | Create the `oper` bootstrap account (cosmic profile only) |
+| `operator-create-wizard.service`      | Create the `wizard` bootstrap account (cosmic profile only) |
 
 See [pcrlock](#pcrlock) below for what the first two actually do.
 
@@ -118,7 +117,7 @@ After=systemd-firstboot.service            # systemd config first
 After=operator-luks-recovery-enroll.service
 # ^ that service runs with TTYVHangup=yes, which SIGHUPs any other
 #   process holding the console; wait for it to release the tty.
-After=local-fs.target                      # /home is a separate partition
+After=local-fs.target                      # /home is a subvolume on root
 Before=systemd-user-sessions.service       # block login until user exists
 
 [Service]
@@ -212,15 +211,15 @@ The two wizards never fight because they are mutually exclusive by
 profile. A machine provisioned by credentials still ends up with a real
 user and boots to the normal login screen on subsequent boots.
 
-### The `oper` bootstrap account
+### The `wizard` bootstrap account
 
-`oper` (uid 1000, wheel + systemd-journal, password `oper`) is created at
-first boot by `operator-create-oper.service`. It exists **only in the
+`wizard` (uid 1000, wheel + systemd-journal, password `wizard`) is created at
+first boot by `operator-create-wizard.service`. It exists **only in the
 cosmic profile**, where the graphical wizard is the primary provisioning
 path and the fallback account keeps a headless/couldn't-reach-the-wizard
 machine usable.
 
-The base desktop/server profiles have no `oper` account at all — they use
+The base desktop/server profiles have no `wizard` account at all — they use
 `systemd-firstboot` plus `operator-firstboot` instead — so they never
 expose a well-known-password login. See
 `mkosi.profiles/cosmic/mkosi.extra/usr/lib/systemd/system/` for the
@@ -228,24 +227,24 @@ service and
 `mkosi.profiles/cosmic/mkosi.extra/usr/lib/systemd/system-preset/` for
 its enablement.
 
-Wherever it exists, `oper` must **not** survive first boot as a viable
+Wherever it exists, `wizard` must **not** survive first boot as a viable
 login once a real admin user exists — it is a bootstrap credential with
 a well-known password. Operator implements option 1 below: the shared
 `/usr/lib/operator/operator-create-user` script (called by both the
-graphical wizard and the terminal `operator-firstboot`) locks `oper`
-(`passwd -l oper`) at user-creation time, so a fully-provisioned machine
+graphical wizard and the terminal `operator-firstboot`) locks `wizard`
+(`passwd -l wizard`) at user-creation time, so a fully-provisioned machine
 never exposes a known password login.
 
-1. Lock `oper` once a real user is created (keep the account, revoke the
+1. Lock `wizard` once a real user is created (keep the account, revoke the
    password). — **implemented**
-2. Delete `oper` when the first real user is created.
+2. Delete `wizard` when the first real user is created.
 
 The wizard/credential path should handle this at user-creation time, so
 a fully-provisioned machine never exposes a known password login.
 
 ## Factory reset = install
 
-`FactoryReset=yes` is set on root, swap and home in
+`FactoryReset=yes` is set on root and swap in
 `/usr/lib/repart.d/`. The `factory-reset` UKI profile boots with
 `systemd.factory_reset=1`; on the next boot `systemd-repart` wipes
 those partitions and the machine runs first boot again, exactly like a
@@ -309,7 +308,7 @@ that is the cleaner long-term fix.
 - [x] Implement `operator-firstboot` (script + service + presets:
       enable in base, disable in cosmic)
 - [x] Credential recognition + skip-step logic
-- [x] `oper` bootstrap account locking on first real user (in
+- [x] `wizard` bootstrap account locking on first real user (in
       `operator-create-user`, shared by wizard and terminal path)
 - [ ] Handoff test between terminal and graphical wizards
 - [ ] Decide recovery-key UX (wizard prompt vs. tty prompt)

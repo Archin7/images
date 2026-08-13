@@ -10,7 +10,8 @@ After=systemd-firstboot.service
 # TTYVHangup=yes, which SIGHUPs any other process holding the console.
 # Wait for it to release the tty before we grab it.
 After=operator-luks-recovery-enroll.service
-# /home is a separate partition; wait for it to be mounted.
+# /home is a btrfs subvolume on the root partition (like /var); wait for
+# root to be mounted before creating users under /home.
 After=local-fs.target
 # Wait for /var/spool/mail (and other /var dirs) so useradd's mailbox
 # creation doesn't warn about a missing parent directory.

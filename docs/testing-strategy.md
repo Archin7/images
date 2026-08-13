@@ -27,8 +27,8 @@ filesystem and `sudo /usr/lib/operator/operator-create-user`.
 
 ### users.rs — classic user management
 
-- `users_exist` returns true when /home has non-oper directories
-- `users_exist` returns false when only oper exists at /home
+- `users_exist` returns true when /home has non-wizard directories
+- `users_exist` returns false when only wizard exists at /home
 - `users_exist` returns false on read_dir failure
 - `create_user` calls sudo with correct args and returns Ok on success
 - `create_user` returns error on non-zero exit
@@ -61,22 +61,22 @@ filesystem and `sudo /usr/lib/operator/operator-create-user`.
   `/home/<user>/.ssh/authorized_keys`
 - With no user in /home and **no** credentials, prompts on the tty
   (username regex `^[a-z_][a-z0-9_-]*$`, password + confirm)
-- Skips (exits 0) when a non-oper user already exists in /home
-- Creating a user locks the `oper` account (`passwd -l oper`)
+- Skips (exits 0) when a non-wizard user already exists in /home
+- Creating a user locks the `wizard` account (`passwd -l wizard`)
 - `operator-firstboot.service` is enabled by the base preset and disabled
   by `00-operator-cosmic.preset`
 
 ### operator-greeter-wrapper — first-boot routing
 
-- /home has non-oper dirs -> exec cosmic-greeter-start
-- /home has only oper dir -> exec cosmic-comp + first-setup wizard
+- /home has non-wizard dirs -> exec cosmic-greeter-start
+- /home has only wizard dir -> exec cosmic-comp + first-setup wizard
 - /home is empty -> exec wizard
 
 ### 10-operator.preset — service enablement
 
-- `operator-create-oper.service` is **not** enabled by the base preset;
+- `operator-create-wizard.service` is **not** enabled by the base preset;
   it is only enabled by `00-operator-cosmic.preset` in the cosmic
-  profile. Verify a base build has no `oper` account and a cosmic build
+  profile. Verify a base build has no `wizard` account and a cosmic build
   has it at first boot.
 - `operator-firstboot.service` is enabled by the base preset and disabled
   by `00-operator-cosmic.preset` (lexicographically-earliest file wins,

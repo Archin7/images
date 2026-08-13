@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 [Unit]
-Description=Create fallback admin user (oper)
+Description=Create fallback admin user (wizard)
 Documentation=man:useradd(8)
 ConditionFirstBoot=yes
 # /var/spool/mail is created by systemd-tmpfiles-setup; wait for it so
@@ -11,7 +11,7 @@ Before=systemd-user-sessions.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/operator-create-oper
+ExecStart=/usr/bin/operator-create-wizard
 
 [Install]
 WantedBy=sysinit.target

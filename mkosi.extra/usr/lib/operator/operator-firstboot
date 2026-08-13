@@ -6,10 +6,10 @@ set -euo pipefail
 CRED_DIR="/run/credentials/operator-firstboot.service"
 CREATE_USER="/usr/lib/operator/operator-create-user"
 
-# Does /home contain a real (non-oper) user? Mirrors operator-greeter-wrapper
+# Does /home contain a real (non-wizard) user? Mirrors operator-greeter-wrapper
 # so the two wizards never fight.
 has_real_user() {
-    find /home -mindepth 1 -maxdepth 1 -type d ! -name oper -print -quit 2>/dev/null | grep -q .
+    find /home -mindepth 1 -maxdepth 1 -type d ! -name wizard -print -quit 2>/dev/null | grep -q .
 }
 
 if has_real_user; then

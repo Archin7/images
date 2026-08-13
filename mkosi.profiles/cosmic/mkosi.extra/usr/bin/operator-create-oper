@@ -1,7 +1,0 @@
-#!/bin/bash
-# SPDX-License-Identifier: GPL-3.0-or-later
-set -e
-
-useradd -u 1000 -U -m -s /bin/bash oper
-usermod -aG wheel,systemd-journal oper
-echo 'oper:oper' | chpasswd
