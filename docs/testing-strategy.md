@@ -110,4 +110,4 @@ filesystem and `sudo /usr/lib/operator/operator-create-user`.
 
 - shellcheck on all shell scripts (mkosi.finalize, mkosi.postinst.chroot,
   operator-greeter-wrapper, operator-create-user, operator-firstboot)
-- clippy + rustfmt on software/operator-first-setup/
+- clippy + rustfmt on components/operator-cosmic/app/

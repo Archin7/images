@@ -3,12 +3,12 @@
 ## User setup
 
 Users are created at first boot by the `operator-first-setup` wizard
-(`software/operator-first-setup-cosmic/`), a libcosmic application that
+(`components/operator-cosmic/app/`), a libcosmic application that
 runs under `cosmic-comp` via greetd's `default_session`. The wizard calls
 `sudo /usr/lib/operator/operator-create-user`, which invokes `useradd` and
 `chpasswd`. The same script backs the terminal first-boot wizard
 (`operator-firstboot`) on the non-cosmic profiles. A sudoers rule (shipped
-in the `operator-first-setup-cosmic` RPM at
+in the cosmic component tree at
 `/etc/sudoers.d/operator-first-setup`) allows the `cosmic-greeter` user to
 run the create-user script without a password.
 
@@ -21,7 +21,7 @@ run the create-user script without a password.
 A fallback `wizard` account (password `wizard`, uid 1000, groups
 wheel/systemd-journal) is created at first boot by
 `operator-create-wizard.service` (only in the cosmic profile — see
-`mkosi.profiles/cosmic/mkosi.extra/usr/lib/systemd/system/`). The base
+`components/operator-cosmic/mkosi.extra/usr/lib/systemd/system/`). The base
 desktop/server profiles have no baked-in account and rely on
 `systemd-firstboot` instead, so they never expose a well-known-password
 login.
@@ -51,15 +51,15 @@ session    required     pam_unix.so
 During build, `mkosi.postinst.chroot` moves all `/etc/pam.d/` files to
 `/usr/lib/pam.d/` and removes the directory. At runtime, PAM falls back
 from `/etc/pam.d/` to `/usr/lib/pam.d/`. Our custom PAM config reaches
-`/usr/lib/pam.d/cosmic-greeter` (via the cosmic profile overlay at
-`mkosi.profiles/cosmic/mkosi.extra/etc/pam.d/cosmic-greeter`).
+`/usr/lib/pam.d/cosmic-greeter` (via the cosmic component overlay at
+`components/operator-cosmic/mkosi.extra/etc/pam.d/cosmic-greeter`).
 
 The standard Fedora `greetd` PAM also exists at `/usr/lib/pam.d/greetd`
 (ships with the `greetd` package, not our custom file).
 
 ## The COSMIC greeter PAM config
 
-Located at `mkosi.profiles/cosmic/mkosi.extra/etc/pam.d/cosmic-greeter`:
+Located at `components/operator-cosmic/mkosi.extra/etc/pam.d/cosmic-greeter`:
 
 ```
 auth       include     system-auth
@@ -86,7 +86,7 @@ greetd's session-before-auth architecture.
 ## greetd config requirement
 
 greetd reads `[general] service = "cosmic-greeter"` (from
-`mkosi.profiles/cosmic/mkosi.extra/etc/greetd/cosmic-greeter.toml`) to
+`components/operator-cosmic/mkosi.extra/etc/greetd/cosmic-greeter.toml`) to
 determine which PAM service name to use for user authentication. Without
 this key, greetd defaults to `greetd`.
 

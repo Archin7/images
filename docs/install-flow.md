@@ -32,8 +32,9 @@ Those are created on first boot.
 Note the split between build-time and runtime partitioning:
 
 - `mkosi.repart/` — what mkosi writes into the **shipped** image.
-- `mkosi.extra/usr/lib/repart.d/` — configs that ship **inside** `/usr`
-  and are consumed by `systemd-repart` at first boot on the target.
+- `components/operator-core/mkosi.extra/usr/lib/repart.d/` — configs that
+  ship **inside** `/usr` and are consumed by `systemd-repart` at first boot
+  on the target.
 
 ## First boot: crypto init on the target
 
@@ -77,7 +78,7 @@ See [pcrlock](#pcrlock) below for what the first two actually do.
 ### The problem
 
 The desktop (cosmic) profile gets a graphical first-boot wizard
-(`operator-first-setup-cosmic`), routed by `operator-greeter-wrapper`:
+(`components/operator-cosmic`), routed by `operator-greeter-wrapper`:
 no real user in `/home` -> start the wizard; users exist -> start the
 greeter.
 
@@ -203,7 +204,7 @@ The decision lives where `operator-greeter-wrapper` already puts it:
 
 1. Boot; wrapper checks for a real user in `/home`.
 2. No user -> start the first-boot path:
-   - cosmic profile: graphical wizard (`operator-first-setup-cosmic`)
+   - cosmic profile: graphical wizard (`components/operator-cosmic`)
    - otherwise: `systemd-firstboot` + `operator-firstboot` on the console
 3. User created -> skip first boot; start the greeter/login.
 
@@ -222,9 +223,9 @@ machine usable.
 The base desktop/server profiles have no `wizard` account at all — they use
 `systemd-firstboot` plus `operator-firstboot` instead — so they never
 expose a well-known-password login. See
-`mkosi.profiles/cosmic/mkosi.extra/usr/lib/systemd/system/` for the
+`components/operator-cosmic/mkosi.extra/usr/lib/systemd/system/` for the
 service and
-`mkosi.profiles/cosmic/mkosi.extra/usr/lib/systemd/system-preset/` for
+`components/operator-cosmic/mkosi.extra/usr/lib/systemd/system-preset/` for
 its enablement.
 
 Wherever it exists, `wizard` must **not** survive first boot as a viable

@@ -79,7 +79,7 @@ clean-setup:
 
 # Clean everything (including cache and Rust target dir)
 distclean: clean
-    rm -rf mkosi.cache/ software/operator-first-setup-cosmic/target/
+    rm -rf mkosi.cache/ components/operator-cosmic/app/target/
 
 # Show config summary
 summary:

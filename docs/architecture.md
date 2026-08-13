@@ -25,9 +25,31 @@ Profiles=desktop,cosmic
 | Profile | Location | Purpose |
 |---------|----------|---------|
 | `desktop` | `mkosi.profiles/desktop/` | Base desktop packages (pipewire, bluez, xdg-desktop-portal, NetworkManager) |
-| `cosmic` | `mkosi.profiles/cosmic/` | COSMIC DE packages, greetd config, PAM, pulls `operator-first-setup-cosmic` RPM |
+| `cosmic` | `mkosi.profiles/cosmic/` | COSMIC DE packages; includes `components/operator-cosmic` |
 
 The `desktop` profile is required by `cosmic` (inherited).
+
+## Components
+
+Operator's own image content lives in self-contained **components** under
+`components/`, each a directory whose `mkosi.extra/` overlay is applied
+onto the image root by mkosi. The root `mkosi.conf` pulls in the
+always-on components via `Include=`; profile components are included by
+the profile's `mkosi.conf`.
+
+```
+components/
+  operator-core/       # base plumbing: repart.d, tmpfiles, network, presets, bootloader
+  operator-firstboot/  # terminal first-boot wizard + operator-create-user
+  operator-security/   # pcrlock + luks-recovery-enroll + part-hiding udev rule
+  operator-desktop/    # desktop profile extras (NetworkManager, network-online-mask)
+  operator-cosmic/     # DE first-setup wizard (app/ crate + greetd/pam/sudoers tree)
+```
+
+A component is enabled simply by including its directory; mkosi
+auto-detects the `mkosi.extra` overlay. `components/operator-cosmic/app`
+holds the Rust crate; `just setup` builds it and stages the binary into
+the component's `mkosi.extra/usr/lib/operator/operator-first-setup`.
 
 ## Image layout
 
@@ -46,18 +68,18 @@ The build flow for `/etc`:
 3. **`mkosi.finalize`** — copies `/etc` → `/usr/share/factory/etc/`, creates `/usr/share/factory/usr` symlink
 4. **Boot** — `systemd-tmpfiles` reads `/usr/lib/tmpfiles.d/etc.conf` and symlinks listed entries from factory into `/etc/`
 
-The whitelist is at `mkosi.extra/usr/lib/tmpfiles.d/etc.conf`. Every service that needs config in `/etc` must have an entry here. Directories are NOT symlinked as a whole — only individual files and subdirectories — so dirs remain writable for runtime state (e.g. `/etc/ssh/` for host keys).
+The whitelist is at `components/operator-core/mkosi.extra/usr/lib/tmpfiles.d/etc.conf`. Every service that needs config in `/etc` must have an entry here. Directories are NOT symlinked as a whole — only individual files and subdirectories — so dirs remain writable for runtime state (e.g. `/etc/ssh/` for host keys).
 
 ## Key files
 
 | File | Purpose |
 |------|---------|
-| `mkosi.conf` | Main build config (distro, packages, credentials, kernel cmdline) |
+| `mkosi.conf` | Main build config (distro, packages, credentials, kernel cmdline, `Include=` components) |
 | `mkosi.local.conf` | Local overrides (profiles) |
 | `mkosi.finalize` | Post-build script — captures /etc into factory |
 | `mkosi.postinst.chroot` | In-chroot post-install — authselect, PAM moves, branding, wizard user creation |
-| `mkosi.extra/usr/lib/tmpfiles.d/etc.conf` | Factory→/etc symlink whitelist |
-| `mkosi.profiles/cosmic/mkosi.extra/etc/greetd/cosmic-greeter.toml` | Greetd config for COSMIC greeter |
-| `mkosi.profiles/cosmic/mkosi.extra/etc/pam.d/cosmic-greeter` | PAM config for COSMIC greeter login |
-| `mkosi.extra/usr/lib/systemd/system/operator-pcrlock-enroll.service` | First-boot TPM PCR policy binding |
-| `mkosi.extra/usr/lib/systemd/system/operator-luks-recovery-enroll.service` | First-boot LUKS recovery key enrollment |
+| `components/operator-core/mkosi.extra/usr/lib/tmpfiles.d/etc.conf` | Factory→/etc symlink whitelist |
+| `components/operator-cosmic/mkosi.extra/etc/greetd/cosmic-greeter.toml` | Greetd config for COSMIC greeter |
+| `components/operator-cosmic/mkosi.extra/etc/pam.d/cosmic-greeter` | PAM config for COSMIC greeter login |
+| `components/operator-security/mkosi.extra/usr/lib/systemd/system/operator-pcrlock-enroll.service` | First-boot TPM PCR policy binding |
+| `components/operator-security/mkosi.extra/usr/lib/systemd/system/operator-luks-recovery-enroll.service` | First-boot LUKS recovery key enrollment |

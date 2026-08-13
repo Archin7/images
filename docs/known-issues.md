@@ -11,7 +11,7 @@ The original list only covered the GNOME profile. Adding COSMIC and
 additional packages introduced config files not in the list.
 
 **Fix**: Added missing entries to
-`mkosi.extra/usr/lib/tmpfiles.d/etc.conf`:
+`components/operator-core/mkosi.extra/usr/lib/tmpfiles.d/etc.conf`:
 - `sudoers`, `sudo.conf`, `sudoers.d` — sudo and shutdown
 - `polkit-1` — privileged operations
 - `chrony.conf`, `chrony.d` — NTP
