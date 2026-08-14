@@ -33,14 +33,8 @@ This repository hosts the mkosi configurations for Operator.
 ## Building
 
 The Operator image is built using [mkosi](https://github.com/systemd/mkosi).
-
-First, configure the distribution and release in `mkosi.local.conf`:
-
-```conf
-[Distribution]
-Distribution=fedora
-Release=44
-```
+The distribution and release are fixed in `mkosi.conf` (`Distribution=fedora`,
+`Release=44`).
 
 The following command builds the final bootable disk image:
 
@@ -63,11 +57,11 @@ The build is configured in `mkosi.conf`. Profile-specific configs are in
 
 ### Local overrides
 
-Local overrides go in `mkosi.local.conf` (not tracked by git):
+Local overrides go in `mkosi.local.conf` (not tracked by git). Start from
+[`mkosi.local.conf.example`](mkosi.local.conf.example):
 
-```conf
-[Config]
-Profiles=desktop,cosmic
+```sh
+cp mkosi.local.conf.example mkosi.local.conf
 ```
 
 ### Secure Boot

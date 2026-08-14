@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Local build overrides. Copy this file to `mkosi.local.conf` (which is not
+# tracked by git) and edit. The distribution and release are fixed in
+# mkosi.conf; this file only tweaks profiles, repositories and runtime.
+
+[Config]
+# Enable build profiles. Available profiles (see mkosi.profiles/):
+#   desktop, cosmic, gnome, sway, flathub
+# Multiple profiles are comma-separated.
+Profiles=desktop,cosmic
+
+[Distribution]
+# Additional repositories. Required for the cosmic profile.
+Repositories=cosmic-epoch
+
+[Runtime]
+# Run the VM ephemerally: discard all disk changes on exit.
+Ephemeral=yes
+
+# First-boot credentials, for testing the wizard non-interactively:
+#Credentials=
+#        firstboot.username=bob
+#        passwd.plaintext-password.bob=placeholder
