@@ -323,6 +323,7 @@ impl Wizard<'_> {
             let value = self.value(*kind);
             let line = match value {
                 Some(v) => format!(" {label}  -  {v}"),
+                None if matches!(kind, ItemKind::Done) => format!(" {label}"),
                 None => format!(" {label}  -  (not set)"),
             };
             let line = truncate(&line, (cols.saturating_sub(4)) as usize);
