@@ -167,10 +167,6 @@ WantedBy=sysinit.target
    which also locks the `wizard` bootstrap account.
 6. `ssh.authorized_keys.root` installs keys for root (root stays
    passwordless), and `ssh.authorized_keys.<user>` for the admin user.
-7. A self-removing getty drop-in is written for the wizard's console
-   (getty@ttyN for VTs, serial-getty@ for serial consoles), so the admin
-   is logged in automatically on this first boot; the override deletes
-   itself before agetty runs, so later boots get a normal login prompt.
 
 ### Provisionable first boot
 

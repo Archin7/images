@@ -72,9 +72,6 @@ filesystem and `sudo /usr/lib/operator/operator-create-user`.
   (`root`, `operator`, `wizard`), already in /etc/passwd, or an existing
   /home directory
 - Password rules: at least 8 characters and zxcvbn score >= 3
-- After user creation, a self-removing getty drop-in logs the new admin
-  in automatically on the wizard's console for this first boot only
-  (agety --autologin; the override deletes itself before agetty runs)
 - Skips (exits 0) when a non-wizard user already exists in /home
 - Creating a user locks the `wizard` account (`passwd -l wizard`)
 - Setting /etc/locale.conf replaces the factory symlink into read-only
