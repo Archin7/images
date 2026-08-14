@@ -1,0 +1,137 @@
+# Branding, Package Manager, and Firewall
+
+This document covers how Operator de-brands the Fedora base, why the
+package manager is removed from the final image, and how the firewall is
+handled. All three are implemented in `mkosi.postinst.chroot` and the
+component trees.
+
+## De-branding
+
+Operator is built from Fedora 44 but presents itself as Operator. The
+post-install script rewrites the release metadata so the running system
+identifies as Operator while retaining the Fedora `ID` for compatibility
+with `ConditionOSRelease=` and similar checks.
+
+### os-release
+
+`mkosi.postinst.chroot` rewrites `/usr/lib/os-release`. It keeps
+`ID=fedora` (functional: fwupd, flatpak, opensc and other tools key off
+it) but changes everything user-visible:
+
+- `NAME="Operator"`, `PRETTY_NAME="Operator"`, `ID_LIKE="operator"`
+- `VERSION` and `VERSION_ID` set to the numeric release (e.g. `44`),
+  dropping the Fedora codename ("Forty Four")
+- `DEFAULT_HOSTNAME="operator-????-????"`
+- `FANCY_NAME`/`ANSI_COLOR` use the Operator orange
+
+The initrd has its own os-release (the initrd is a separate mkosi build).
+It is de-branded by `mkosi.postinst.initrd.chroot`, wired in via
+`mkosi.initrd.conf`. The UKI's `.osrel` section — what systemd-boot
+displays — comes from the root os-release, so the boot menu already shows
+"Operator".
+
+### Legacy release files
+
+`/etc/os-release` symlinks to `/usr/lib/os-release`, but the release
+package also ships these, which are rewritten too:
+
+| File | Contents |
+|------|----------|
+| `/usr/lib/fedora-release` | `Operator release 44` |
+| `/usr/lib/system-release-cpe` | `cpe:/o:operator:operator-linux:44` |
+| `/usr/lib/issue` | Operator banner + kernel line |
+
+`/etc/fedora-release`, `/etc/redhat-release` and `/etc/system-release`
+are symlinks to `/usr/lib/fedora-release`, so they follow automatically.
+
+### Boot splash
+
+`Splash=` in the desktop profile points at
+`/usr/share/pixmaps/operator-wordmark.bmp`. systemd-stub (which renders
+the splash inside the UKI before the kernel starts) only supports **BMP**,
+so the wordmark PNG must be converted. `just setup` runs
+`scripts/gen-splash-bmp.py` to produce `operator-wordmark.bmp` from
+`operator-wordmark.png` and stages both into
+`components/operator-core/mkosi.extra/usr/share/pixmaps/`. The generated
+BMP is gitignored.
+
+The wordmark PNG is a wide banner (634×88). The splash is drawn centered
+at native resolution with no scaling, so keep it wide (roughly 3:1 to 4:1
+aspect). The square `operator-logo.png` (220×220) is staged for a future
+`LOGO=` os-release field / hicolor icon; it is not currently referenced.
+
+### What is deliberately kept Fedora
+
+- `ID="fedora"` in os-release (compatibility)
+- Documentation URLs and comments inside shipped config files (e.g.
+  fedoraproject.org links in `sshd.service`, presets, sysctl)
+- `org.fedoraproject.FirewallD1` D-Bus policy — this is firewalld's API
+  name, not branding (see below)
+- Crypto policy module names (`FEDORA43.pol`) in the initrd — file names
+  from the crypto-policies package
+
+## Package manager removal
+
+`dnf5` and `rpm` are needed to build the image but removed from the final
+image. See `mkosi.postinst.chroot`:
+
+```bash
+dnf5 remove --assumeyes --setopt=protected_packages= dnf5 rpm
+```
+
+`protected_packages=` must be cleared because dnf5 protects itself from
+removal (it would refuse to uninstall itself otherwise). `dnf5 remove`
+also removes packages that only existed to support it (libdnf5, rpm-libs,
+libsolv, librepo, rpm-sequoia).
+
+dnf5 marks some of its files as `%config`, so rpm preserves them on
+removal. These are cleaned up explicitly:
+
+```bash
+rm -rf /etc/dnf /usr/share/dnf5
+find /usr/share/fish/completions -maxdepth 1 -name 'dnf*.fish' -delete
+rm -rf /etc/yum.repos.d
+rm -f /usr/lib/systemd/system/flatpak-add-fedora-repos.service
+sed --in-place '/flatpak-add-fedora-repos.service/d' \
+    /usr/lib/systemd/system-preset/90-default.preset
+```
+
+`flatpak-add-fedora-repos.service` adds Fedora's OCI flatpak registry on
+first boot and is enabled in Fedora's default preset; removing both the
+unit and its preset line stops that.
+
+### Why this works with mkosi
+
+The removal runs in `mkosi.postinst.chroot`, before mkosi's
+`clean_package_manager_metadata` step. That step (default `auto`) wipes
+`/var/lib/rpm`, `/usr/lib/sysimage/rpm` and the libdnf5 state once the
+package manager binaries are no longer present, so the image ships without
+the rpm database or any repo metadata.
+
+### Alternative that did not work
+
+`RemovePackages=dnf5 rpm` in `mkosi.conf` fails: dnf5 lists itself in its
+built-in `protected_packages` and there is no way to pass
+`--setopt=protected_packages=` through mkosi's `RemovePackages`. Doing the
+removal from inside the postinst script is the supported path.
+
+## Firewall
+
+`firewalld` is installed but **not enabled by default**. It is the
+Fedora-native firewall (zone-based, nftables backend, D-Bus API at
+`org.fedoraproject.FirewallD1`) and is what GNOME Settings and similar DE
+panels talk to.
+
+- Package: `firewalld` in `mkosi.conf` (`Packages=`), which pulls in
+  `python3-firewall`, `nftables` and `libnftnl`
+- **Not enabled at boot**: `disable firewalld.service` in
+  `10-operator-core.preset`. This file sorts lexicographically before
+  Fedora's `90-default.preset` (which has `enable firewalld.service`), and
+  systemd applies the entry from the earliest-named preset file, so the
+  disable wins.
+- `/etc/firewalld` is factory-symlinked via `etc.conf` (already present),
+  so admin state under `/etc/firewalld` is writable while the packaged
+  defaults stay in `/usr/lib/firewalld`.
+
+To enable it, either remove the `disable` line from the preset or run
+`systemctl enable --now firewalld.service` on a live system.

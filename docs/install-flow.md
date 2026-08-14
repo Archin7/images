@@ -32,8 +32,9 @@ Those are created on first boot.
 Note the split between build-time and runtime partitioning:
 
 - `mkosi.repart/` — what mkosi writes into the **shipped** image.
-- `mkosi.extra/usr/lib/repart.d/` — configs that ship **inside** `/usr`
-  and are consumed by `systemd-repart` at first boot on the target.
+- `components/operator-core/mkosi.extra/usr/lib/repart.d/` — configs that
+  ship **inside** `/usr` and are consumed by `systemd-repart` at first boot
+  on the target.
 
 ## First boot: crypto init on the target
 
@@ -77,15 +78,15 @@ See [pcrlock](#pcrlock) below for what the first two actually do.
 ### The problem
 
 The desktop (cosmic) profile gets a graphical first-boot wizard
-(`operator-first-setup-cosmic`), routed by `operator-greeter-wrapper`:
+(`components/operator-cosmic`), routed by `operator-greeter-wrapper`:
 no real user in `/home` -> start the wizard; users exist -> start the
 greeter.
 
-The non-cosmic profiles (desktop, server) run `systemd-firstboot` on the
-console (it ships enabled via Fedora's
-`/usr/lib/systemd/system/sysinit.target.wants/systemd-firstboot.service`
-symlink, no preset needed). That gives a plain terminal prompt flow — no
-wizard, and no way to provision non-interactively.
+The non-cosmic profiles (desktop, server) run `operator-firstboot` on the
+console — a fullscreen wizard in the Operator orange-and-black theme that
+handles locale, keymap, timezone, hostname and admin-user creation, and can
+be provisioned non-interactively. The wizard cannot be aborted; it completes
+once the admin user is set.
 
 ### Goal
 
@@ -96,28 +97,31 @@ the terminal path (and vice versa) without a rebuild.
 
 ### Terminal firstboot wizard
 
-The console path is split in two:
+Non-cosmic profiles get a single Rust wizard, `operator-firstboot`, which
+replaces both `systemd-firstboot` and the old user-creation shell script.
+It does everything systemd-firstboot did on the console — locale, keymap,
+timezone, hostname — **except** setting a root password (root stays
+locked; admins log in via the wheel group), and adds admin-user creation.
+The UI is a fullscreen dialog like systemd-firstboot's, drawn with raw
+terminal ANSI; the crate lives in `components/operator-firstboot/app` and
+`just setup` stages the binary into the component tree.
 
-1. `systemd-firstboot`, which Fedora ships already enabled (a static
-   `sysinit.target.wants/` symlink; it has no `[Install]` section and
-   needs no preset). It prompts for locale, keymap, timezone and root
-   password on the console, and its LUKS recovery-key step is delegated
-   to `operator-luks-recovery-enroll`.
-2. `operator-firstboot.service`, a custom terminal wizard that creates
-   the first **user account** — the one thing `systemd-firstboot` cannot
-   do (it only sets the root password).
+The stock `systemd-firstboot.service` is removed from the image
+(`RemoveFiles=` in `components/operator-firstboot/mkosi.conf`), and the
+whole component is excluded from cosmic builds with
+`[Match] Profile=!cosmic` — cosmic has its own graphical first boot.
 
 `operator-firstboot.service`:
 
 ```
 [Unit]
-Description=Operator first boot (create admin user)
+Description=Operator first boot (system configuration and admin user)
 ConditionFirstBoot=yes
-After=systemd-firstboot.service            # systemd config first
 After=operator-luks-recovery-enroll.service
 # ^ that service runs with TTYVHangup=yes, which SIGHUPs any other
 #   process holding the console; wait for it to release the tty.
 After=local-fs.target                      # /home is a subvolume on root
+After=systemd-tmpfiles-setup.service       # /var/spool/mail for useradd
 Before=systemd-user-sessions.service       # block login until user exists
 
 [Service]
@@ -128,6 +132,10 @@ StandardOutput=tty
 StandardError=tty
 TTYReset=yes
 ExecStart=/usr/lib/operator/operator-firstboot
+ImportCredential=firstboot.locale
+ImportCredential=firstboot.keymap
+ImportCredential=firstboot.timezone
+ImportCredential=firstboot.hostname
 ImportCredential=firstboot.username
 ImportCredential=passwd.hashed-password.*
 ImportCredential=passwd.plaintext-password.*
@@ -137,30 +145,33 @@ ImportCredential=ssh.authorized_keys.*
 WantedBy=sysinit.target
 ```
 
-`/usr/lib/operator/operator-firstboot` (a script, mirroring the
-`operator-greeter-wrapper` pattern):
+`operator-firstboot` (Rust, `components/operator-firstboot/app`):
 
-1. Read the `firstboot.username` credential; if present, create the user
-   non-interactively from `passwd.*.<username>` and
-   `ssh.authorized_keys.<username>` — the provisionable path.
-2. No credential -> prompt on the console tty for username, password and
-   confirmation.
-3. In both cases it calls `operator-create-user` (the same
+1. Skips silently if a real user already exists in `/home` — the same
+   "has a real user been created?" check `operator-greeter-wrapper` uses,
+   so the two wizards never fight.
+2. Applies any step whose credential is present (locale, keymap, timezone,
+   hostname, username+password) — the provisionable path, no prompts.
+3. Anything not provisioned is collected by the fullscreen TUI: a centered
+   menu of locale/keymap/timezone/hostname/admin-user with solid orange
+   bars top and bottom, case-insensitive filtered selection lists, and a
+   single admin-user form (username/password/confirm) with live zxcvbn
+   strength feedback and a submit button that stays grayed out until the
+   username is available and the password clears the policy (>= 8 chars,
+   zxcvbn >= 3).
+4. Settings are written factory-symlink-aware: `/etc/locale.conf` is a
+   symlink into the read-only `/usr` and must be replaced, not written
+   through.
+5. User creation goes through `operator-create-user` (the same
    `useradd -U -G wheel,systemd-journal` path the graphical wizard uses),
-   so sudoers/wheel semantics stay identical.
-4. Skip silently if a real user already exists in `/home` — the same
-   "has a real user been created?" check that
-   `operator-greeter-wrapper` uses, so the two wizards never fight.
-
-So systemd keeps doing what it is good at (locale/keymap/timezone/root
-password, fully credential-aware), and Operator owns user creation,
-which is genuinely out of systemd's purview.
+   which also locks the `wizard` bootstrap account.
+6. `ssh.authorized_keys.root` installs keys for root (root stays
+   passwordless), and `ssh.authorized_keys.<user>` for the admin user.
 
 ### Provisionable first boot
 
-`systemd-firstboot` reads these credentials before prompting, and skips
-any step for which a credential is present. `operator-firstboot` reads
-its own for user creation. Recognised credentials:
+`operator-firstboot` reads credentials before prompting and skips any
+step for which one is present. Recognised credentials:
 
 | Credential | Step it satisfies |
 |------------|-------------------|
@@ -168,12 +179,15 @@ its own for user creation. Recognised credentials:
 | `firstboot.keymap` | keyboard layout |
 | `firstboot.timezone` | timezone |
 | `firstboot.hostname` | hostname |
-| `passwd.hashed-password.root` | root password |
 | `ssh.authorized_keys.root` | SSH access for root |
 | `firstboot.username` | admin username (terminal wizard) |
-| `passwd.hashed-password.<user>` | admin user password |
+| `passwd.hashed-password.<user>` | admin user password (hashed) |
+| `passwd.plaintext-password.<user>` | admin user password (plaintext) |
 | `ssh.authorized_keys.<user>` | SSH access for the admin user |
 | `network.*` | networkd/udev network config |
+
+The root password is deliberately **not** settable — root is locked and
+stays locked; admin access is via the wheel group.
 
 When `firstboot.username` is present, `operator-firstboot` creates that
 user non-interactively using the matching `passwd.*` and
@@ -189,12 +203,12 @@ non-interactively and the machine boots straight to a provisioned state
 — a fully automated install from a flashed image (or PXE boot later).
 
 Note: `just vm` boots through `mkosi vm`, which auto-injects credentials
-(`firstboot.locale`, `firstboot.timezone`, `passwd.plaintext-password.root`
-from `[Runtime] Credentials=`, and `ssh.authorized_keys.root`) via SMBIOS
-table `type=11` to make the test boot reproducible. Every
-`systemd-firstboot` prompt is therefore satisfied in the VM and the wizard
-never appears interactively. That is expected; the terminal wizard only
-shows on real flashed hardware or in a VM booted without those credentials.
+(`firstboot.locale`, `firstboot.timezone`, `firstboot.username`,
+`passwd.plaintext-password.<user>`, and `ssh.authorized_keys.root`) via
+SMBIOS table `type=11` to make the test boot reproducible. Every wizard
+step is therefore satisfied in the VM and it never appears interactively.
+That is expected; the wizard only shows on real flashed hardware or in a
+VM booted without those credentials.
 
 ### Graceful handoff
 
@@ -203,8 +217,8 @@ The decision lives where `operator-greeter-wrapper` already puts it:
 
 1. Boot; wrapper checks for a real user in `/home`.
 2. No user -> start the first-boot path:
-   - cosmic profile: graphical wizard (`operator-first-setup-cosmic`)
-   - otherwise: `systemd-firstboot` + `operator-firstboot` on the console
+   - cosmic profile: graphical wizard (`components/operator-cosmic`)
+   - otherwise: `operator-firstboot` on the console
 3. User created -> skip first boot; start the greeter/login.
 
 The two wizards never fight because they are mutually exclusive by
@@ -220,11 +234,11 @@ path and the fallback account keeps a headless/couldn't-reach-the-wizard
 machine usable.
 
 The base desktop/server profiles have no `wizard` account at all — they use
-`systemd-firstboot` plus `operator-firstboot` instead — so they never
+`operator-firstboot` instead — so they never
 expose a well-known-password login. See
-`mkosi.profiles/cosmic/mkosi.extra/usr/lib/systemd/system/` for the
+`components/operator-cosmic/mkosi.extra/usr/lib/systemd/system/` for the
 service and
-`mkosi.profiles/cosmic/mkosi.extra/usr/lib/systemd/system-preset/` for
+`components/operator-cosmic/mkosi.extra/usr/lib/systemd/system-preset/` for
 its enablement.
 
 Wherever it exists, `wizard` must **not** survive first boot as a viable
@@ -305,8 +319,8 @@ that is the cleaner long-term fix.
 
 ## Status / TODOs
 
-- [x] Implement `operator-firstboot` (script + service + presets:
-      enable in base, disable in cosmic)
+- [x] Implement `operator-firstboot` (Rust wizard + service + presets:
+      enable in base, disable in cosmic; replaces systemd-firstboot)
 - [x] Credential recognition + skip-step logic
 - [x] `wizard` bootstrap account locking on first real user (in
       `operator-create-user`, shared by wizard and terminal path)

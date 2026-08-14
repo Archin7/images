@@ -92,6 +92,10 @@ The first boot sets up `wizard` as the default user.
 
 If you get stuck at "authenticating...", see `docs/known-issues.md`.
 
+See `docs/` for more: [architecture](docs/architecture.md),
+[branding & services](docs/branding-and-services.md), [auth](docs/auth.md),
+[first-boot](docs/install-flow.md), [testing](docs/testing-strategy.md).
+
 ## Dependencies
 
 - [mkosi](https://github.com/systemd/mkosi) — current main branch

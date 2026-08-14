@@ -1,0 +1,21 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -e
+
+# Rewrite the initrd's os-release so it carries Operator branding instead of
+# the upstream distribution's.
+(
+    . /usr/lib/os-release
+    cat >/usr/lib/os-release <<EOF
+NAME="Operator"
+ID="$ID"
+ID_LIKE="operator"
+PRETTY_NAME="Operator"
+VERSION="$VERSION_ID"
+VERSION_ID="$VERSION_ID"
+ANSI_COLOR="38:2:252:186:3;1;49"
+ANSI_COLOR_REVERSE="48;2:252:186:3;1;30"
+DEFAULT_HOSTNAME="operator-????-????"
+HOME_URL=""
+EOF
+)

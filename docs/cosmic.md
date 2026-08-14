@@ -6,7 +6,7 @@ COSMIC uses **greetd** as the greeter daemon, not GDM or SDDM.
 
 ### Config
 
-`mkosi.profiles/cosmic/mkosi.extra/etc/greetd/cosmic-greeter.toml`:
+`components/operator-cosmic/mkosi.extra/etc/greetd/cosmic-greeter.toml`:
 ```toml
 [terminal]
 vt = "1"
@@ -26,7 +26,7 @@ user = "cosmic-greeter"
 
 ### PAM config
 
-`mkosi.profiles/cosmic/mkosi.extra/etc/pam.d/cosmic-greeter`:
+`components/operator-cosmic/mkosi.extra/etc/pam.d/cosmic-greeter`:
 ```
 auth       include     system-auth
 auth       include     postlogin
@@ -51,9 +51,9 @@ Key details:
 - Standard classic passwd authentication via `pam_unix.so` in
   `system-auth` (see `docs/auth.md`)
 
-### RPM issue
+### Overlay note
 
-The `cosmic-greeter` RPM ships its own PAM config and greetd TOML, but mkosi's `/etc` factory mechanism (see `docs/architecture.md`) requires these files to be explicitly whitelisted in `etc.conf` or placed in `mkosi.extra/`. The RPM-installed versions get moved by `mkosi.postinst.chroot` (PAM files) or are inaccessible (greetd TOML). Both are provided via the cosmic profile's `mkosi.extra/` tree instead.
+The `cosmic-greeter` RPM ships its own PAM config and greetd TOML, but mkosi's `/etc` factory mechanism (see `docs/architecture.md`) requires these files to be explicitly whitelisted in `etc.conf` or placed in an overlay tree. The RPM-installed versions get moved by `mkosi.postinst.chroot` (PAM files) or are inaccessible (greetd TOML). Both are provided via the `components/operator-cosmic/mkosi.extra/` tree instead.
 
 ## Missing packages
 

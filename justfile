@@ -4,24 +4,29 @@ M := "uv run mkosi"
 
 set positional-arguments
 
-# Build the first-setup RPM (skips if already built)
+# Build the wizard binaries and stage them into their component trees
 setup:
-    #!/bin/sh
-    RPMDIR="software/operator-first-setup-cosmic/rpms"
-    if [ -z "$(ls -A "$RPMDIR" 2>/dev/null)" ]; then
-        cd software/operator-first-setup-cosmic
-        rpmbuild -bb --build-in-place --noprep operator-first-setup-cosmic.spec
-        cd -
-        mkdir -p "$RPMDIR"
-        mv -v ~/rpmbuild/RPMS/*/operator-first-setup-cosmic-*.rpm "$RPMDIR/" 2>/dev/null || true
-    fi
+    #!/bin/bash
+    set -euo pipefail
+    cd components/operator-cosmic/app
+    cargo build --release --locked
+    cd -
+    install -Dm0755 components/operator-cosmic/app/target/release/operator-first-setup \
+        components/operator-cosmic/mkosi.extra/usr/lib/operator/operator-first-setup
+    cd components/operator-firstboot/app
+    cargo build --release --locked
+    cd -
+    install -Dm0755 components/operator-firstboot/app/target/release/operator-firstboot \
+        components/operator-firstboot/mkosi.extra/usr/lib/operator/operator-firstboot
+    # Convert the wordmark to BMP for the UKI boot splash (systemd-stub only renders BMP).
+    python3 scripts/gen-splash-bmp.py
 
 # Build the image
 build *args: setup
     #!/bin/bash
     set -euo pipefail
     # Generate Secure Boot auto-enrollment .auth files (if key+cert exist)
-    AUTO_DIR="mkosi.extra/usr/lib/operator/auto"
+    AUTO_DIR="components/operator-core/mkosi.extra/usr/lib/operator/auto"
     if [ -f mkosi.key ] && [ -f mkosi.crt ]; then
         mkdir -p "$AUTO_DIR"
         cp mkosi.crt "$AUTO_DIR/../"
@@ -72,16 +77,18 @@ update:
 # Clean build artifacts
 clean:
     rm -rf mkosi.output/*.tpmstate
-    rm -f software/operator-first-setup-cosmic/rpms/*.rpm
+    rm -f components/operator-cosmic/mkosi.extra/usr/lib/operator/operator-first-setup
+    rm -f components/operator-firstboot/mkosi.extra/usr/lib/operator/operator-firstboot
     {{ M }} -f clean
 
-# Clean just the first-setup RPMs (forces rebuild on next just build)
+# Clean just the staged wizard binaries (forces rebuild on next just build)
 clean-setup:
-    rm -f software/operator-first-setup-cosmic/rpms/*.rpm
+    rm -f components/operator-cosmic/mkosi.extra/usr/lib/operator/operator-first-setup
+    rm -f components/operator-firstboot/mkosi.extra/usr/lib/operator/operator-firstboot
 
-# Clean everything (including cache and Rust target dir)
+# Clean everything (including cache and Rust target dirs)
 distclean: clean
-    rm -rf mkosi.cache/ software/operator-first-setup-cosmic/target/
+    rm -rf mkosi.cache/ components/operator-cosmic/app/target/ components/operator-firstboot/app/target/
 
 # Show config summary
 summary:

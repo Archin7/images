@@ -54,7 +54,7 @@
 - LUKS recovery key: `operator-luks-recovery-enroll.service` enrolls on
   first boot — user sees recovery key + QR code, must save it
 - Firstboot UX: `systemd-homed-firstboot.service` is disabled; base
-  desktop/server profiles provision via `systemd-firstboot`, and the
+  desktop/server profiles provision via `operator-firstboot`, and the
   cosmic profile uses the DE wizard (COSMIC) with a `wizard` fallback
   account (classic passwd, cosmic profile only)
 - Need: extend first-setup wizard past just user creation (keyboard,
@@ -113,8 +113,10 @@
 ### Cleanup cruft
 - [x] ~~homed-prewarm.service shipped in cosmic profile but documented as obsolete~~
 - [x] ~~systemd-homed removed — classic passwd users only~~
-- [ ] Multiple particleos-name leftovers in configs (10-particleos.preset,
-  particleos-network-online-mask.conf, particleos-sway.conf)
+- [x] ~~Multiple particleos-name leftovers in configs (10-particleos.preset,
+  particleos-network-online-mask.conf, particleos-sway.conf)~~ (renamed to
+  operator equivalents in the components refactor; particleos-sway.conf lives
+  in the inherited sway profile)
 - oss-fuzz or audit for dependency freshness (libcosmic pulled from git main,
   not a tag)
 

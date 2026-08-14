@@ -1,92 +1,75 @@
 # First-setup wizard packaging
 
-The first-setup wizard is shipped as an RPM package built locally and
-pulled into the image via mkosi's `PackageDirectories=`.
+The first-setup wizard lives in the `operator-cosmic` component and is
+shipped into the image as an **extra tree**, not an RPM. `just setup`
+builds the Rust binary with cargo and stages it into the component's
+`mkosi.extra/` overlay; mkosi copies the whole tree onto the image.
 
 ## Directory layout
 
 ```
-software/operator-first-setup-cosmic/
-  operator-first-setup-cosmic.spec  # RPM spec
-  Cargo.toml                        # Rust crate (binary name:
-                                    #   operator-first-setup)
-  src/                              # Rust source
-  resources/                        # Desktop, metainfo, icons
-  i18n/                             # Fluent strings
-  cosmic/                           # COSMIC integration files
-    operator-greeter-wrapper        # greetd default_session script
-    greetd/cosmic-greeter.toml      # Greeter config (in overlay,
-                                    #   not RPM — see below)
-    pam.d/cosmic-greeter            # PAM config (in overlay)
-    sudoers.d/                      # sudoers rule (in RPM)
-  rpms/                             # Build output (gitignored)
+components/operator-cosmic/
+  app/                              # Rust crate (binary: operator-first-setup)
+    Cargo.toml
+    src/                            # Rust source
+    resources/                      # Desktop, metainfo, icons
+    i18n/                           # Fluent strings
+    justfile                        # cargo build/install helpers
+  mkosi.extra/                      # overlay applied onto the image
+    etc/
+      greetd/cosmic-greeter.toml    # greeter config
+      pam.d/cosmic-greeter          # PAM service
+      sudoers.d/operator-first-setup  # sudoers rule for cosmic-greeter
+    usr/lib/operator/
+      operator-first-setup          # staged binary (gitignored)
+      operator-greeter-wrapper      # greetd default_session script
+    usr/bin/operator-create-wizard  # bootstrap-account creator
+    usr/lib/systemd/...             # operator-create-wizard.service, preset
+    usr/share/...                   # desktop file, metainfo, icon
 ```
 
-Each DE gets its own `software/operator-first-setup-<de>/` with the same
-pattern.
+Other components follow the same shape: a `mkosi.extra/` overlay, plus
+any crate source under `app/` if the component builds a binary.
 
-## What goes in the RPM vs. the overlay
+## Why overlays and not RPMs
 
-| Ship in RPM          | Ship in mkosi.extra overlay  |
-|----------------------|------------------------------|
-| Binary               | greetd config                |
-| Greeter wrapper script | PAM config                 |
-| Desktop file         |                              |
-| Metainfo             |                              |
-| Icons                |                              |
-| sudoers rule          |                              |
-
-Config files that **override files from upstream Fedora packages**
-(e.g. `cosmic-greeter.toml` and `pam.d/cosmic-greeter` already shipped
-by `cosmic-greeter`) stay in the profile's `mkosi.extra/` tree. mkosi
-applies overlays after RPM installation, so they silently replace the
-upstream versions without RPM file conflicts.
-
-Everything else (files unique to the wizard) goes in the RPM.
-
-## RPM spec conventions
-
-- Package name: `operator-first-setup-<de>`
-- `BuildRequires: cargo rust gcc cmake`
-- `Requires:` the DE runtime (e.g. `cosmic-comp greetd`)
-- `Requires: systemd`
-- `Requires: openssl` (wizard calls `openssl passwd -6` at runtime)
-- Disable debuginfo: `%define debug_package %{nil}`
-- Build with `rpmbuild -bb --build-in-place --noprep` from the crate
-  directory
+Updates are whole-image A/B swaps (`systemd-sysupdate`); nothing updates
+independently, so per-component RPM versioning buys nothing. Extra trees
+are the mkosi-native "apply onto the tree" mechanism — one model for all
+content, no `rpmbuild`/`PackageDirectories` plumbing. Files that must
+override upstream Fedora packages (greetd/PAM configs) also slot into the
+overlay, since mkosi applies overlays after package installation.
 
 ## Build flow
 
 ```
 just build
   -> just setup
-     -> rpmbuild -bb --build-in-place --noprep operator-first-setup-cosmic.spec
-     -> mv RPM to software/operator-first-setup-cosmic/rpms/
+     -> cd components/operator-cosmic/app
+     -> cargo build --release --locked
+     -> install -Dm0755 target/release/operator-first-setup \
+          ../mkosi.extra/usr/lib/operator/operator-first-setup
   -> uv run mkosi -B -f
-     -> mkosi sees PackageDirectories=<rpms dir>
-     -> dnf installs operator-first-setup-cosmic from local RPM
-     -> mkosi.extra overlays override upstream greetd/PAM configs
+     -> Include=components/operator-cosmic (via cosmic profile)
+     -> mkosi.extra overlays copied onto the image
 ```
 
 ## Profile integration
 
-The DE profile's `mkosi.conf` needs:
+The DE profile's `mkosi.conf` pulls the component in:
 
 ```ini
-[Content]
-PackageDirectories=../../software/operator-first-setup-<de>/rpms
-Packages=
-        operator-first-setup-<de>
+[Include]
+Include=
+        ../../components/operator-cosmic
 ```
 
 ## Adding a new DE wizard
 
-1. Copy the template: `cp -r software/operator-first-setup-cosmic
-   software/operator-first-setup-<de>`
+1. Copy the crate: `cp -r components/operator-cosmic/app
+   components/operator-<de>/app`
 2. Write the DE-specific wizard binary (same name: `operator-first-setup`)
-3. Adjust `operator-first-setup-<de>.spec` (name, requires, integration
-   files)
-4. Add `PackageDirectories=` and `Packages=` to the DE profile's
-   `mkosi.conf`
-5. Add `clean-setup` + `distclean` targets for the new crate in the
-   top-level justfile
+3. Move the DE integration files into the new component's `mkosi.extra/`
+   (greeter wrapper, PAM, sudoers, preset)
+4. `Include=` the component from the DE profile's `mkosi.conf`
+5. Add the cargo `app` dir to `distclean` in the top-level justfile

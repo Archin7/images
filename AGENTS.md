@@ -25,7 +25,7 @@ For example, here are some failure cases:
 **THOSE RULES ARE ABSOLUTELY NON-OPTIONAL. FOLLOW THE RULES.**
 
 ## Build
-- `just setup` - build the first-setup RPM (`operator-first-setup-cosmic`)
+- `just setup` - build the wizard binaries (operator-first-setup, operator-firstboot) and stage them into their component trees
 - `just build` - builds the image (`uv run mkosi -B -f`, runs setup first)
 - `just vm` - boots via serial console
 - `just vnc` - boots with VNC on `:0` using `-vga virtio`
@@ -34,7 +34,7 @@ For example, here are some failure cases:
 - `just run <cmd>` - run a command inside the image
 - `just update` - update installed system via sysupdate
 - `just clean` - clean build artifacts
-- `just clean-setup` - clean just the first-setup RPMs
+- `just clean-setup` - clean just the staged wizard binary
 - `just distclean` - clean everything (cache + Rust target dir)
 - `just summary` - show config summary
 - `just genkey` - generate secure boot keys (dev only; production images use pre-signed Operator key)
@@ -43,6 +43,6 @@ For example, here are some failure cases:
 - `just output` - list build outputs (`mkosi.output/`)
 
 ## Editing /etc
-Entires for new config files MUST be added to `mkosi.extra/usr/lib/tmpfiles.d/etc.conf` (see @docs/architecture.md for the factory+tmpfiles mechanism).
+Entires for new config files MUST be added to `components/operator-core/mkosi.extra/usr/lib/tmpfiles.d/etc.conf` (see @docs/architecture.md for the factory+tmpfiles mechanism). Component overlays live in `components/<name>/mkosi.extra/` and are wired via `Include=` (see @docs/architecture.md).
 
 @docs/architecture.md

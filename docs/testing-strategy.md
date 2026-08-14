@@ -58,13 +58,27 @@ filesystem and `sudo /usr/lib/operator/operator-create-user`.
   user is created non-interactively from
   `passwd.hashed-password.<user>` / `passwd.plaintext-password.<user>`
 - SSH keys from `ssh.authorized_keys.<user>` are installed to
-  `/home/<user>/.ssh/authorized_keys`
-- With no user in /home and **no** credentials, prompts on the tty
-  (username regex `^[a-z_][a-z0-9_-]*$`, password + confirm)
+  `/home/<user>/.ssh/authorized_keys`, and `ssh.authorized_keys.root` to
+  `/root/.ssh/authorized_keys`
+- Locale/keymap/timezone/hostname credentials apply without prompting;
+  invalid values are ignored so the wizard prompts for them
+- With no user in /home and **no** credentials, shows the fullscreen TUI:
+  orange/black theme with solid orange bars top and bottom, centered
+  menu, no way to abort (Esc/Ctrl+C ignored); list filters are
+  case-insensitive; the admin user is a single form screen (username /
+  password / confirm) with live zxcvbn feedback and a submit button that
+  stays grayed out until everything validates
+- Username rules: format `^[a-z_][a-z0-9_-]*$`, must not be reserved
+  (`root`, `operator`, `wizard`), already in /etc/passwd, or an existing
+  /home directory
+- Password rules: at least 8 characters and zxcvbn score >= 3
 - Skips (exits 0) when a non-wizard user already exists in /home
 - Creating a user locks the `wizard` account (`passwd -l wizard`)
+- Setting /etc/locale.conf replaces the factory symlink into read-only
+  /usr rather than writing through it
 - `operator-firstboot.service` is enabled by the base preset and disabled
-  by `00-operator-cosmic.preset`
+  by `00-operator-cosmic.preset`; the whole component is excluded from
+  cosmic builds via `[Match] Profile=!cosmic`
 
 ### operator-greeter-wrapper — first-boot routing
 
@@ -109,5 +123,6 @@ filesystem and `sudo /usr/lib/operator/operator-create-user`.
 ## Linting
 
 - shellcheck on all shell scripts (mkosi.finalize, mkosi.postinst.chroot,
-  operator-greeter-wrapper, operator-create-user, operator-firstboot)
-- clippy + rustfmt on software/operator-first-setup/
+  operator-greeter-wrapper, operator-create-user)
+- clippy + rustfmt on components/operator-cosmic/app/ and
+  components/operator-firstboot/app/
