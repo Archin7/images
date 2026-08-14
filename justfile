@@ -99,6 +99,20 @@ summary:
 test *args:
     uv run pytest --run-image {{ args }}
 
+# Lint all code: rustfmt + clippy on the Rust wizards, shellcheck on the
+# shell scripts.
+lint:
+    #!/bin/bash
+    set -euo pipefail
+    for app in components/operator-firstboot/app components/operator-cosmic/app; do
+        (cd "$app" && cargo fmt --check && cargo clippy --all-features --locked -- -D warnings)
+    done
+    uv run shellcheck -S warning \
+        mkosi.bump mkosi.clean mkosi.postinst.initrd.chroot mkosi.finalize \
+        mkosi.postinst.chroot \
+        components/operator-core/mkosi.extra/usr/lib/operator/operator-create-user \
+        components/operator-cosmic/mkosi.extra/usr/lib/operator/operator-greeter-wrapper
+
 # Generate secure boot keys
 genkey:
     {{ M }} genkey

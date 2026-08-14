@@ -14,11 +14,7 @@ pub fn users_exist() -> bool {
 
 pub fn create_user(username: &str, password: &str) -> Result<(), String> {
     let output = Command::new("sudo")
-        .args([
-            "/usr/lib/operator/operator-create-user",
-            username,
-            password,
-        ])
+        .args(["/usr/lib/operator/operator-create-user", username, password])
         .output()
         .map_err(|e| format!("Failed to run create-user: {e}"))?;
 

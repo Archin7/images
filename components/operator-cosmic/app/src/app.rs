@@ -2,8 +2,8 @@
 
 use crate::fl;
 use crate::users;
-use cosmic::iced::alignment::{Horizontal, Vertical};
 use cosmic::iced::Length;
+use cosmic::iced::alignment::{Horizontal, Vertical};
 use cosmic::prelude::*;
 use cosmic::widget;
 
@@ -49,7 +49,10 @@ impl cosmic::Application for AppModel {
         &mut self.core
     }
 
-    fn init(core: cosmic::Core, _flags: Self::Flags) -> (Self, Task<cosmic::Action<Self::Message>>) {
+    fn init(
+        core: cosmic::Core,
+        _flags: Self::Flags,
+    ) -> (Self, Task<cosmic::Action<Self::Message>>) {
         let app = AppModel {
             core,
             step: Step::Welcome,
@@ -67,10 +70,7 @@ impl cosmic::Application for AppModel {
             Step::Welcome => widget::column::with_capacity(3)
                 .push(widget::text::title1(fl!("welcome-title")))
                 .push(widget::text::body(fl!("welcome-description")))
-                .push(
-                    widget::button::text(fl!("welcome-start"))
-                        .on_press(Message::Exit),
-                )
+                .push(widget::button::text(fl!("welcome-start")).on_press(Message::Exit))
                 .align_x(Horizontal::Center)
                 .spacing(space)
                 .into(),
@@ -109,18 +109,14 @@ impl cosmic::Application for AppModel {
 
                 col = col.push(
                     widget::row::with_capacity(2)
-                        .push(
-                            widget::button::text(fl!("account-back"))
-                                .on_press(Message::Exit),
-                        )
-                        .push(
-                            widget::button::text(fl!("account-create"))
-                                .on_press_maybe(if can_proceed {
-                                    Some(Message::Exit)
-                                } else {
-                                    None
-                                }),
-                        )
+                        .push(widget::button::text(fl!("account-back")).on_press(Message::Exit))
+                        .push(widget::button::text(fl!("account-create")).on_press_maybe(
+                            if can_proceed {
+                                Some(Message::Exit)
+                            } else {
+                                None
+                            },
+                        ))
                         .spacing(space),
                 );
 
@@ -137,10 +133,7 @@ impl cosmic::Application for AppModel {
             Step::Done => widget::column::with_capacity(3)
                 .push(widget::text::title1(fl!("done-title")))
                 .push(widget::text::body(fl!("done-description")))
-                .push(
-                    widget::button::text(fl!("done-finish"))
-                        .on_press(Message::Exit),
-                )
+                .push(widget::button::text(fl!("done-finish")).on_press(Message::Exit))
                 .align_x(Horizontal::Center)
                 .spacing(space)
                 .into(),

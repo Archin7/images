@@ -11,6 +11,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest",
+    "shellcheck-py>=0.11.0.1",
 ]
 
 [tool.pytest.ini_options]

@@ -141,3 +141,5 @@ The tests skip unless an image exists (`just build` first) and unless
   operator-greeter-wrapper, operator-create-user)
 - clippy + rustfmt on components/operator-cosmic/app/ and
   components/operator-firstboot/app/
+- Run all of the above with `just lint` (rustfmt `--check`, clippy with
+  `-D warnings`, shellcheck via the `shellcheck-py` dev dependency).
