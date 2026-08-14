@@ -11,12 +11,15 @@
 - `systemd-pcrlock-make-policy.service` and
   `operator-pcrlock-enroll.service` both enabled via preset
 
-### Boot counting (DONE 2026-07-05)
+### Boot counting (configured; see docs/boot-counting.md)
 - /etc/kernel/tries = 3, +@l-@d in UKI format, default @saved in loader.conf
 - systemd-boot-check-no-failures.service enabled via preset
 - Sysupdate transfers already had TriesLeft=3 — OTA path was already covered
-- Remaining: verify end-to-end in VM (UKI suffix, tries decrement, success
-  mark, fallback on exhaustion)
+- The shipped UKI carries the literal +@l-@d placeholder (not boot-counted);
+  counting engages on the first sysupdate-installed entry (+3-0)
+- NOT verifiable end-to-end in the test VM (entry is never counted there);
+  needs real hardware or a VM booted through systemd-boot with a counted
+  entry
 
 ### Testing
 - Zero tests exist (no unit, integration, image-level, CI)

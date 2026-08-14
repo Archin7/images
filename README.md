@@ -92,7 +92,8 @@ If you get stuck at "authenticating...", see `docs/known-issues.md`.
 
 See `docs/` for more: [architecture](docs/architecture.md),
 [branding & services](docs/branding-and-services.md), [auth](docs/auth.md),
-[first-boot](docs/install-flow.md), [testing](docs/testing-strategy.md).
+[first-boot](docs/install-flow.md), [boot counting](docs/boot-counting.md),
+[testing](docs/testing-strategy.md).
 
 ## Dependencies
 
