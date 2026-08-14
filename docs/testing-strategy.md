@@ -62,9 +62,19 @@ filesystem and `sudo /usr/lib/operator/operator-create-user`.
   `/root/.ssh/authorized_keys`
 - Locale/keymap/timezone/hostname credentials apply without prompting;
   invalid values are ignored so the wizard prompts for them
-- With no user in /home and **no** credentials, shows the fullscreen TUI
-  (menu + filtered selects + masked password entry; username regex
-  `^[a-z_][a-z0-9_-]*$`)
+- With no user in /home and **no** credentials, shows the fullscreen TUI:
+  orange/black theme with solid orange bars top and bottom, centered
+  menu, no way to abort (Esc/Ctrl+C ignored); list filters are
+  case-insensitive; the admin user is a single form screen (username /
+  password / confirm) with live zxcvbn feedback and a submit button that
+  stays grayed out until everything validates
+- Username rules: format `^[a-z_][a-z0-9_-]*$`, must not be reserved
+  (`root`, `operator`, `wizard`), already in /etc/passwd, or an existing
+  /home directory
+- Password rules: at least 8 characters and zxcvbn score >= 3
+- After user creation, a self-removing getty drop-in logs the new admin
+  in automatically on the wizard's console for this first boot only
+  (agety --autologin; the override deletes itself before agetty runs)
 - Skips (exits 0) when a non-wizard user already exists in /home
 - Creating a user locks the `wizard` account (`passwd -l wizard`)
 - Setting /etc/locale.conf replaces the factory symlink into read-only

@@ -83,8 +83,10 @@ no real user in `/home` -> start the wizard; users exist -> start the
 greeter.
 
 The non-cosmic profiles (desktop, server) run `operator-firstboot` on the
-console — a fullscreen dialog wizard that handles locale, keymap, timezone,
-hostname and admin-user creation, and can be provisioned non-interactively.
+console — a fullscreen wizard in the Operator orange-and-black theme that
+handles locale, keymap, timezone, hostname and admin-user creation, and can
+be provisioned non-interactively. The wizard cannot be aborted; it completes
+once the admin user is set.
 
 ### Goal
 
@@ -150,9 +152,13 @@ WantedBy=sysinit.target
    so the two wizards never fight.
 2. Applies any step whose credential is present (locale, keymap, timezone,
    hostname, username+password) — the provisionable path, no prompts.
-3. Anything not provisioned is collected by the fullscreen TUI: a menu of
-   locale/keymap/timezone/hostname/admin-user, with filtered selection
-   lists and masked password entry.
+3. Anything not provisioned is collected by the fullscreen TUI: a centered
+   menu of locale/keymap/timezone/hostname/admin-user with solid orange
+   bars top and bottom, case-insensitive filtered selection lists, and a
+   single admin-user form (username/password/confirm) with live zxcvbn
+   strength feedback and a submit button that stays grayed out until the
+   username is available and the password clears the policy (>= 8 chars,
+   zxcvbn >= 3).
 4. Settings are written factory-symlink-aware: `/etc/locale.conf` is a
    symlink into the read-only `/usr` and must be replaced, not written
    through.
@@ -161,6 +167,10 @@ WantedBy=sysinit.target
    which also locks the `wizard` bootstrap account.
 6. `ssh.authorized_keys.root` installs keys for root (root stays
    passwordless), and `ssh.authorized_keys.<user>` for the admin user.
+7. A self-removing getty drop-in is written for the wizard's console
+   (getty@ttyN for VTs, serial-getty@ for serial consoles), so the admin
+   is logged in automatically on this first boot; the override deletes
+   itself before agetty runs, so later boots get a normal login prompt.
 
 ### Provisionable first boot
 

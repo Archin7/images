@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use std::ffi::CString;
 use std::fs;
 use std::io;
 use std::os::unix::fs::symlink;
@@ -146,6 +147,69 @@ pub fn valid_username(username: &str) -> bool {
         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
 }
 
+/// Usernames that must never be assigned to the admin account, even though
+/// they may not exist as a user yet (e.g. `wizard` outside the cosmic
+/// profile, or system names that are not in /etc/passwd).
+const RESERVED_USERNAMES: &[&str] = &["root", "operator", "wizard"];
+
+/// Is the username already taken — either reserved, an existing account, or
+/// an existing /home directory?
+pub fn username_taken(username: &str) -> bool {
+    if RESERVED_USERNAMES.contains(&username) {
+        return true;
+    }
+    if let Ok(name) = CString::new(username) {
+        // Safety: getpwnam reads a NUL-terminated struct from the caller.
+        unsafe {
+            if !libc::getpwnam(name.as_ptr()).is_null() {
+                return true;
+            }
+        }
+    }
+    Path::new("/home").join(username).exists()
+}
+
+/// Is the username available (valid format and not taken) for the admin user?
+pub fn username_available(username: &str) -> bool {
+    valid_username(username) && !username_taken(username)
+}
+
+/// Human-readable summary of a password's strength, used to gate the admin
+/// user form and to print live zxcvbn feedback while typing.
+pub struct PasswordInfo {
+    /// zxcvbn score, 0-4.
+    pub score: u8,
+    /// True when the password clears the policy (min length + zxcvbn >= 3).
+    pub strong: bool,
+    /// Estimated online crack time (rate-limited, 100/hour), humanized.
+    pub crack_time: String,
+    /// zxcvbn warning + suggestions as plain strings.
+    pub feedback: Vec<String>,
+}
+
+pub fn password_info(password: &str, user_inputs: &[&str]) -> PasswordInfo {
+    let entropy = zxcvbn::zxcvbn(password, user_inputs);
+    let score = entropy.score() as u8;
+    let mut feedback = Vec::new();
+    if let Some(fb) = entropy.feedback() {
+        if let Some(warning) = fb.warning() {
+            feedback.push(warning.to_string());
+        }
+        for suggestion in fb.suggestions() {
+            feedback.push(suggestion.to_string());
+        }
+    }
+    PasswordInfo {
+        score,
+        strong: password.chars().count() >= 8 && score >= 3,
+        crack_time: entropy
+            .crack_times()
+            .online_throttling_100_per_hour()
+            .to_string(),
+        feedback,
+    }
+}
+
 // --- Candidate lists -------------------------------------------------------
 
 pub fn list_locales() -> Vec<String> {
@@ -269,5 +333,45 @@ mod tests {
         assert!(valid_locale("POSIX"));
         assert!(!valid_locale("../../etc/passwd"));
         assert!(!valid_locale(""));
+    }
+
+    #[test]
+    fn usernames_taken() {
+        // Reserved regardless of whether the account exists.
+        assert!(username_taken("wizard"));
+        assert!(username_taken("root"));
+        assert!(username_taken("operator"));
+        // Existing system users are taken.
+        assert!(username_taken("nobody"));
+        // Unknown names are available.
+        assert!(!username_taken("operator-aaaa-1111"));
+    }
+
+    #[test]
+    fn usernames_available() {
+        assert!(username_available("operator-aaaa-1111"));
+        assert!(username_available("_zzq-test-admin"));
+        assert!(username_available("zzq-test-a-b-1"));
+        assert!(!username_available("Bob"));
+        assert!(!username_available("wizard"));
+        assert!(!username_available("-lead"));
+        assert!(!username_available(""));
+    }
+
+    #[test]
+    fn passwords() {
+        assert!(!password_info("", &[]).strong);
+        assert!(!password_info("password", &[]).strong); // common, weak
+        assert!(password_info("correcthorsebatterystaple", &[]).strong);
+        assert!(password_info("r0sebudmaelstrom11/20/91aaaa", &[]).strong);
+    }
+
+    #[test]
+    fn password_feedback() {
+        let info = password_info("password", &[]);
+        assert!(info.score <= 2);
+        assert!(!info.feedback.is_empty());
+        let info = password_info("r0sebudmaelstrom11/20/91aaaa", &[]);
+        assert_eq!(info.score, 4);
     }
 }

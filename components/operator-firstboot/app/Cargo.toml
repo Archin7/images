@@ -8,3 +8,4 @@ description = "Operator terminal first-boot wizard"
 [dependencies]
 crossterm = "0.28"
 libc = "0.2"
+zxcvbn = "3"

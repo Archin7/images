@@ -74,6 +74,11 @@ fn main() -> ExitCode {
             eprintln!("operator-firstboot: failed to create user: {e}");
             return ExitCode::FAILURE;
         }
+        // Log the admin in automatically on this first boot. Non-fatal: a
+        // machine still boots fine if the drop-in can't be written.
+        if let Err(e) = user::enable_autologin(plan.username()) {
+            eprintln!("operator-firstboot: failed to enable autologin: {e}");
+        }
     }
 
     // Root stays passwordless and locked; honor SSH keys for it if a

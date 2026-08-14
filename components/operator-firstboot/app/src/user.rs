@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 use std::fs;
 use std::io;
 use std::os::unix::fs::PermissionsExt;
@@ -45,7 +45,7 @@ pub fn create_user(plan: &UserPlan) -> io::Result<()> {
     };
 
     if !status.success() {
-        return Err(io::Error::new(io::ErrorKind::Other, "operator-create-user failed"));
+        return Err(io::Error::other("operator-create-user failed"));
     }
 
     if let Some(keys) = read_cred(&format!("ssh.authorized_keys.{username}")) {
@@ -62,6 +62,62 @@ pub fn install_root_ssh_keys() -> io::Result<()> {
         return Ok(());
     };
     install_ssh_keys("/root", "root", &keys)
+}
+
+/// Log the freshly created admin user in automatically on the console that
+/// the wizard is running on, on this first boot only.
+///
+/// Writes a getty drop-in for the current console's getty instance that
+/// autologins `username`, plus an `ExecStartPre` which removes the drop-in
+/// before agetty starts — so the very first session is a login, and every
+/// later boot is a normal login prompt again.
+pub fn enable_autologin(username: &str) -> io::Result<()> {
+    let Some(unit) = getty_unit_for_console() else {
+        eprintln!("operator-firstboot: no console tty, skipping autologin");
+        return Ok(());
+    };
+    let dir = format!("/etc/systemd/system/{unit}.d");
+    fs::create_dir_all(&dir)?;
+    let dropin = format!("{dir}/autologin.conf");
+    let contents = format!(
+        "# Written by operator-firstboot for the admin user.\n\
+         # Self-removing: this override only autologins once.\n\
+         [Service]\n\
+         ExecStart=\n\
+         ExecStart=-/sbin/agetty -o '-p -f -- \\\\u' --autologin {username} --noclear %I $TERM\n\
+         ExecStartPre=-/bin/rm -f {dropin}\n"
+    );
+    fs::write(&dropin, contents)
+}
+
+/// Map the wizard's controlling terminal to the systemd getty unit that will
+/// serve it after first boot completes (getty@<tty> for VTs, serial-getty@
+/// for serial consoles, console-getty for the special console device).
+fn getty_unit_for_console() -> Option<String> {
+    let mut buf = [0i8; 256];
+    // Safety: ttyname_r writes into buf and returns 0 on success.
+    if unsafe { libc::ttyname_r(0, buf.as_mut_ptr(), buf.len()) } != 0 {
+        return None;
+    }
+    // Safety: buf is NUL-terminated by ttyname_r on success.
+    let dev = unsafe { CStr::from_ptr(buf.as_ptr()) }
+        .to_string_lossy()
+        .into_owned();
+    let name = dev.strip_prefix("/dev/")?;
+    if name == "console" {
+        Some("console-getty.service".to_owned())
+    } else if name.starts_with("ttyS")
+        || name.starts_with("ttyAMA")
+        || name.starts_with("ttyUSB")
+        || name.starts_with("hvc")
+        || name.starts_with("xvc")
+    {
+        Some(format!("serial-getty@{name}.service"))
+    } else if name.starts_with("tty") {
+        Some(format!("getty@{name}.service"))
+    } else {
+        None
+    }
 }
 
 fn read_cred(name: &str) -> Option<Vec<u8>> {
