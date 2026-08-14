@@ -18,6 +18,8 @@ setup:
     cd -
     install -Dm0755 components/operator-firstboot/app/target/release/operator-firstboot \
         components/operator-firstboot/mkosi.extra/usr/lib/operator/operator-firstboot
+    # Convert the wordmark to BMP for the UKI boot splash (systemd-stub only renders BMP).
+    python3 scripts/gen-splash-bmp.py
 
 # Build the image
 build *args: setup

@@ -14,6 +14,9 @@ enable NetworkManager-wait-online.service
 # These are not enabled by default in the default systemd preset.
 enable systemd-timesyncd.service
 
+# firewalld is installed but deliberately not started by default.
+disable firewalld.service
+
 # Disable avahi in favor of resolved
 disable avahi.*
 

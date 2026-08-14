@@ -20,6 +20,21 @@ fi
 find /usr/lib/pam.d/ -mindepth 1 -exec sed --in-place '/pam_shells.so/d' {} \;
 find /usr/lib/pam.d/ -mindepth 1 -exec sed --in-place '/pam_securetty.so/d' {} \;
 
+# Drop the package manager from the final image. dnf5 protects itself from
+# removal via protected_packages, so disable that and let it remove dnf5, rpm,
+# and the packages that were only needed by them.
+dnf5 remove --assumeyes --setopt=protected_packages= dnf5 rpm
+
+# dnf5 marks some of its files as %config, so rpm preserves them on removal.
+rm -rf /etc/dnf /usr/share/dnf5
+find /usr/share/fish/completions -maxdepth 1 -name 'dnf*.fish' -delete
+
+# The package manager is gone, so drop its repo configs and the flatpak
+# service that points at Fedora's OCI registry.
+rm -rf /etc/yum.repos.d
+rm -f /usr/lib/systemd/system/flatpak-add-fedora-repos.service
+sed --in-place '/flatpak-add-fedora-repos.service/d' /usr/lib/systemd/system-preset/90-default.preset
+
 # Fedora disables the userdb ssh dropin by default, but helpfully leaves it available in
 # the package so that we can just symlink it to a name that will be picked up by systemd-tmpfiles.
 if [[ -f /usr/lib/tmpfiles.d/20-systemd-userdb.conf.example ]]; then
@@ -37,17 +52,25 @@ NAME="Operator"
 ID="$ID"
 ID_LIKE="operator"
 PRETTY_NAME="Operator"
-FANCY_NAME="\033[0;38:2:252:186:3;1;49m⸭\033[0;38:2:252:186:3;49m Operator $VERSION\033[0m"
-VERSION="$VERSION"
+FANCY_NAME="\033[0;38:2:252:186:3;1;49m⸭\033[0;38:2:252:186:3;49m Operator $VERSION_ID\033[0m"
+VERSION="$VERSION_ID"
 VERSION_ID="$VERSION_ID"
 ANSI_COLOR="38:2:252:186:3;1;49"
-ANSI_COLOR_REVERSE="48;2;252;186;3;1;30"
+ANSI_COLOR_REVERSE="48;2:252:186:3;1;30"
 DEFAULT_HOSTNAME="operator-????-????"
 HOME_URL=""
 EOF
 
+    cat >/usr/lib/fedora-release <<EOF
+Operator release $VERSION_ID
+EOF
+
+    cat >/usr/lib/system-release-cpe <<EOF
+cpe:/o:operator:operator-linux:$VERSION_ID
+EOF
+
     cat >/usr/lib/issue <<EOF
-\e[0;38:2:252:186:3;1;49m▒\e[0m \e[0;38:2:252:186:3;1;49m⸭\e[0;38:2:252:186:3;49m Operator $VERSION\e[0m
+\e[0;38:2:252:186:3;1;49m▒\e[0m \e[0;38:2:252:186:3;1;49m⸭\e[0;38:2:252:186:3;49m Operator $VERSION_ID\e[0m
 \e[0;38:2:252:186:3;1;49m▒\e[0m Kernel \r on an \m (\l)
 
 EOF

@@ -77,6 +77,9 @@ The whitelist is at `components/operator-core/mkosi.extra/usr/lib/tmpfiles.d/etc
 
 ## Key files
 
+See also [Branding, package manager, and firewall](branding-and-services.md)
+for how the image is de-branded and why dnf/rpm are removed.
+
 | File | Purpose |
 |------|---------|
 | `mkosi.conf` | Main build config (distro, packages, credentials, kernel cmdline, `Include=` components) |

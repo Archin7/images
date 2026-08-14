@@ -16,4 +16,5 @@ components/operator-firstboot/mkosi.extra/usr/lib/operator/operator-firstboot
 .agent-notes/
 .test-target-*.raw
 components/operator-core/mkosi.extra/usr/lib/operator/auto/
+components/operator-core/mkosi.extra/usr/share/pixmaps/operator-wordmark.bmp
 .test-target-name
