@@ -103,6 +103,21 @@ filesystem and `sudo /usr/lib/operator/operator-create-user`.
 - Catches: missing etc.conf entries, broken PAM, wrong sudoers, bad
   service enablement, broken tmpfiles rules — all simultaneously
 
+Implemented in `tests/` as pytest integration tests (`just test`, or
+`uv run pytest --run-image`). The `machine` fixture boots the built image
+once (ephemeral first boot, driven non-interactively via firstboot
+credentials) and the whole suite shares that single boot:
+
+- `test_no_unexpected_error_priority_entries` — `journalctl -p err`
+  filtered through an explicit allowlist of known-benign VM noise
+  (`tests/test_image.py::ALLOWLIST`)
+- `test_admin_user_created` — the wizard provisioned the `smoke` user
+  (`getent passwd smoke`)
+- `test_no_failed_units` — `systemctl --failed` is empty
+
+The tests skip unless an image exists (`just build` first) and unless
+`--run-image` is passed, so plain `pytest` stays fast during development.
+
 ### Boot counting
 
 - Verify UKI filename contains `+3-0` suffix after build

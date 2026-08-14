@@ -94,6 +94,11 @@ distclean: clean
 summary:
     {{ M }} summary
 
+# Run the test suite. Image smoke tests boot the built image in a VM
+# (run `just build` first).
+test *args:
+    uv run pytest --run-image {{ args }}
+
 # Generate secure boot keys
 genkey:
     {{ M }} genkey

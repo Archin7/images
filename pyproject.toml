@@ -8,5 +8,16 @@ dependencies = [
     "mkosi",
 ]
 
+[dependency-groups]
+dev = [
+    "pytest",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "image: boots the built image in a VM (use --run-image)",
+]
+
 [tool.uv.sources]
 mkosi = { path = "vendor/mkosi" }

@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""Image-level smoke tests.
+
+These share a single ephemeral first boot of the built image (see
+tests/conftest.py) and assert against its state. They cover the highest-risk
+path in the project — first boot, which runs systemd-repart (LUKS+TPM2
+root/swap), the operator-firstboot wizard and every enabled service. A
+single booted image catches missing etc.conf entries, broken PAM/sudoers,
+bad service enablement and broken tmpfiles rules in one go.
+"""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+
+# Journal/service failures that are expected on a clean first boot. Anything
+# else matching the checks below is a test failure.
+ALLOWLIST = [
+    # abrt is pulled in but fails to start in the VM (and on headless systems
+    # without the full ABRT stack configured).
+    re.compile(r"abrtd\.service"),
+    re.compile(r"abrt-journal-core"),
+    # VM-only: the host exposes no TDX/SGX.
+    re.compile(r"TDX not supported"),
+    re.compile(r"zero EPC sections"),
+    # systemd-growfs can't resize the LUKS device inside the ephemeral VM.
+    re.compile(r"crypt_resize\(\) of /dev/vda\d failed"),
+    # polkit-1/rules.d is a factory symlink into read-only /usr; tmpfiles'
+    # chown on it fails harmlessly.
+    re.compile(r"fchownat\(\) of /etc/polkit-1/rules\.d failed"),
+    # swtpm doesn't expose a TPM PCR public key; pcrlock enrollment is a
+    # no-op in the VM.
+    re.compile(r"Failed to read TPM PCR public key"),
+    # sshd sessions opened by the test harness occasionally time out against
+    # logind while first boot is busy.
+    re.compile(r"pam_systemd\(sshd:session\): Failed to issue io\.systemd\.Login\.CreateSession"),
+]
+
+pytestmark = pytest.mark.image
+
+
+def _unexpected(lines: list[str]) -> list[str]:
+    return [
+        line
+        for line in lines
+        if line.strip() and not any(pattern.search(line) for pattern in ALLOWLIST)
+    ]
+
+
+def test_no_unexpected_error_priority_entries(machine) -> None:
+    result = machine.ssh("journalctl", "--boot", "--priority=err", "--no-pager")
+    unexpected = _unexpected(result.stdout.splitlines())
+    assert not unexpected, (
+        "unexpected err-priority journal entries:\n" + "\n".join(unexpected)
+    )
+
+
+def test_admin_user_created(machine) -> None:
+    result = machine.ssh("getent", "passwd", "smoke")
+    assert result.returncode == 0, f"getent failed: {result.stdout}\n{result.stderr}"
+    assert "smoke:" in result.stdout
+
+
+def test_no_failed_units(machine) -> None:
+    result = machine.ssh("systemctl", "--failed", "--no-legend", "--plain")
+    unexpected = _unexpected(result.stdout.splitlines())
+    assert not unexpected, "failed systemd units:\n" + "\n".join(unexpected)

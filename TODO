@@ -7,6 +7,10 @@ todo:
 • ask for confirmation before factory reset
 • firstboot: when asking for kbd mapping, preselect uefi firmware default
 • firstboot: when asking for hostname, preselect default hostname
+• firstboot: valid_locale rejects every locale — image ships glibc-all-langpacks
+  (compiled archive) but no /usr/share/i18n/locales sources, so any
+  firstboot.locale credential falls through to the interactive TUI (found by
+  the image smoke test)
 
 done:
 • boot counting — /etc/kernel/tries=3, UKI format +@l-@d, sysupdate transfers have TriesLeft=3
