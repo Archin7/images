@@ -57,8 +57,9 @@
   desktop/server profiles provision via `operator-firstboot`, and the
   cosmic profile uses the DE wizard (COSMIC) with a `wizard` fallback
   account (classic passwd, cosmic profile only)
-- Need: extend first-setup wizard past just user creation (keyboard,
-  hostname, timezone)
+- Terminal `operator-firstboot` already covers keyboard, hostname and
+  timezone; the COSMIC DE wizard still only creates the user and could
+  be extended to match
 
 ### Secure Boot menu hardening
 - Emergency, debug, factory-reset, and factory-reset entries should not be

@@ -102,9 +102,9 @@ replaces both `systemd-firstboot` and the old user-creation shell script.
 It does everything systemd-firstboot did on the console — locale, keymap,
 timezone, hostname — **except** setting a root password (root stays
 locked; admins log in via the wheel group), and adds admin-user creation.
-The UI is a fullscreen dialog like systemd-firstboot's, drawn with raw
-terminal ANSI; the crate lives in `components/operator-firstboot/app` and
-`just setup` stages the binary into the component tree.
+The UI is a crossterm-based fullscreen dialog in the Operator
+orange-and-black theme; the crate lives in `components/operator-firstboot/app`
+and `just setup` stages the binary into the component tree.
 
 The stock `systemd-firstboot.service` is removed from the image
 (`RemoveFiles=` in `components/operator-firstboot/mkosi.conf`), and the

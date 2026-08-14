@@ -58,7 +58,8 @@ just vnc         # VNC with virtio GPU
 just ssh         # SSH via vsock
 ```
 
-The build is configured in `mkosi.conf`. Profile-specific configs are in `mkosi.profiles/`. The `live` and `install` UKI profiles are in `mkosi.uki-profiles/`.
+The build is configured in `mkosi.conf`. Profile-specific configs are in
+`mkosi.profiles/`.
 
 ### Local overrides
 
@@ -88,7 +89,10 @@ Repositories=cosmic-epoch
 Profiles=desktop,cosmic
 ```
 
-The first boot sets up `wizard` as the default user.
+The cosmic profile creates a `wizard` bootstrap account on first boot; base
+desktop/server profiles run the terminal `operator-firstboot` wizard to
+create an admin user instead. See `docs/install-flow.md` for the full
+first-boot flow.
 
 If you get stuck at "authenticating...", see `docs/known-issues.md`.
 
