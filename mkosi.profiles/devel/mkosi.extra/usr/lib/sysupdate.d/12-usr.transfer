@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[Transfer]
+ProtectVersion=%A
+
+[Source]
+Type=url-file
+Path=http://10.0.2.2:8081/
+MatchPattern=%M_@v_%a.usr-%a.@u.raw
+
+[Target]
+Type=partition
+Path=auto
+MatchPattern=%M_@v
+MatchPartitionType=usr
+PartitionFlags=0
+ReadOnly=1

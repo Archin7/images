@@ -93,7 +93,7 @@ If you get stuck at "authenticating...", see `docs/known-issues.md`.
 See `docs/` for more: [architecture](docs/architecture.md),
 [branding & services](docs/branding-and-services.md), [auth](docs/auth.md),
 [first-boot](docs/install-flow.md), [boot counting](docs/boot-counting.md),
-[testing](docs/testing-strategy.md).
+[OTA updates](docs/ota-updates.md), [testing](docs/testing-strategy.md).
 
 ## Dependencies
 
@@ -114,6 +114,10 @@ Install with `uv sync`.
 | `just vm` | Boot via serial console |
 | `just vnc` | Boot with VNC on `:0` (`-vga virtio`) |
 | `just ssh` | SSH into running VM |
+| `just update` | Update installed system via `mkosi sysupdate` (host-side) |
+| `just update-vm` | OTA-update the guest VM via `systemd-sysupdate` |
+| `just serve-updates` | Serve update artifacts over HTTP for dev OTA |
+| `just gen-update-key` | Create/stage the dev update-signing key |
 
 ## License
 

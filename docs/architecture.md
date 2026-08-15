@@ -46,6 +46,7 @@ components/
   operator-security/   # pcrlock + luks-recovery-enroll + part-hiding udev rule
   operator-desktop/    # desktop profile extras (NetworkManager, network-online-mask)
   operator-cosmic/     # DE first-setup wizard (app/ crate + greetd/pam/sudoers tree)
+  operator-sysupdate/  # OTA: prod sysupdate.d transfers
 ```
 
 A component is enabled simply by including its directory; mkosi

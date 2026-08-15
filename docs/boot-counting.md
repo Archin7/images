@@ -89,7 +89,16 @@ rather than trying forever.
 
 - `mkosi.conf` — `UnifiedKernelImageFormat=%i_%v_%a+@l-@d`
 - `components/operator-core/mkosi.extra/boot/loader/loader.conf` —
-  `default @saved`, `timeout 10`, `editor no`
+  no `default` (auto-selects the newest bootable entry), `timeout 10`,
+  `editor no`.
+
+  A `default @saved` would defeat `sysupdate` OTA: systemd-boot would keep
+  booting the previously booted (old) entry even after an update is
+  installed, since `config_find_entry()` matches the saved entry
+  unconditionally. With no default, the fallback is "first suitable entry",
+  which the version ordering puts newest-first — so an installed update is
+  selected on the next reboot, and a counted entry with 0 tries left sorts
+  last, giving automatic rollback.
 - `mkosi.sysupdate/20-uki.transfer` and the OBS
   `20-operator-kernel.transfer` — `TriesLeft=3 TriesDone=0 InstancesMax=2`
 - `components/operator-core/mkosi.extra/usr/lib/tmpfiles.d/etc.conf` —

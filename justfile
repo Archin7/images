@@ -70,9 +70,27 @@ shell *args:
 run *cmd:
     {{ M }} -f run {{ cmd }}
 
-# Update the installed system via sysupdate
+# Update the installed system via sysupdate (host-side, `mkosi sysupdate`)
 update:
     {{ M }} -B -ff sysupdate -- update --reboot
+
+# Generate a dev update-signing keypair and stage its public key into the
+# devel profile (run once; re-running keeps the existing key)
+gen-update-key:
+    ./updates/genkey.sh
+
+# Sign the update-artifact manifest (SHA256SUMS + SHA256SUMS.gpg)
+sign-updates *args:
+    ./updates/sign.py {{ args }}
+
+# Serve the built update artifacts over HTTP for dev OTA testing (VM reaches
+# the host at http://10.0.2.2:8081/)
+serve-updates *args:
+    ./updates/serve.py {{ args }}
+
+# Run sysupdate inside the guest VM (OTA: pull and install a new version)
+update-vm *args:
+    {{ M }} ssh systemd-sysupdate update {{ args }}
 
 # Clean build artifacts
 clean:
@@ -110,6 +128,7 @@ lint:
     uv run shellcheck -S warning \
         mkosi.bump mkosi.clean mkosi.postinst.initrd.chroot mkosi.finalize \
         mkosi.postinst.chroot \
+        updates/genkey.sh \
         components/operator-core/mkosi.extra/usr/lib/operator/operator-create-user \
         components/operator-cosmic/mkosi.extra/usr/lib/operator/operator-greeter-wrapper
 
