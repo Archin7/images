@@ -60,6 +60,17 @@ at native resolution with no scaling, so keep it wide (roughly 3:1 to 4:1
 aspect). The square `operator-logo.png` (220×220) is staged for a future
 `LOGO=` os-release field / hicolor icon; it is not currently referenced.
 
+### Shell prompt
+
+The default interactive bash prompt color comes from Fedora's
+`bash-color-prompt` package (`/etc/profile.d/bash-color-prompt.sh`), which
+colors `user@host` green. Operator overrides it to its orange brand color
+(`#FF6200`, same as `ANSI_COLOR` in os-release) via
+`components/operator-core/mkosi.extra/etc/profile.d/00-operator-prompt.sh`.
+The `00-` prefix makes it sort before `bash-color-prompt.sh`, so the
+preset `PROMPT_COLOR` it sets is honored instead of the default green.
+The prompt format (`user@host:cwd$`) is left untouched.
+
 ### What is deliberately kept Fedora
 
 - `ID="fedora"` in os-release (compatibility)

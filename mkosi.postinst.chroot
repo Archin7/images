@@ -52,11 +52,11 @@ NAME="Operator"
 ID="$ID"
 ID_LIKE="operator"
 PRETTY_NAME="Operator"
-FANCY_NAME="\033[0;38:2:252:186:3;1;49m⸭\033[0;38:2:252:186:3;49m Operator $VERSION_ID\033[0m"
+FANCY_NAME="\033[0;38:2:255:98:0;1;49m⸭\033[0;38:2:255:98:0;49m Operator $VERSION_ID\033[0m"
 VERSION="$VERSION_ID"
 VERSION_ID="$VERSION_ID"
-ANSI_COLOR="38:2:252:186:3;1;49"
-ANSI_COLOR_REVERSE="48;2:252:186:3;1;30"
+ANSI_COLOR="38:2:255:98:0;1;49"
+ANSI_COLOR_REVERSE="48;2:255:98:0;1;30"
 DEFAULT_HOSTNAME="operator-????-????"
 HOME_URL=""
 EOF
@@ -70,8 +70,8 @@ cpe:/o:operator:operator-linux:$VERSION_ID
 EOF
 
     cat >/usr/lib/issue <<EOF
-\e[0;38:2:252:186:3;1;49m▒\e[0m \e[0;38:2:252:186:3;1;49m⸭\e[0;38:2:252:186:3;49m Operator $VERSION_ID\e[0m
-\e[0;38:2:252:186:3;1;49m▒\e[0m Kernel \r on an \m (\l)
+\e[0;38:2:255:98:0;1;49m▒\e[0m \e[0;38:2:255:98:0;1;49m⸭\e[0;38:2:255:98:0;49m Operator $VERSION_ID\e[0m
+\e[0;38:2:255:98:0;1;49m▒\e[0m Kernel \r on an \m (\l)
 
 EOF
 )
