@@ -344,13 +344,17 @@ impl Wizard<'_> {
                 // QR code screen.
                 let qr = render_qr(key);
                 let qr_cap = rows.saturating_sub(10) as usize;
-                let fits = !qr.is_empty() && qr[0].len() + 2 <= cols as usize && qr.len() <= qr_cap;
+                let fits = !qr.is_empty()
+                    && qr[0].chars().count() + 2 <= cols as usize
+                    && qr.len() <= qr_cap;
                 if fits {
                     let top = 4u16;
                     for (i, line) in qr.iter().enumerate() {
                         // Style each module cell black-on-white so a dark module
                         // is a black cell and a light one is white — scannable.
-                        let width = line.len();
+                        // Use the char count, not byte len: block glyphs are
+                        // multi-byte UTF-8, so `.len()` would mis-center lines.
+                        let width = line.chars().count();
                         let styled = line.clone().black().on(Color::White);
                         put_center(top + i as u16, cols, styled, width)?;
                     }
