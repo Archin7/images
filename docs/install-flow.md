@@ -163,9 +163,10 @@ WantedBy=sysinit.target
    generated key from the tool's stdout, and shows it (as a scannable QR
    code and as text) on two fullscreen steps that must be acknowledged
    before finishing. Enrollment runs before the menu the moment a key is
-   needed, and is not optional: if it ever fails the dialog retries, since
-   a missing recovery key means the data is unrecoverable when the TPM
-   fails.
+    needed, and is not optional: if it ever fails the dialog retries, since
+    a missing recovery key means the data is unrecoverable when the TPM
+    fails. The menu's "Recovery key" item can be opened again at any time
+    to re-view the key (QR + text) before finishing.
 5. Settings are written factory-symlink-aware: `/etc/locale.conf` is a
    symlink into the read-only `/usr` and must be replaced, not written
    through.

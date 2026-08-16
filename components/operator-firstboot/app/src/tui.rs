@@ -273,11 +273,10 @@ impl Wizard<'_> {
                 "This disk does not need a recovery key.\nPress Enter to continue.",
             );
         }
-        if self.recovery.is_some() {
-            return self.status_dialog(
-                "Recovery key",
-                "A recovery key is already enrolled.\nPress Enter to continue.",
-            );
+        if let Some(key) = &self.recovery {
+            // Already enrolled — re-show the key so the user can look at it
+            // again (QR + text screens).
+            return self.show_recovery_key(key);
         }
 
         loop {
