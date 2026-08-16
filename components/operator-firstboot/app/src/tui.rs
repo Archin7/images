@@ -343,12 +343,15 @@ impl Wizard<'_> {
             if step == 0 {
                 // QR code screen.
                 let qr = render_qr(key);
-                let qr_cap = rows.saturating_sub(10) as usize;
+                // Leave room for the title (row 2) and the caption/footer rows.
+                let qr_cap = rows.saturating_sub(8) as usize;
                 let fits = !qr.is_empty()
                     && qr[0].chars().count() + 2 <= cols as usize
                     && qr.len() <= qr_cap;
                 if fits {
-                    let top = 4u16;
+                    // Center the QR block vertically between the title and the
+                    // caption, so it looks like a printed QR on a white card.
+                    let top = 4 + (rows.saturating_sub(8).saturating_sub(qr.len() as u16) / 2);
                     for (i, line) in qr.iter().enumerate() {
                         // Style each module cell black-on-white so a dark module
                         // is a black cell and a light one is white — scannable.
@@ -584,8 +587,11 @@ impl Wizard<'_> {
 /// line is exactly one character per module, so the caller can style it
 /// black-on-white for a scannable QR on the dark wizard background.
 ///
-/// EC level L and a 1×1 module keep the code small enough for an 80×24
-/// console; quiet zone is dropped here so the code fits in the key screen.
+/// A 4-module quiet zone (the white border QR readers need) is included. This
+/// also guarantees an even number of scanlines: QR versions are always odd
+/// (21, 25, 29, 33, ...), and without the border the half-block renderer would
+/// leave a partial, half-height last row that looks like a stray line on the
+/// console.
 fn render_qr(data: &str) -> Vec<String> {
     use qrcode::render::unicode::Dense1x2;
     use qrcode::{EcLevel, QrCode};
@@ -594,7 +600,7 @@ fn render_qr(data: &str) -> Vec<String> {
         return vec![String::from("(qr unavailable)")];
     };
     code.render::<Dense1x2>()
-        .quiet_zone(false)
+        .quiet_zone(true)
         .module_dimensions(1, 1)
         .build()
         .lines()
