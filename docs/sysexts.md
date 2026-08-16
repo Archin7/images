@@ -1,0 +1,177 @@
+# System Extensions (sysexts)
+
+System extensions are the supported way to add **system-level software** to an
+immutable Operator image at runtime. They are `.raw` disk images containing a
+`usr/` tree that `systemd-sysext` overlays on top of the signed `/usr` — the
+files appear "as if" shipped in the image, without touching `/usr`.
+
+This pairs cleanly with the rest of the stack:
+
+| Need                | Mechanism                                        |
+|---------------------|--------------------------------------------------|
+| GUI apps            | Flatpak (already shipped)                        |
+| System software     | Sysexts (this document)                          |
+| Dev / toolchains    | Containers (podman not shipped yet)              |
+| OS base             | Built into the image, delivered via sysupdate    |
+
+`systemd-sysext` and `systemd-sysext.service` ship in the base image and the
+service is already enabled (`90-systemd.preset`), so the mechanism works out
+of the box.
+
+## What fits, what does not
+
+- Extensions are merged **before `basic.target`**, but are only suitable for
+  resources consumed after that. They are **not** for early-boot services,
+  sysusers, or anything the initrd needs. Ship those in the image instead.
+- There is **no dependency scheme**: an extension must carry everything it
+  needs except what the base image already provides.
+- Extensions may override base OS files (useful for dropping in a locally
+  built tool).
+
+## Factory reset
+
+Extension images live in `/var/lib/extensions/`, on the `/var` btrfs
+subvolume of the `FactoryReset=yes` root partition. **A factory reset wipes
+them** — the drop-in directory survives only as an empty directory, so a
+reset always returns to the pristine image. If extensions should be
+re-provisioned, deliver them over OTA via sysupdate rather than relying on
+them persisting.
+
+## Building an extension
+
+An extension image is an erofs (or squashfs, ext4) filesystem with a `usr/`
+tree and an `os-release`-style file at
+`usr/lib/extension-release.d/extension-release.NAME`, where `NAME` must match
+the image filename. `ID=` must match the host (or be `ID=_any`); if
+`SYSEXT_LEVEL=` is unset, `VERSION_ID=` must match as well. The image must
+**not** ship `usr/lib/os-release` (it would shadow the host's).
+
+Manual build (host needs `erofs-utils`):
+
+```
+mkdir -p mytool/usr/bin mytool/usr/lib/extension-release.d
+cp /path/to/some-tool mytool/usr/bin/
+cat > mytool/usr/lib/extension-release.d/extension-release.mytool <<'EOF'
+EXTENSION=mytool
+ID=fedora
+VERSION_ID=44
+EOF
+mkfs.erofs -L mytool mytool.raw mytool/
+```
+
+Or with mkosi (ships in this repo):
+
+```
+mkdir -p sysext-project && cd sysext-project
+# mkosi.conf:
+#   [Distribution]
+#   Distribution=fedora
+#   [Output]
+#   Format=sysext
+#   # add packages via Packages=, and --verity=sign
+#   # --verity-key/--verity-certificate to sign
+mkosi build
+```
+
+## Installing and activating
+
+Extensions are auto-activated at boot by `systemd-sysext.service`; search
+directories are `/etc/extensions/`, `/run/extensions/`,
+`/var/lib/extensions/`, `/usr/lib/extensions/`. The first two are handy for
+symlinks; the primary install location is `/var/lib/extensions/`.
+
+```
+sudo install -Dm0644 mytool.raw /var/lib/extensions/
+sudo systemd-sysext refresh      # merge now, no reboot needed
+systemd-sysext status            # show merged/unmerged state
+```
+
+Managing:
+
+```
+systemd-sysext unmerge           # pull extensions off
+systemd-sysext refresh           # re-merge after add/remove
+sudo mkdir /etc/extensions/mytool   # "mask" mytool.raw
+sudo rm /var/lib/extensions/mytool.raw && systemd-sysext refresh
+```
+
+## How merging works
+
+`systemd-sysext.service` runs `systemd-sysext merge` before `basic.target`.
+The whole merge is **mounts, never file copies**:
+
+1. Merge runs in a **forked child with its own mount namespace**, so
+   temporary mounts are auto-cleaned when it exits.
+2. Extensions are discovered, validated, and **version-sorted**
+   (`strverscmp`); later in the sort = higher priority.
+3. Each `.raw` is attached: loop device → dissection → optional dm-verity
+   (signature checked in userspace against the trust store) → mounted
+   read-only, with its `usr/` bound into
+   `/run/systemd/sysext/sysexts/<name>/usr`.
+4. One **read-only overlayfs per hierarchy** (`/usr`, `/opt`) is built with
+   `lowerdir=`, top to bottom: metadata (`/usr/.sysext`, records what is
+   merged) → extension trees → the real host `/usr`. Conflicts resolve to
+   the topmost layer.
+5. The overlay is **bind-mounted over the real `/usr`**; because `/` is a
+   shared mount it propagates into the host namespace and survives the child
+   exiting. The child's `/run` scaffolding (tmpfs, loop devices, image
+   mounts) vanishes with its namespace.
+6. `unmerge` reverses this and restores submounts; `refresh` is
+   unmerge-then-merge. Unmerged `/usr` is byte-identical to the base image.
+
+## Signing and verification
+
+Extension images can be **signed**, and Operator already ships everything
+needed to trust them.
+
+### The trust store
+
+On activation, systemd verifies a signed extension's PKCS#7 signature in
+userspace against **every** `.crt` certificate found in the `verity.d`
+search path:
+
+- `/etc/verity.d/`
+- `/run/verity.d/`
+- `/usr/local/lib/verity.d/`
+- `/usr/lib/verity.d/`
+
+The base image ships the Operator certificate at
+`/usr/lib/verity.d/mkosi.crt`. Signing is **not** limited to that key: any
+certificate placed in the store is equally trusted. This is how developers
+bring their own signing keys:
+
+- Drop a cert into `/etc/verity.d/` for a persistent trust anchor (wiped on
+  factory reset, since `/etc` lives on the root partition).
+- Drop it into `/run/verity.d/` for a per-boot trust anchor.
+- Image builders bake certs into `/usr/lib/verity.d/` to ship them
+  permanently (survives factory reset — this is how `mkosi.crt` is there).
+
+No signature file means the extension is accepted **without authenticity
+verification**; a present-but-invalid signature causes the merge to be
+refused. Verification is on by default (it only turns off if the
+`systemd.allow_userspace_verity` kernel command-line flag is set to false).
+
+### How to sign
+
+Signing is dm-verity based. Compute the extension's verity root hash, write
+it as hex to `<name>.roothash`, and place a detached DER PKCS#7 signature
+over that hex at `<name>.roothash.p7s` (plus the verity data at
+`<name>.verity`):
+
+```
+veritysetup format mytool.raw mytool.verity   # prints VERITY ROOT HASH: <hex>
+printf '%s' '<hex>' > mytool.roothash          # no trailing newline
+openssl smime -sign -binary \
+    -in mytool.roothash -signer operator.crt -inkey operator.key \
+    -outform DER -noattr -out mytool.roothash.p7s
+sudo cp mytool.raw mytool.verity mytool.roothash mytool.roothash.p7s \
+    /var/lib/extensions/
+```
+
+The signature covers the exact hex bytes (no newline), matching what systemd
+reads from the sidecar file. `mkosi -t sysext` produces signed extension
+images directly with `--verity=sign --verity-key=... --verity-certificate=...`.
+
+Alternately, extension images may embed verity + signature as partitions
+(like the base image); `systemd-sysext` reads the signature from the
+partition in that case.
