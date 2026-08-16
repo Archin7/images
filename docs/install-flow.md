@@ -68,7 +68,8 @@ the job:
 |---------|---------|
 | `systemd-pcrlock-make-policy.service` | Predict PCR state and store an access policy in a TPM2 NV index |
 | `operator-pcrlock-enroll.service`     | Re-enroll root/swap LUKS tokens against that policy (PCRs 0+7+11) |
-| `operator-luks-recovery-enroll.service` | Enroll a human recovery key for root/swap, print it on the tty |
+| `operator-firstboot.service`          | Terminal wizard — settings, admin user, **and LUKS recovery-key enrollment** (non-cosmic) |
+| `operator-luks-recovery-enroll.service` | Console recovery-key enrollment (**cosmic profile only** — no terminal wizard there) |
 | `operator-create-wizard.service`      | Create the `wizard` bootstrap account (cosmic profile only) |
 
 See [pcrlock](#pcrlock) below for what the first two actually do.
@@ -84,9 +85,9 @@ greeter.
 
 The non-cosmic profiles (desktop, server) run `operator-firstboot` on the
 console — a fullscreen wizard in the Operator orange-and-black theme that
-handles locale, keymap, timezone, hostname and admin-user creation, and can
-be provisioned non-interactively. The wizard cannot be aborted; it completes
-once the admin user is set.
+handles locale, keymap, timezone, hostname, recovery-key enrollment and
+admin-user creation, and can be provisioned non-interactively. The wizard
+cannot be aborted; it completes once the admin user is set.
 
 ### Goal
 
@@ -117,9 +118,6 @@ whole component is excluded from cosmic builds with
 [Unit]
 Description=Operator first boot (system configuration and admin user)
 ConditionFirstBoot=yes
-After=operator-luks-recovery-enroll.service
-# ^ that service runs with TTYVHangup=yes, which SIGHUPs any other
-#   process holding the console; wait for it to release the tty.
 After=local-fs.target                      # /home is a subvolume on root
 After=systemd-tmpfiles-setup.service       # /var/spool/mail for useradd
 Before=systemd-user-sessions.service       # block login until user exists
@@ -153,19 +151,28 @@ WantedBy=sysinit.target
 2. Applies any step whose credential is present (locale, keymap, timezone,
    hostname, username+password) — the provisionable path, no prompts.
 3. Anything not provisioned is collected by the fullscreen TUI: a centered
-   menu of locale/keymap/timezone/hostname/admin-user with solid orange
-   bars top and bottom, case-insensitive filtered selection lists, and a
+   menu of locale/keymap/timezone/hostname/admin-user/recovery-key with solid
+   orange bars top and bottom, case-insensitive filtered selection lists, and a
    single admin-user form (username/password/confirm) with live zxcvbn
    strength feedback and a submit button that stays grayed out until the
    username is available and the password clears the policy (>= 8 chars,
    zxcvbn >= 3).
-4. Settings are written factory-symlink-aware: `/etc/locale.conf` is a
+4. Recovery-key enrollment is folded into the wizard: if the LUKS root
+   volume has no recovery key yet, the wizard **always** enrolls one on
+   boot — it runs `systemd-cryptenroll --recovery-key`, captures the
+   generated key from the tool's stdout, and shows it (as a scannable QR
+   code and as text) on two fullscreen steps that must be acknowledged
+   before finishing. Enrollment runs before the menu the moment a key is
+   needed, and is not optional: if it ever fails the dialog retries, since
+   a missing recovery key means the data is unrecoverable when the TPM
+   fails.
+5. Settings are written factory-symlink-aware: `/etc/locale.conf` is a
    symlink into the read-only `/usr` and must be replaced, not written
    through.
-5. User creation goes through `operator-create-user` (the same
+6. User creation goes through `operator-create-user` (the same
    `useradd -U -G wheel,systemd-journal` path the graphical wizard uses),
    which also locks the `wizard` bootstrap account.
-6. `ssh.authorized_keys.root` installs keys for root (root stays
+7. `ssh.authorized_keys.root` installs keys for root (root stays
    passwordless), and `ssh.authorized_keys.<user>` for the admin user.
 
 ### Provisionable first boot
@@ -324,7 +331,8 @@ that is the cleaner long-term fix.
 - [x] Credential recognition + skip-step logic
 - [x] `wizard` bootstrap account locking on first real user (in
       `operator-create-user`, shared by wizard and terminal path)
+- [x] Recovery-key UX decided: wizard prompt with QR + key text in the
+      terminal wizard; cosmic keeps the console tty fallback
 - [ ] Handoff test between terminal and graphical wizards
-- [ ] Decide recovery-key UX (wizard prompt vs. tty prompt)
 - [ ] Adopt v256 ESP policy-credential for initrd unlock (removes
       first-boot chicken-and-egg)

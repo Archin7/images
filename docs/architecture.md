@@ -41,11 +41,13 @@ the profile's `mkosi.conf`.
 components/
   operator-core/       # base plumbing: repart.d, tmpfiles, network, presets, bootloader
   operator-firstboot/  # terminal first-boot wizard (Rust, desktop/server)
-                       #   replaces systemd-firstboot; excluded from cosmic via
+                       #   replaces systemd-firstboot + LUKS recovery-key
+                       #   enrollment; excluded from cosmic via
                        #   [Match] Profile=!cosmic
-  operator-security/   # pcrlock + luks-recovery-enroll + part-hiding udev rule
+  operator-security/   # pcrlock + part-hiding udev rule
   operator-desktop/    # desktop profile extras (NetworkManager, network-online-mask)
-  operator-cosmic/     # DE first-setup wizard (app/ crate + greetd/pam/sudoers tree)
+  operator-cosmic/     # DE first-setup wizard (app/ crate + greetd/pam/sudoers
+                       #   tree + console LUKS recovery-key enrollment)
   operator-sysupdate/  # OTA: prod sysupdate.d transfers
 ```
 
@@ -91,4 +93,5 @@ for how the image is de-branded and why dnf/rpm are removed.
 | `components/operator-cosmic/mkosi.extra/etc/greetd/cosmic-greeter.toml` | Greetd config for COSMIC greeter |
 | `components/operator-cosmic/mkosi.extra/etc/pam.d/cosmic-greeter` | PAM config for COSMIC greeter login |
 | `components/operator-security/mkosi.extra/usr/lib/systemd/system/operator-pcrlock-enroll.service` | First-boot TPM PCR policy binding |
-| `components/operator-security/mkosi.extra/usr/lib/systemd/system/operator-luks-recovery-enroll.service` | First-boot LUKS recovery key enrollment |
+| `components/operator-firstboot/app/src/recovery.rs` | Recovery key enrollment shown in the terminal wizard (non-cosmic) |
+| `components/operator-cosmic/mkosi.extra/usr/lib/systemd/system/operator-luks-recovery-enroll.service` | Console recovery key enrollment (cosmic only, no terminal wizard) |

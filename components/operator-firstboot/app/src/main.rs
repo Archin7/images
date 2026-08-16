@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 mod creds;
+mod recovery;
 mod settings;
 mod tui;
 mod user;
@@ -61,6 +62,25 @@ fn main() -> ExitCode {
         if let Err(e) = tui::run(&mut settings, &mut user) {
             eprintln!("operator-firstboot: {e}");
             return ExitCode::FAILURE;
+        }
+    } else {
+        // Provisioned, headless first boot. Someone provisioned the machine
+        // by credentials, so there is no one to show the recovery key to in
+        // the wizard. Enroll it anyway and print it on the console, matching
+        // what the old standalone recovery-enroll service used to do.
+        if recovery::recovery_required() {
+            match recovery::enroll() {
+                Ok(key) => {
+                    println!(
+                        "\nA recovery key was enrolled for this disk.\n\
+                         Store it safely — it unlocks the disk if the TPM fails.\n\
+                         {key}\n"
+                    );
+                }
+                Err(e) => {
+                    eprintln!("operator-firstboot: recovery key enrollment failed: {e}");
+                }
+            }
         }
     }
 

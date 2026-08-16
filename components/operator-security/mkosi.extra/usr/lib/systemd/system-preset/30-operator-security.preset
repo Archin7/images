@@ -1,8 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# LUKS recovery key enrollment (first boot).
-enable operator-luks-recovery-enroll.service
-
 # TPM PCR locking — measure and lock PCRs, then bind LUKS to the policy
 enable systemd-pcrlock-make-policy.service
 enable operator-pcrlock-enroll.service

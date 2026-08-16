@@ -4,10 +4,6 @@
 Description=Operator first boot (system configuration and admin user)
 Documentation=man:operator-firstboot(1)
 ConditionFirstBoot=yes
-# operator-luks-recovery-enroll.service runs its script with
-# TTYVHangup=yes, which SIGHUPs any other process holding the console.
-# Wait for it to release the tty before we grab it.
-After=operator-luks-recovery-enroll.service
 # /home is a btrfs subvolume on the root partition (like /var); wait for
 # root to be mounted before creating users under /home.
 After=local-fs.target

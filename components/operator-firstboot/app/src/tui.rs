@@ -9,6 +9,7 @@ use crossterm::style::{Color, Print, PrintStyledContent, StyledContent, Stylize}
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode, Clear, ClearType};
 use crossterm::{event, execute, queue, terminal};
 
+use crate::recovery;
 use crate::settings::{self, Settings};
 use crate::user::UserPlan;
 
@@ -192,21 +193,27 @@ enum ItemKind {
     Timezone,
     Hostname,
     User,
+    Recovery,
     Done,
 }
 
-const ITEMS: [(ItemKind, &str); 6] = [
+const ITEMS: [(ItemKind, &str); 7] = [
     (ItemKind::Locale, "Locale"),
     (ItemKind::Keymap, "Keyboard layout"),
     (ItemKind::Timezone, "Time zone"),
     (ItemKind::Hostname, "Host name"),
     (ItemKind::User, "Admin user"),
+    (ItemKind::Recovery, "Recovery key"),
     (ItemKind::Done, "Done"),
 ];
 
 pub struct Wizard<'a> {
     settings: &'a mut Settings,
     user: &'a mut Option<UserPlan>,
+    /// Whether the LUKS root volume still needs a recovery key enrolled.
+    recovery_needed: bool,
+    /// The recovery key shown to the user, if enrolled this run.
+    recovery: Option<String>,
     selected: usize,
     error: Option<String>,
 }
@@ -217,6 +224,8 @@ pub fn run(settings: &mut Settings, user: &mut Option<UserPlan>) -> io::Result<(
     let mut wizard = Wizard {
         settings,
         user,
+        recovery_needed: recovery::recovery_required(),
+        recovery: None,
         selected: 0,
         error: None,
     };
@@ -231,12 +240,209 @@ impl Wizard<'_> {
             ItemKind::Timezone => self.settings.timezone.clone(),
             ItemKind::Hostname => self.settings.hostname.clone(),
             ItemKind::User => self.user.as_ref().map(|u| u.username().to_owned()),
+            ItemKind::Recovery => {
+                if !self.recovery_needed {
+                    Some("not needed".into())
+                } else if self.recovery.is_some() {
+                    Some("enrolled".into())
+                } else {
+                    Some("enroll".into())
+                }
+            }
             ItemKind::Done => None,
+        }
+    }
+
+    /// Is the user done? The wizard cannot be aborted: everything but 'Done'
+    /// just edits values, so this is the only exit.
+    fn done(&self) -> bool {
+        self.user.is_some() && (!self.recovery_needed || self.recovery.is_some())
+    }
+
+    /// Enroll a recovery key and show it (with a QR code) on a fullscreen
+    /// screen, requiring the user to acknowledge having stored it.
+    ///
+    /// Used both at wizard start (when a recovery key is needed, enrollment
+    /// always runs — the key is the thing that saves your data if the TPM
+    /// dies) and from the menu's "Recovery key" item. Never skippable: if
+    /// enrollment fails, the dialog retries.
+    fn recovery_dialog(&mut self) -> io::Result<()> {
+        if !self.recovery_needed {
+            return self.status_dialog(
+                "Recovery key",
+                "This disk does not need a recovery key.\nPress Enter to continue.",
+            );
+        }
+        if self.recovery.is_some() {
+            return self.status_dialog(
+                "Recovery key",
+                "A recovery key is already enrolled.\nPress Enter to continue.",
+            );
+        }
+
+        loop {
+            // Show a short progress screen before the (potentially slow) TPM
+            // unlock + enrollment runs.
+            {
+                let (cols, rows) = size();
+                frame(cols, rows)?;
+                put_center(
+                    2,
+                    cols,
+                    "Recovery key".with(ORANGE).bold(),
+                    "Recovery key".len(),
+                )?;
+                put_center(
+                    rows.saturating_div(2),
+                    cols,
+                    "Generating and enrolling a recovery key…".white(),
+                    "Generating and enrolling a recovery key…".len(),
+                )?;
+                flush()?;
+            }
+
+            match recovery::enroll() {
+                Ok(key) => {
+                    self.recovery = Some(key.clone());
+                    return self.show_recovery_key(&key);
+                }
+                Err(e) => {
+                    self.status_dialog(
+                        "Recovery key",
+                        &format!(
+                            "Enrollment failed: {e}\n\
+                             The recovery key is required — without it your data is\n\
+                             unrecoverable if the TPM ever fails.\n\
+                             Press Enter to try again.",
+                        ),
+                    )?;
+                }
+            }
+        }
+    }
+
+    /// Two fullscreen screens showing the recovery key: first a scannable QR code,
+    /// then the key as text. Each requires pressing Enter to advance/continue.
+    fn show_recovery_key(&self, key: &str) -> io::Result<()> {
+        // Split into groups of four for the text screen.
+        let groups: Vec<&str> = key.split('-').collect();
+        let key_line1 = groups[..4].join("-");
+        let key_line2 = groups.get(4..).map(|g| g.join("-")).unwrap_or_default();
+
+        let mut step = 0usize;
+        loop {
+            let (cols, rows) = size();
+            frame(cols, rows)?;
+            put_center(
+                2,
+                cols,
+                "Recovery key".with(ORANGE).bold(),
+                "Recovery key".len(),
+            )?;
+
+            if step == 0 {
+                // QR code screen.
+                let qr = render_qr(key);
+                let qr_cap = rows.saturating_sub(10) as usize;
+                let fits = !qr.is_empty() && qr[0].len() + 2 <= cols as usize && qr.len() <= qr_cap;
+                if fits {
+                    let top = 4u16;
+                    for (i, line) in qr.iter().enumerate() {
+                        // Style each module cell black-on-white so a dark module
+                        // is a black cell and a light one is white — scannable.
+                        let width = line.len();
+                        let styled = line.clone().black().on(Color::White);
+                        put_center(top + i as u16, cols, styled, width)?;
+                    }
+                } else {
+                    put_center(
+                        rows.saturating_div(2),
+                        cols,
+                        "(QR code needs a larger screen — seen on the next screen)".dark_grey(),
+                        "(QR code needs a larger screen — seen on the next screen)".len(),
+                    )?;
+                }
+                put_center(
+                    rows.saturating_sub(3),
+                    cols,
+                    "Scan the QR to save the key to your phone".dark_grey(),
+                    "Scan the QR to save the key to your phone".len(),
+                )?;
+            } else {
+                // Key text screen.
+                put_center(
+                    rows.saturating_div(2).saturating_sub(2),
+                    cols,
+                    key_line1.clone().white().bold(),
+                    key_line1.len(),
+                )?;
+                put_center(
+                    rows.saturating_div(2).saturating_sub(1),
+                    cols,
+                    key_line2.clone().white().bold(),
+                    key_line2.len(),
+                )?;
+                put_center(
+                    rows.saturating_div(2).saturating_add(2),
+                    cols,
+                    "Store this key somewhere safe — it unlocks your disk if the TPM fails"
+                        .dark_grey(),
+                    "Store this key somewhere safe — it unlocks your disk if the TPM fails".len(),
+                )?;
+            }
+
+            let footer = if step == 0 {
+                "Press Enter to see the key"
+            } else {
+                "Press Enter once you have written it down"
+            };
+            put_center(
+                rows.saturating_sub(2),
+                cols,
+                footer.dark_grey(),
+                footer.len(),
+            )?;
+            flush()?;
+
+            match read_key()? {
+                Key::Enter if step == 0 => step = 1,
+                Key::Enter => return Ok(()),
+                _ => {}
+            }
+        }
+    }
+
+    /// Simple acknowledgement dialog.
+    fn status_dialog(&self, title: &str, body: &str) -> io::Result<()> {
+        loop {
+            let (cols, rows) = size();
+            frame(cols, rows)?;
+            put_center(2, cols, title.with(ORANGE).bold(), title.len())?;
+            let start = rows.saturating_div(2).saturating_sub(3);
+            for (i, line) in body.lines().enumerate() {
+                put_center(start + i as u16, cols, line.white(), line.len())?;
+            }
+            put_center(
+                rows.saturating_sub(2),
+                cols,
+                "Press Enter to continue".dark_grey(),
+                "Press Enter to continue".len(),
+            )?;
+            flush()?;
+            if matches!(read_key()?, Key::Enter) {
+                return Ok(());
+            }
         }
     }
 
     fn loop_(&mut self) -> io::Result<()> {
         let _term = Term::enter()?;
+        // Always enroll a missing recovery key on first boot — the recovery
+        // key is the last line of defense if the TPM dies, so enrollment runs
+        // before the menu. The user can re-open it from the menu item.
+        if self.recovery_needed && self.recovery.is_none() {
+            self.recovery_dialog()?;
+        }
         loop {
             let (cols, rows) = size();
             self.draw_menu(cols, rows)?;
@@ -291,10 +497,18 @@ impl Wizard<'_> {
                                 *self.user = Some(plan);
                             }
                         }
+                        ItemKind::Recovery => {
+                            self.recovery_dialog()?;
+                        }
                         ItemKind::Done => {
                             if self.user.is_none() {
                                 self.error = Some(
                                     "Admin user is required — set it before finishing.".into(),
+                                );
+                            } else if !self.done() {
+                                self.error = Some(
+                                    "Recovery key must be enrolled — set it before finishing."
+                                        .into(),
                                 );
                             } else {
                                 return Ok(());
@@ -328,7 +542,7 @@ impl Wizard<'_> {
             };
             let line = truncate(&line, (cols.saturating_sub(4)) as usize);
             let selected = i == self.selected;
-            let disabled = matches!(kind, ItemKind::Done) && self.user.is_none();
+            let disabled = matches!(kind, ItemKind::Done) && !self.done();
             let width = line.len();
             let styled = if selected && !disabled {
                 line.on(ORANGE).black().bold()
@@ -361,6 +575,28 @@ impl Wizard<'_> {
 }
 
 // --- Dialogs ----------------------------------------------------------------
+
+/// Render `data` as a QR code into lines of half-block characters. Every output
+/// line is exactly one character per module, so the caller can style it
+/// black-on-white for a scannable QR on the dark wizard background.
+///
+/// EC level L and a 1×1 module keep the code small enough for an 80×24
+/// console; quiet zone is dropped here so the code fits in the key screen.
+fn render_qr(data: &str) -> Vec<String> {
+    use qrcode::render::unicode::Dense1x2;
+    use qrcode::{EcLevel, QrCode};
+
+    let Ok(code) = QrCode::with_error_correction_level(data.as_bytes(), EcLevel::L) else {
+        return vec![String::from("(qr unavailable)")];
+    };
+    code.render::<Dense1x2>()
+        .quiet_zone(false)
+        .module_dimensions(1, 1)
+        .build()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
 
 /// Fullscreen list selection with incremental, case-insensitive filtering.
 fn select_dialog(

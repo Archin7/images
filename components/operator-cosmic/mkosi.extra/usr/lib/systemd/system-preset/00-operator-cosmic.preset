@@ -2,9 +2,14 @@
 
 # The wizard bootstrap account only exists in the cosmic profile, where the
 # graphical first-boot wizard is the primary provisioning path. The base
-# (desktop/server) profiles rely on systemd-firstboot instead and must not
+# (desktop/server) profiles rely on the terminal wizard instead and must not
 # expose a well-known-password account.
 enable operator-create-wizard.service
+
+# The cosmic profile has no terminal first-boot wizard, so its recovery-key
+# handling stays on the console as a standalone unit (the non-cosmic profiles
+# fold recovery-key enrollment into operator-firstboot instead).
+enable operator-luks-recovery-enroll.service
 
 # Cosmic provisions via the graphical wizard, so the terminal first-boot
 # wizard is not needed. Sorts before 10-operator.preset, so this disable

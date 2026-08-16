@@ -1,7 +1,7 @@
 posted:
 
 todo:
-• luks recovery key firstboot prompt [done: operator-luks-recovery-enroll.service]
+• luks recovery key firstboot prompt [done: folded into operator-firstboot wizard; cosmic keeps operator-luks-recovery-enroll.service]
 • pcrlock (bind PCRs to LUKS volumes during install) [done: operator-pcrlock-enroll.service]
 • sysupdate from http
 • ask for confirmation before factory reset

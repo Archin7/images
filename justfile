@@ -130,7 +130,8 @@ lint:
         mkosi.postinst.chroot \
         updates/genkey.sh \
         components/operator-core/mkosi.extra/usr/lib/operator/operator-create-user \
-        components/operator-cosmic/mkosi.extra/usr/lib/operator/operator-greeter-wrapper
+        components/operator-cosmic/mkosi.extra/usr/lib/operator/operator-greeter-wrapper \
+        components/operator-cosmic/mkosi.extra/usr/bin/operator-luks-recovery-enroll
 
 # Generate secure boot keys
 genkey:
