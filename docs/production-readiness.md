@@ -28,7 +28,7 @@
   smoke test (boot + `journalctl -p err` = zero failures)
 
 ### CI/CD pipeline
-- Only OBS on `obs` branch pushes — no PR gating, no automated test runs
+- No CI/CD — no PR gating, no automated test runs
 - Need: GitHub Actions (or Forgejo) with `just build` + VM smoke test +
   users.rs unit tests on every PR
 - Need: automated signing pipeline for releases (Secure Boot key management)
@@ -38,10 +38,9 @@
 ### OTA updates over HTTP (TODO)
 - sysupdate transfers currently local-filesystem-only
 - mkosi.sysupdate/ uses `Type=regular-file` with `Path=/`
-- obs-sysupdate profiles have `Type=url-file` with OBS URLs — these are the
-  real update path but sit in profile dirs, not wired into the base image
-- Need: ship OTA-capable transfers in the base image, switch to HTTP, handle
-  signature verification (PKCS7 or signed verity)
+- Need: ship OTA-capable transfers (`Type=url-file` with the OTA server's
+  HTTPS URLs) in the base image, switch to HTTP, handle signature
+  verification (PKCS7 or signed verity)
 
 ### Factory reset UX (TODO)
 - UKI profiles exist (90-factory-reset.conf, 91-factory-reset-with-tpm-clear)
@@ -121,8 +120,8 @@
 - [x] ~~systemd-homed removed — classic passwd users only~~
 - [x] ~~Multiple particleos-name leftovers in configs (10-particleos.preset,
   particleos-network-online-mask.conf, particleos-sway.conf)~~ (renamed to
-  operator equivalents in the components refactor; particleos-sway.conf lives
-  in the inherited sway profile)
+  operator equivalents in the components refactor; particleos-sway.conf
+  lived in the removed sway profile)
 - oss-fuzz or audit for dependency freshness (libcosmic pulled from git main,
   not a tag)
 

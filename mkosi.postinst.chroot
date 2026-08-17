@@ -45,35 +45,48 @@ fi
 # abrtd.service for the org.freedesktop.problems.daemon bus name.
 rm -f /usr/share/dbus-1/system-services/org.freedesktop.problems.service
 
-(
-    . /usr/lib/os-release
-    cat >/usr/lib/os-release <<EOF
+VERSION="${IMAGE_VERSION:?}"
+
+VARIANT=
+case " ${PROFILES:-} " in
+    *" cosmic "*) VARIANT="cosmic" ;;
+    *" desktop "*) VARIANT="desktop-minimal" ;;
+    *) : ;;
+esac
+
+cat >/usr/lib/os-release <<EOF
 NAME="Operator"
-ID="$ID"
-ID_LIKE="operator"
+ID="operator"
+ID_LIKE="fedora"
 PRETTY_NAME="Operator"
-FANCY_NAME="\033[0;38:2:255:98:0;1;49m⸭\033[0;38:2:255:98:0;49m Operator $VERSION_ID\033[0m"
-VERSION="$VERSION_ID"
-VERSION_ID="$VERSION_ID"
+FANCY_NAME="\033[0;38:2:255:98:0;1;49m⸭\033[0;38:2:255:98:0;49m Operator $VERSION\033[0m"
+VERSION="$VERSION"
+VERSION_ID="$VERSION"
+EOF
+
+if [[ -n "$VARIANT" ]]; then
+    printf 'VARIANT="%s"\n' "$VARIANT" >>/usr/lib/os-release
+fi
+
+cat >>/usr/lib/os-release <<EOF
 ANSI_COLOR="38:2:255:98:0;1;49"
 ANSI_COLOR_REVERSE="48;2:255:98:0;1;30"
 DEFAULT_HOSTNAME="operator-????-????"
 HOME_URL=""
 EOF
 
-    cat >/usr/lib/fedora-release <<EOF
-Operator release $VERSION_ID
+cat >/usr/lib/fedora-release <<EOF
+Operator release $VERSION
 EOF
 
-    cat >/usr/lib/system-release-cpe <<EOF
-cpe:/o:operator:operator-linux:$VERSION_ID
+cat >/usr/lib/system-release-cpe <<EOF
+cpe:/o:operator:operator-linux:$VERSION
 EOF
 
-    cat >/usr/lib/issue <<EOF
-\e[0;38:2:255:98:0;1;49m▒\e[0m \e[0;38:2:255:98:0;1;49m⸭\e[0;38:2:255:98:0;49m Operator $VERSION_ID\e[0m
+cat >/usr/lib/issue <<EOF
+\e[0;38:2:255:98:0;1;49m▒\e[0m \e[0;38:2:255:98:0;1;49m⸭\e[0;38:2:255:98:0;49m Operator $VERSION\e[0m
 \e[0;38:2:255:98:0;1;49m▒\e[0m Kernel \r on an \m (\l)
 
 EOF
-)
 
 

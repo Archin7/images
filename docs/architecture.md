@@ -24,8 +24,9 @@ Profiles=desktop,cosmic
 
 | Profile | Location | Purpose |
 |---------|----------|---------|
-| `desktop` | `mkosi.profiles/desktop/` | Base desktop packages (pipewire, bluez, xdg-desktop-portal, NetworkManager) |
+| `desktop` | `mkosi.profiles/desktop/` | Base desktop packages (pipewire, bluez, xdg-desktop-portal, NetworkManager, Flathub remote) |
 | `cosmic` | `mkosi.profiles/cosmic/` | COSMIC DE packages; includes `components/operator-cosmic` |
+| `devel` | `mkosi.profiles/devel/` | Dev build profile: points OTA updates at the local dev server |
 
 The `desktop` profile is required by `cosmic` (inherited).
 
