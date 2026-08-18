@@ -21,6 +21,11 @@ enum Command {
         /// Name of the extension (also the image filename base).
         name: String,
     },
+    /// Package an extension tree into a .raw image (mkfs.erofs).
+    Build {
+        /// Name of the extension (matches the tree directory created by init).
+        name: String,
+    },
     /// Produce signed verity sidecars (.verity, .roothash, .roothash.p7s).
     Sign {
         /// Path to the extension image (.raw).
@@ -59,6 +64,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
         Command::Init { name } => extctl::init(&name),
+        Command::Build { name } => extctl::build(&name),
         Command::Sign { image, cert, key } => extctl::sign(&image, &cert, &key),
         Command::Verify { image } => extctl::verify(&image),
         Command::Install { image, boot } => extctl::install(&image, boot),

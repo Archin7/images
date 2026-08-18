@@ -85,3 +85,17 @@ def test_extctl_installed_and_init(machine) -> None:
         "extctl init did not produce an os-release-derived manifest:\n"
         f"{result.stdout}\n{result.stderr}"
     )
+
+
+def test_extctl_build_packages_image(machine) -> None:
+    """build wraps mkfs.erofs so init -> build is all extctl."""
+    result = machine.ssh(
+        "sh", "-c",
+        "cd /tmp && extctl init smoke-pkg && "
+        "extctl build smoke-pkg && "
+        "test -f smoke-pkg.raw",
+    )
+    assert result.returncode == 0, (
+        "extctl build did not produce smoke-pkg.raw:\n"
+        f"{result.stdout}\n{result.stderr}"
+    )

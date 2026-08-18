@@ -61,8 +61,41 @@ pub fn init(name: &str) -> Result<(), String> {
     println!("Created {name}/");
     println!("  usr/bin/                         <- drop your tool here");
     println!("  usr/lib/extension-release.d/extension-release.{name}");
-    println!("Manifest populated from host os-release. Build the image with:");
-    println!("  mkfs.erofs -L {name} {name}.raw {name}/");
+    println!("Manifest populated from host os-release. Package it with:");
+    println!("  extctl build {name}");
+    Ok(())
+}
+
+pub fn build(name: &str) -> Result<(), String> {
+    if !valid_name(name) {
+        return Err(format!(
+            "invalid extension name '{name}': must be [A-Za-z0-9._-]+"
+        ));
+    }
+    let root = Path::new(name);
+    if !root.is_dir() {
+        return Err(format!(
+            "no extension tree '{name}' found; run 'extctl init {name}' first"
+        ));
+    }
+    let manifest_dir = root.join("usr").join("lib").join("extension-release.d");
+    let manifest = manifest_dir.join(format!("extension-release.{name}"));
+    if !manifest.exists() {
+        return Err(format!(
+            "{} missing; run 'extctl init {name}' to scaffold it",
+            manifest.display()
+        ));
+    }
+
+    let raw = format!("{name}.raw");
+    if Path::new(&raw).exists() {
+        return Err(format!("{raw} already exists; remove it first"));
+    }
+
+    run("mkfs.erofs", &["-L", name, &raw, name], None)?;
+    println!("Built {raw}");
+    println!("Sign it with:");
+    println!("  extctl sign {raw}");
     Ok(())
 }
 
