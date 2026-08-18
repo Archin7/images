@@ -52,6 +52,16 @@ enum Command {
         #[arg(short, long)]
         boot: bool,
     },
+    /// Compact one-line list of installed extensions and their merge state.
+    Ls,
+    /// Remove an installed extension (from /var/lib/extensions, or --boot from /run).
+    Remove {
+        /// Name of the installed extension.
+        name: String,
+        /// Remove from /run/extensions instead of /var/lib/extensions.
+        #[arg(short, long)]
+        boot: bool,
+    },
     /// Show merge status and why each candidate is not active.
     Status,
     /// Alias for `status`.
@@ -71,6 +81,8 @@ fn main() -> ExitCode {
         Command::Sign { image, cert, key } => extctl::sign(&image, cert.as_deref(), key.as_deref()),
         Command::Verify { image } => extctl::verify(&image),
         Command::Install { image, boot } => extctl::install(&image, boot),
+        Command::Ls => extctl::ls(),
+        Command::Remove { name, boot } => extctl::remove(&name, boot),
         Command::Status | Command::Doctor => extctl::status(),
         Command::Refresh => extctl::refresh(),
         Command::Unmerge => extctl::unmerge(),

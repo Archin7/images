@@ -357,6 +357,117 @@ pub fn status() -> Result<(), String> {
     Ok(())
 }
 
+/// One installed extension: its directory, filename, and stem name.
+struct Candidate {
+    dir: PathBuf,
+    file: String,
+    stem: String,
+}
+
+fn candidates() -> Vec<Candidate> {
+    let mut out = Vec::new();
+    for dir in SEARCH_DIRS {
+        if !Path::new(dir).is_dir() {
+            continue;
+        }
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .map(|rd| {
+                rd.flatten()
+                    .filter(|e| e.path().extension().map(|x| x == "raw").unwrap_or(false))
+                    .map(|e| e.file_name().to_string_lossy().to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        for fname in names {
+            out.push(Candidate {
+                dir: PathBuf::from(dir),
+                stem: fname.trim_end_matches(".raw").to_string(),
+                file: fname,
+            });
+        }
+    }
+    out
+}
+
+/// docker ps-style one-liner: name + source dir + merged state.
+pub fn ls() -> Result<(), String> {
+    let merged = merged_names()?;
+    let mut any = false;
+    for c in candidates() {
+        any = true;
+        let state = if merged.contains(&c.stem) {
+            "merged".to_string()
+        } else {
+            let mut why = String::new();
+            let path = c.dir.join(&c.file);
+            if let Ok(manifest) = read_manifest(&path) {
+                if manifest.name != c.stem {
+                    why = format!("filename != NAME '{}'", manifest.name);
+                } else {
+                    let host =
+                        osrelease::OsRelease::read("/usr/lib/os-release").unwrap_or_default();
+                    if let Some(r) = metadata_problem(&manifest, &host) {
+                        why = r;
+                    }
+                }
+            } else {
+                why = "unreadable manifest".to_string();
+            }
+            if why.is_empty() {
+                "not merged".to_string()
+            } else {
+                format!("not merged ({why})")
+            }
+        };
+        println!("{:<24} {:<22} {}", c.stem, c.dir.display(), state);
+    }
+    if !any {
+        println!("(no extensions installed)");
+    }
+    Ok(())
+}
+
+pub fn remove(name: &str, boot: bool) -> Result<(), String> {
+    if libc_geteuid() != 0 {
+        return Err("must be run as root to remove extensions".into());
+    }
+    if !valid_name(name) {
+        return Err(format!("invalid extension name '{name}'"));
+    }
+    let target_dir = if boot {
+        "/run/extensions"
+    } else {
+        "/var/lib/extensions"
+    };
+
+    let raw = Path::new(target_dir).join(format!("{name}.raw"));
+    if !raw.exists() {
+        return Err(format!(
+            "{} not installed in {} (nothing to remove)",
+            name,
+            Path::new(target_dir).display()
+        ));
+    }
+
+    fs::remove_file(&raw).map_err(|e| format!("removing {}: {e}", raw.display()))?;
+    for ext in ["verity", "roothash", "roothash.p7s"] {
+        let side = Path::new(target_dir).join(format!("{name}.{ext}"));
+        if side.exists() {
+            fs::remove_file(&side).map_err(|e| format!("removing {}: {e}", side.display()))?;
+        }
+    }
+
+    refresh()?;
+    if merged(name)? {
+        return Err(format!(
+            "{name} removed but still merged after refresh; run 'extctl status'"
+        ));
+    }
+    println!("Removed: {name}");
+    Ok(())
+}
+
 pub fn refresh() -> Result<(), String> {
     run("systemd-sysext", &["refresh"], None)
 }

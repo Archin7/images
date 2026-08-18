@@ -122,3 +122,26 @@ def test_extctl_keygen_sign_install(machine) -> None:
         "extctl keygen->init->build->sign->install did not succeed:\n"
         f"{result.stdout}\n{result.stderr}"
     )
+
+
+def test_extctl_ls_and_remove(machine) -> None:
+    """ls lists installs + merge state; remove tears one down."""
+    result = machine.ssh(
+        "sh", "-c",
+        "set -e && "
+        "cd /tmp && "
+        "extctl keygen && "
+        "extctl init smoke-rm && "
+        "printf '#!/bin/sh\\necho smoke-rm\\n' > smoke-rm/usr/bin/smoke-rm && "
+        "chmod +x smoke-rm/usr/bin/smoke-rm && "
+        "extctl build smoke-rm && "
+        "extctl sign smoke-rm.raw && "
+        "extctl install smoke-rm.raw && "
+        "extctl ls | grep -q 'smoke-rm' && "
+        "extctl remove smoke-rm && "
+        "! extctl ls | grep -q 'smoke-rm'",
+    )
+    assert result.returncode == 0, (
+        "extctl ls/remove did not behave as expected:\n"
+        f"{result.stdout}\n{result.stderr}"
+    )
