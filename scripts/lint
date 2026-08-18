@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-for app in components/operator-firstboot/app components/operator-cosmic/app; do
+for app in components/operator-firstboot/app components/operator-cosmic/app components/extctl/app; do
     (cd "$app" && cargo fmt --check && cargo clippy --all-features --locked -- -D warnings)
 done
 
@@ -14,7 +14,7 @@ uv run shellcheck -S warning \
     mkosi.postinst.chroot \
     updates/genkey.sh \
     scripts/build scripts/burn scripts/clean scripts/clean-setup scripts/distclean \
-    scripts/gen-update-key scripts/genkey scripts/kill-vnc scripts/lint \
+    scripts/build-rpm scripts/gen-update-key scripts/genkey scripts/kill-vnc scripts/lint \
     scripts/output scripts/run scripts/serve-updates scripts/setup scripts/shell \
     scripts/sign-updates scripts/spice scripts/summary scripts/test scripts/update \
     scripts/vm scripts/vnc \

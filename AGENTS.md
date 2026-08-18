@@ -8,6 +8,8 @@
 - Documentation meant to be shared and committed goes in `docs/`
 - Human-facing Markdown files should be capped at 80 characters per line - agent-facing should not
 - Never do hard git resets unless explicitly asked
+- **Use plain POSIX tools** (grep, find, sed, awk, etc.). No ripgrep, no
+  fancy/clever tooling. If a plain tool does the job, use it.
 - When writing config or code, **ALWAYS TEST IT BEFORE CLAIMING IT WORKS**
 - When debugging a problem, always make sure to gather as much telemetry as possible before solving
 - Don't use `tail` to truncate the result of a command unless you are also logging it elsewhere (you should do it almost always in `.agent-notes/`)
@@ -25,7 +27,11 @@ For example, here are some failure cases:
 **THOSE RULES ARE ABSOLUTELY NON-OPTIONAL. FOLLOW THE RULES.**
 
 ## Build
-- `scripts/setup` - build the wizard binaries (operator-first-setup, operator-firstboot) and stage them into their component trees
+- `scripts/setup` - build the wizard binaries (operator-first-setup,
+  operator-firstboot) and stage them into their component trees; also build
+  the extctl RPM and stage it into `mkosi.packages/`
+- `scripts/build-rpm` - build the extctl RPM from `components/extctl` and
+  stage it into `mkosi.packages/` for image install
 - `scripts/build` - builds the image (`uv run mkosi -B -f`, runs setup first)
 - `scripts/vm` - boots via serial console
 - `scripts/vnc` - boots with VNC on `:0` using `-vga virtio`

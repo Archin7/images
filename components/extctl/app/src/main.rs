@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+
+/// Distro-independent wrapper over systemd-sysext for signing and
+/// installing system extensions.
+#[derive(Parser)]
+#[command(name = "extctl", version, about)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Scaffold a new extension tree with a generated extension-release manifest.
+    Init {
+        /// Name of the extension (also the image filename base).
+        name: String,
+    },
+    /// Produce signed verity sidecars (.verity, .roothash, .roothash.p7s).
+    Sign {
+        /// Path to the extension image (.raw).
+        image: PathBuf,
+        /// Signing certificate (.crt).
+        #[arg(long)]
+        cert: PathBuf,
+        /// Signing private key.
+        #[arg(long)]
+        key: PathBuf,
+    },
+    /// Verify a candidate image without installing (metadata + signature gate).
+    Verify {
+        /// Path to the extension image (.raw).
+        image: PathBuf,
+    },
+    /// Copy a verified image into the extension dir and refresh.
+    Install {
+        /// Path to the extension image (.raw).
+        image: PathBuf,
+        /// Install to /run/extensions instead of /var/lib/extensions.
+        #[arg(short, long)]
+        boot: bool,
+    },
+    /// Show merge status and why each candidate is not active.
+    Status,
+    /// Alias for `status`.
+    Doctor,
+    /// Run `systemd-sysext refresh`.
+    Refresh,
+    /// Run `systemd-sysext unmerge`.
+    Unmerge,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let result = match cli.command {
+        Command::Init { name } => extctl::init(&name),
+        Command::Sign { image, cert, key } => extctl::sign(&image, &cert, &key),
+        Command::Verify { image } => extctl::verify(&image),
+        Command::Install { image, boot } => extctl::install(&image, boot),
+        Command::Status | Command::Doctor => extctl::status(),
+        Command::Refresh => extctl::refresh(),
+        Command::Unmerge => extctl::unmerge(),
+    };
+
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("extctl: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

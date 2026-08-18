@@ -5,4 +5,4 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 scripts/clean
-rm -rf mkosi.cache/ components/operator-cosmic/app/target/ components/operator-firstboot/app/target/
+rm -rf mkosi.cache/ components/operator-cosmic/app/target/ components/operator-firstboot/app/target/ components/extctl/app/target/

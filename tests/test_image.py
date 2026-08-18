@@ -68,3 +68,20 @@ def test_no_failed_units(machine) -> None:
     result = machine.ssh("systemctl", "--failed", "--no-legend", "--plain")
     unexpected = _unexpected(result.stdout.splitlines())
     assert not unexpected, "failed systemd units:\n" + "\n".join(unexpected)
+
+
+def test_extctl_installed_and_init(machine) -> None:
+    """extctl ships via the local RPM repo; init scaffolds against host os-release."""
+    result = machine.ssh("which", "extctl")
+    assert result.returncode == 0, f"extctl not on PATH: {result.stderr}"
+
+    result = machine.ssh(
+        "sh", "-c",
+        "cd /tmp && extctl init smoke-ext && "
+        "grep -q '^ID=.*' smoke-ext/usr/lib/extension-release.d/extension-release.smoke-ext && "
+        "grep -q '^VERSION_ID=' smoke-ext/usr/lib/extension-release.d/extension-release.smoke-ext",
+    )
+    assert result.returncode == 0, (
+        "extctl init did not produce an os-release-derived manifest:\n"
+        f"{result.stdout}\n{result.stderr}"
+    )
