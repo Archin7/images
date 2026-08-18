@@ -70,6 +70,6 @@ If any of these fail to start, the desktop appears as just the compositor with n
 
 ## VNC / display
 
-`just vnc` uses `-vga virtio` which provides a basic virtio-gpu framebuffer. COSMIC is a Wayland compositor and needs a DRM/KMS-capable GPU. It works with `-vga virtio` because virtio-gpu exposes `/dev/dri/card1` and `/dev/dri/renderD128`.
+`scripts/vnc` uses `-vga virtio` which provides a basic virtio-gpu framebuffer. COSMIC is a Wayland compositor and needs a DRM/KMS-capable GPU. It works with `-vga virtio` because virtio-gpu exposes `/dev/dri/card1` and `/dev/dri/renderD128`.
 
 For 3D acceleration, use `-device virtio-gpu-gl-pci` instead.

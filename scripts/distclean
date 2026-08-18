@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Clean everything (including cache and Rust target dirs)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+scripts/clean
+rm -rf mkosi.cache/ components/operator-cosmic/app/target/ components/operator-firstboot/app/target/

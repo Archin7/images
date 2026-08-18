@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Run the test suite. Image smoke tests boot the built image in a VM
+# (run `scripts/build` first).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+uv run pytest --run-image "$@"

@@ -3,7 +3,7 @@
 #
 # Sign the update-artifact manifest (SHA256SUMS + SHA256SUMS.gpg) for a
 # directory of artifacts, using the dev update-signing key from
-# updates/gnupg/. Run `just gen-update-key` first.
+# updates/gnupg/. Run `scripts/gen-update-key` first.
 
 import argparse
 import fnmatch
@@ -39,7 +39,7 @@ def secret_key_id() -> str:
     for line in out.splitlines():
         if line.startswith("sec:"):
             return line.split(":")[4]
-    raise RuntimeError("no secret key found in updates/gnupg/ — run `just gen-update-key`")
+    raise RuntimeError("no secret key found in updates/gnupg/ — run `scripts/gen-update-key`")
 
 
 def artifact_files(d: Path) -> list[Path]:
@@ -64,12 +64,12 @@ def main(argv: list[str] | None = None) -> int:
 
     d = args.dir.resolve()
     if not d.is_dir():
-        sys.exit(f"error: {d} is not a directory (build the image first with `just build`)")
+        sys.exit(f"error: {d} is not a directory (build the image first with `scripts/build`)")
 
     if not (GNUPGHOME / "pubring.kbx").exists():
-        sys.exit("error: no dev update-signing key found — run `just gen-update-key` first")
+        sys.exit("error: no dev update-signing key found — run `scripts/gen-update-key` first")
     if not KEYRING.exists():
-        sys.exit(f"error: {KEYRING} missing — run `just gen-update-key` first")
+        sys.exit(f"error: {KEYRING} missing — run `scripts/gen-update-key` first")
 
     entries = artifact_files(d)
     if not entries:

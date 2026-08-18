@@ -49,7 +49,7 @@ are symlinks to `/usr/lib/fedora-release`, so they follow automatically.
 `Splash=` in the desktop profile points at
 `/usr/share/pixmaps/operator-wordmark.bmp`. systemd-stub (which renders
 the splash inside the UKI before the kernel starts) only supports **BMP**,
-so the wordmark PNG must be converted. `just setup` runs
+so the wordmark PNG must be converted. `scripts/setup` runs
 `scripts/gen-splash-bmp.py` to produce `operator-wordmark.bmp` from
 `operator-wordmark.png` and stages both into
 `components/operator-core/mkosi.extra/usr/share/pixmaps/`. The generated

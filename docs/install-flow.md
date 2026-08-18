@@ -105,7 +105,7 @@ timezone, hostname — **except** setting a root password (root stays
 locked; admins log in via the wheel group), and adds admin-user creation.
 The UI is a crossterm-based fullscreen dialog in the Operator
 orange-and-black theme; the crate lives in `components/operator-firstboot/app`
-and `just setup` stages the binary into the component tree.
+and `scripts/setup` stages the binary into the component tree.
 
 The stock `systemd-firstboot.service` is removed from the image
 (`RemoveFiles=` in `components/operator-firstboot/mkosi.conf`), and the
@@ -210,7 +210,7 @@ secrets in transit. When every step is covered, first boot runs
 non-interactively and the machine boots straight to a provisioned state
 — a fully automated install from a flashed image (or PXE boot later).
 
-Note: `just vm` boots through `mkosi vm`, which auto-injects credentials
+Note: `scripts/vm` boots through `mkosi vm`, which auto-injects credentials
 (`firstboot.locale`, `firstboot.timezone`, `firstboot.username`,
 `passwd.plaintext-password.<user>`, and `ssh.authorized_keys.root`) via
 SMBIOS table `type=11` to make the test boot reproducible. Every wizard

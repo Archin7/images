@@ -22,16 +22,16 @@ additional packages introduced config files not in the list.
 - `gssproxy` — Kerberos
 - `at.deny`, `sysconfig` — at scheduler
 
-## VNC black screen on `just vnc`
+## VNC black screen on `scripts/vnc`
 
 **Root cause**: `-vga virtio` provides a basic framebuffer. COSMIC needs
 DRM/KMS with a GPU device at `/dev/dri/card*`. It works because
 virtio-gpu exposes a DRM device (`card1`, `renderD128`). If it doesn't,
 check kernel modules and QEMU GPU args.
 
-## `just distclean` was broken
+## `scripts/distclean` was broken
 
-**Root cause**: The justfile had `mkosi -f clean --all` but `--all` is
+**Root cause**: The old justfile had `mkosi -f clean --all` but `--all` is
 not a valid flag for `mkosi clean`.
 
 **Fix**: Changed to `mkosi -f clean && rm -rf mkosi.cache/`.

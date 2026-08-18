@@ -39,7 +39,7 @@ The distribution and release are fixed in `mkosi.conf` (`Distribution=fedora`,
 The following command builds the final bootable disk image:
 
 ```sh
-just build
+scripts/build
 ```
 
 The generated image is at `mkosi.output/Operator-<version>.raw`.
@@ -47,9 +47,9 @@ The generated image is at `mkosi.output/Operator-<version>.raw`.
 ### Booting
 
 ```sh
-just vm          # serial console
-just vnc         # VNC with virtio GPU
-just ssh         # SSH via vsock
+scripts/vm          # serial console
+scripts/vnc         # VNC with virtio GPU
+scripts/ssh         # SSH via vsock (POTENTIALLY DANGEROUS, see AGENTS.md)
 ```
 
 The build is configured in `mkosi.conf`. Profile-specific configs are in
@@ -99,25 +99,23 @@ See `docs/` for more: [architecture](docs/architecture.md),
 
 - [mkosi](https://github.com/systemd/mkosi) — current main branch
 - Python ≥ 3.13 (via `uv`)
-- [just](https://github.com/casey/just) — command runner
 
 ### Python dependencies
 
 Install with `uv sync`.
 
-## Justfile commands
+## Scripts
 
 | Command | Description |
 |---------|-------------|
-| `just build` | Build the image (`uv run mkosi -B -f`) |
-| `just distclean` | Clean everything (`uv run mkosi -f clean && rm -rf mkosi.cache/`) |
-| `just vm` | Boot via serial console |
-| `just vnc` | Boot with VNC on `:0` (`-vga virtio`) |
-| `just ssh` | SSH into running VM |
-| `just update` | Update installed system via `mkosi sysupdate` (host-side) |
-| `just update-vm` | OTA-update the guest VM via `systemd-sysupdate` |
-| `just serve-updates` | Serve update artifacts over HTTP for dev OTA |
-| `just gen-update-key` | Create/stage the dev update-signing key |
+| `scripts/build` | Build the image (`uv run mkosi -B -f`) |
+| `scripts/distclean` | Clean everything (`uv run mkosi -f clean && rm -rf mkosi.cache/`) |
+| `scripts/vm` | Boot via serial console |
+| `scripts/vnc` | Boot with VNC on `:0` (`-vga virtio`) |
+| `scripts/ssh` | SSH into running VM (POTENTIALLY DANGEROUS, see AGENTS.md) |
+| `scripts/update` | Update installed system via `mkosi sysupdate` (host-side) |
+| `scripts/serve-updates` | Serve update artifacts over HTTP for dev OTA |
+| `scripts/gen-update-key` | Create/stage the dev update-signing key |
 
 ## License
 

@@ -103,7 +103,7 @@ filesystem and `sudo /usr/lib/operator/operator-create-user`.
 - Catches: missing etc.conf entries, broken PAM, wrong sudoers, bad
   service enablement, broken tmpfiles rules — all simultaneously
 
-Implemented in `tests/` as pytest integration tests (`just test`, or
+Implemented in `tests/` as pytest integration tests (`scripts/test`, or
 `uv run pytest --run-image`). The `machine` fixture boots the built image
 once (ephemeral first boot, driven non-interactively via firstboot
 credentials) and the whole suite shares that single boot:
@@ -115,7 +115,7 @@ credentials) and the whole suite shares that single boot:
   (`getent passwd smoke`)
 - `test_no_failed_units` — `systemctl --failed` is empty
 
-The tests skip unless an image exists (`just build` first) and unless
+The tests skip unless an image exists (`scripts/build` first) and unless
 `--run-image` is passed, so plain `pytest` stays fast during development.
 
 ### Boot counting
@@ -141,5 +141,5 @@ The tests skip unless an image exists (`just build` first) and unless
   operator-greeter-wrapper, operator-create-user)
 - clippy + rustfmt on components/operator-cosmic/app/ and
   components/operator-firstboot/app/
-- Run all of the above with `just lint` (rustfmt `--check`, clippy with
+- Run all of the above with `scripts/lint` (rustfmt `--check`, clippy with
   `-D warnings`, shellcheck via the `shellcheck-py` dev dependency).

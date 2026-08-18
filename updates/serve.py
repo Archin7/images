@@ -33,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
 
     d = args.dir.resolve()
     if not d.is_dir():
-        sys.exit(f"error: {d} is not a directory (build the image first with `just build`)")
+        sys.exit(f"error: {d} is not a directory (build the image first with `scripts/build`)")
 
     if not args.no_sign:
         import sign

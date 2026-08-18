@@ -58,14 +58,14 @@ networking / SLIRP).
 ## Dev workflow
 
 ```sh
-just gen-update-key     # once: creates updates/gnupg/ + stages the pubring
-just build --profile=devel
-just vm --profile=devel # (or add `devel` to mkosi.local.conf Profiles=)
+scripts/gen-update-key     # once: creates updates/gnupg/ + stages the pubring
+scripts/build --profile=devel
+scripts/vm --profile=devel # (or add `devel` to mkosi.local.conf Profiles=)
 # ... first boot completes, VM is up ...
-just build --profile=devel   # build with a NEWER mkosi.version -> target
-just serve-updates           # signs manifest + serves on :8081 (background ok)
-just update-vm               # = mkosi ssh systemd-sysupdate update
-just update-vm pending       # sanity: should say "reboot recommended"
+scripts/build --profile=devel   # build with a NEWER mkosi.version -> target
+scripts/serve-updates           # signs manifest + serves on :8081 (background ok)
+scripts/ssh 'systemd-sysupdate update'  # = mkosi ssh systemd-sysupdate update
+scripts/ssh 'systemd-sysupdate update pending'  # sanity: should say "reboot recommended"
 # reboot the guest to activate (systemctl reboot)
 ```
 

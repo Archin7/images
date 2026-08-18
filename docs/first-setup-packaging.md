@@ -1,7 +1,7 @@
 # First-setup wizard packaging
 
 The first-setup wizard lives in the `operator-cosmic` component and is
-shipped into the image as an **extra tree**, not an RPM. `just setup`
+shipped into the image as an **extra tree**, not an RPM. `scripts/setup`
 builds the Rust binary with cargo and stages it into the component's
 `mkosi.extra/` overlay; mkosi copies the whole tree onto the image.
 
@@ -14,7 +14,7 @@ components/operator-cosmic/
     src/                            # Rust source
     resources/                      # Desktop, metainfo, icons
     i18n/                           # Fluent strings
-    justfile                        # cargo build/install helpers
+    justfile                        # cargo build/install helpers (cosmic app's own, not the repo runner)
   mkosi.extra/                      # overlay applied onto the image
     etc/
       greetd/cosmic-greeter.toml    # greeter config
@@ -43,8 +43,8 @@ overlay, since mkosi applies overlays after package installation.
 ## Build flow
 
 ```
-just build
-  -> just setup
+scripts/build
+  -> scripts/setup
      -> cd components/operator-cosmic/app
      -> cargo build --release --locked
      -> install -Dm0755 target/release/operator-first-setup \
@@ -72,4 +72,4 @@ Include=
 3. Move the DE integration files into the new component's `mkosi.extra/`
    (greeter wrapper, PAM, sudoers, preset)
 4. `Include=` the component from the DE profile's `mkosi.conf`
-5. Add the cargo `app` dir to `distclean` in the top-level justfile
+5. Add the cargo `app` dir to `distclean` in `scripts/distclean`

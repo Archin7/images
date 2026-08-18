@@ -29,7 +29,7 @@
 
 ### CI/CD pipeline
 - No CI/CD — no PR gating, no automated test runs
-- Need: GitHub Actions (or Forgejo) with `just build` + VM smoke test +
+- Need: GitHub Actions (or Forgejo) with `scripts/build` + VM smoke test +
   users.rs unit tests on every PR
 - Need: automated signing pipeline for releases (Secure Boot key management)
 
@@ -137,7 +137,7 @@
   default Python at build time to avoid mismatch between host (uv) and image
 
 ### Secure Boot key management
-- Current: dev keys generated with `just genkey` (mkosi.key, mkosi.crt)
+- Current: dev keys generated with `scripts/genkey` (mkosi.key, mkosi.crt)
 - Production: Operator signs with project key, shipped to users as a
   pre-enrolled MOK or Microsoft-signed shim
 - Need: key ceremony docs, off-HSM key storage, revocation plan

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Clean just the staged wizard binaries (forces rebuild on next build)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+rm -f components/operator-cosmic/mkosi.extra/usr/lib/operator/operator-first-setup
+rm -f components/operator-firstboot/mkosi.extra/usr/lib/operator/operator-firstboot

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Generate secure boot keys (dev only; production images use pre-signed
+# Operator key)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+uv run mkosi genkey

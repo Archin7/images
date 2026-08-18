@@ -7,11 +7,11 @@ Operator is a Fedora 44 image built with [mkosi](https://github.com/systemd/mkos
 ## Build system
 
 ```
-just build       → uv run mkosi -B -f          (full build)
-just distclean   → uv run mkosi -f clean && rm -rf mkosi.cache/
-just vm          → uv run mkosi vm              (serial console)
-just vnc         → uv run mkosi vm --qemu-args='-vnc :0 -vga virtio'
-just ssh         → uv run mkosi ssh             (vsock SSH)
+scripts/build      → uv run mkosi -B -f          (full build)
+scripts/distclean  → uv run mkosi -f clean && rm -rf mkosi.cache/
+scripts/vm         → uv run mkosi vm              (serial console)
+scripts/vnc        → uv run mkosi vm --qemu-args='-vnc :0 -vga virtio'
+scripts/ssh        → uv run mkosi ssh             (vsock SSH)
 ```
 
 Profiles are selected in `mkosi.local.conf`:
@@ -55,7 +55,7 @@ components/
 A component is enabled simply by including its directory; mkosi
 auto-detects the `mkosi.extra` overlay. Profile-gated components use a
 `[Match]` section in their `mkosi.conf` (e.g. `Profile=!cosmic`).
-`components/*/app` holds the Rust crates; `just setup` builds them and
+`components/*/app` holds the Rust crates; `scripts/setup` builds them and
 stages the binaries into the component's `mkosi.extra/usr/lib/operator/`.
 The shared `operator-create-user` helper lives in operator-core so both
 the terminal and graphical wizards can use it.
