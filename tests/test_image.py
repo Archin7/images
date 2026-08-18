@@ -99,3 +99,26 @@ def test_extctl_build_packages_image(machine) -> None:
         "extctl build did not produce smoke-pkg.raw:\n"
         f"{result.stdout}\n{result.stderr}"
     )
+
+
+def test_extctl_keygen_sign_install(machine) -> None:
+    """The docker-like happy path: keygen once, then flag-free sign/install."""
+    result = machine.ssh(
+        "sh", "-c",
+        "set -e && "
+        "cd /tmp && "
+        "extctl keygen && "
+        "test -f /etc/extctl/sysext.key && "
+        "test -f /etc/verity.d/sysext.crt && "
+        "extctl init smoke-app && "
+        "printf '#!/bin/sh\\necho smoke\\n' > smoke-app/usr/bin/smoke-app && "
+        "chmod +x smoke-app/usr/bin/smoke-app && "
+        "extctl build smoke-app && "
+        "extctl sign smoke-app.raw && "
+        "extctl install smoke-app.raw && "
+        "test \"$(/usr/bin/smoke-app)\" = smoke",
+    )
+    assert result.returncode == 0, (
+        "extctl keygen->init->build->sign->install did not succeed:\n"
+        f"{result.stdout}\n{result.stderr}"
+    )

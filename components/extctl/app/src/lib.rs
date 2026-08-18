@@ -4,6 +4,7 @@ pub mod osrelease;
 
 use std::fs;
 use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -24,6 +25,12 @@ const SEARCH_DIRS: &[&str] = &[
     "/var/lib/extensions",
     "/usr/lib/extensions",
 ];
+
+/// Default signing key/cert location, plus the trust-store entry it lands in.
+const KEY_DIR: &str = "/etc/extctl";
+const KEY_PATH: &str = "/etc/extctl/sysext.key";
+const CERT_PATH: &str = "/etc/extctl/sysext.crt";
+const TRUST_CERT: &str = "/etc/verity.d/sysext.crt";
 
 pub fn init(name: &str) -> Result<(), String> {
     if !valid_name(name) {
@@ -99,8 +106,66 @@ pub fn build(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn sign(image: &Path, cert: &Path, key: &Path) -> Result<(), String> {
+pub fn keygen() -> Result<(), String> {
+    if libc_geteuid() != 0 {
+        return Err("must be run as root (writes /etc/extctl and /etc/verity.d)".into());
+    }
+    if Path::new(KEY_PATH).exists() || Path::new(CERT_PATH).exists() {
+        return Err(format!(
+            "{} already exists; remove it to regenerate (your existing extensions will break)",
+            KEY_DIR
+        ));
+    }
+    fs::create_dir_all(KEY_DIR).map_err(|e| format!("creating {KEY_DIR}: {e}"))?;
+
+    run(
+        "openssl",
+        &[
+            "req",
+            "-new",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-keyout",
+            KEY_PATH,
+            "-out",
+            CERT_PATH,
+            "-nodes",
+            "-days",
+            "3650",
+            "-subj",
+            "/CN=extctl sysext signing key",
+        ],
+        None,
+    )?;
+    // Keep the private key root-only.
+    fs::set_permissions(KEY_PATH, fs::Permissions::from_mode(0o600))
+        .map_err(|e| format!("chmod 600 {KEY_PATH}: {e}"))?;
+
+    // Trust the cert: drop it into the verity.d store so verify/install
+    // accept extensions signed with this key out of the box.
+    fs::create_dir_all("/etc/verity.d").map_err(|e| format!("creating /etc/verity.d: {e}"))?;
+    fs::copy(CERT_PATH, TRUST_CERT).map_err(|e| format!("installing {TRUST_CERT}: {e}"))?;
+
+    println!("Generated signing key:");
+    println!("  {KEY_PATH}");
+    println!("  {CERT_PATH}");
+    println!("Trusted for verification:");
+    println!("  {TRUST_CERT}");
+    println!("Now sign extensions without flags: 'extctl sign <name>.raw'");
+    Ok(())
+}
+
+pub fn sign(image: &Path, cert: Option<&Path>, key: Option<&Path>) -> Result<(), String> {
     let name = image_name(image)?;
+    let cert = match cert {
+        Some(c) => c.to_path_buf(),
+        None => default_cert()?,
+    };
+    let key = match key {
+        Some(k) => k.to_path_buf(),
+        None => default_key()?,
+    };
     let verity = sidecar(image, "verity");
     let roothash = sidecar(image, "roothash");
     let sig = sidecar(image, "roothash.p7s");
@@ -340,6 +405,26 @@ fn sidecar(image: &Path, ext: &str) -> PathBuf {
     let mut p = image.as_os_str().to_owned();
     p.push(format!(".{ext}"));
     PathBuf::from(p)
+}
+
+fn default_cert() -> Result<PathBuf, String> {
+    if Path::new(CERT_PATH).exists() {
+        Ok(PathBuf::from(CERT_PATH))
+    } else {
+        Err(format!(
+            "no signing cert at {CERT_PATH}; run 'sudo extctl keygen' first (or pass --cert)"
+        ))
+    }
+}
+
+fn default_key() -> Result<PathBuf, String> {
+    if Path::new(KEY_PATH).exists() {
+        Ok(PathBuf::from(KEY_PATH))
+    } else {
+        Err(format!(
+            "no signing key at {KEY_PATH}; run 'sudo extctl keygen' first (or pass --key)"
+        ))
+    }
 }
 
 fn run(prog: &str, args: &[&str], cwd: Option<&Path>) -> Result<(), String> {

@@ -26,16 +26,18 @@ enum Command {
         /// Name of the extension (matches the tree directory created by init).
         name: String,
     },
+    /// Generate a signing key/cert and trust it for verification.
+    Keygen,
     /// Produce signed verity sidecars (.verity, .roothash, .roothash.p7s).
     Sign {
         /// Path to the extension image (.raw).
         image: PathBuf,
-        /// Signing certificate (.crt).
+        /// Signing certificate (.crt). Defaults to the keygen'd one.
         #[arg(long)]
-        cert: PathBuf,
-        /// Signing private key.
+        cert: Option<PathBuf>,
+        /// Signing private key. Defaults to the keygen'd one.
         #[arg(long)]
-        key: PathBuf,
+        key: Option<PathBuf>,
     },
     /// Verify a candidate image without installing (metadata + signature gate).
     Verify {
@@ -65,7 +67,8 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Command::Init { name } => extctl::init(&name),
         Command::Build { name } => extctl::build(&name),
-        Command::Sign { image, cert, key } => extctl::sign(&image, &cert, &key),
+        Command::Keygen => extctl::keygen(),
+        Command::Sign { image, cert, key } => extctl::sign(&image, cert.as_deref(), key.as_deref()),
         Command::Verify { image } => extctl::verify(&image),
         Command::Install { image, boot } => extctl::install(&image, boot),
         Command::Status | Command::Doctor => extctl::status(),
