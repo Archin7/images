@@ -39,6 +39,11 @@ them persisting.
 
 ## Building an extension
 
+The recommended way to build, sign, and install extensions is **`extctl`**
+(see [docs/extctl.md](extctl.md)), which ships in the image at
+`/usr/bin/extctl`. The manual recipes below document the underlying
+mechanism.
+
 An extension image is an erofs (or squashfs, ext4) filesystem with a `usr/`
 tree and an `os-release`-style file at
 `usr/lib/extension-release.d/extension-release.NAME`, where `NAME` must match
