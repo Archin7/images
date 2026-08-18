@@ -51,6 +51,9 @@ enum Command {
         /// Install to /run/extensions instead of /var/lib/extensions.
         #[arg(short, long)]
         boot: bool,
+        /// Show what would be done without writing anything (no root needed).
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Compact one-line list of installed extensions and their merge state.
     Ls,
@@ -61,6 +64,9 @@ enum Command {
         /// Remove from /run/extensions instead of /var/lib/extensions.
         #[arg(short, long)]
         boot: bool,
+        /// Show what would be done without writing anything (no root needed).
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Show merge status and why each candidate is not active.
     Status,
@@ -80,9 +86,17 @@ fn main() -> ExitCode {
         Command::Keygen => extctl::keygen(),
         Command::Sign { image, cert, key } => extctl::sign(&image, cert.as_deref(), key.as_deref()),
         Command::Verify { image } => extctl::verify(&image),
-        Command::Install { image, boot } => extctl::install(&image, boot),
+        Command::Install {
+            image,
+            boot,
+            dry_run,
+        } => extctl::install(&image, boot, dry_run),
         Command::Ls => extctl::ls(),
-        Command::Remove { name, boot } => extctl::remove(&name, boot),
+        Command::Remove {
+            name,
+            boot,
+            dry_run,
+        } => extctl::remove(&name, boot, dry_run),
         Command::Status | Command::Doctor => extctl::status(),
         Command::Refresh => extctl::refresh(),
         Command::Unmerge => extctl::unmerge(),

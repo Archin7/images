@@ -125,7 +125,7 @@ def test_extctl_keygen_sign_install(machine) -> None:
 
 
 def test_extctl_ls_and_remove(machine) -> None:
-    """ls lists installs + merge state; remove tears one down."""
+    """ls lists installs + merge state; remove tears one down; dry-run previews."""
     result = machine.ssh(
         "sh", "-c",
         "set -e && "
@@ -138,10 +138,12 @@ def test_extctl_ls_and_remove(machine) -> None:
         "extctl sign smoke-rm.raw && "
         "extctl install smoke-rm.raw && "
         "extctl ls | grep -q 'smoke-rm' && "
+        "extctl remove --dry-run smoke-rm | grep -q 'Would remove' && "
+        "extctl ls | grep -q 'smoke-rm' && "
         "extctl remove smoke-rm && "
         "! extctl ls | grep -q 'smoke-rm'",
     )
     assert result.returncode == 0, (
-        "extctl ls/remove did not behave as expected:\n"
+        "extctl ls/remove/dry-run did not behave as expected:\n"
         f"{result.stdout}\n{result.stderr}"
     )

@@ -249,10 +249,7 @@ pub fn verify(image: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub fn install(image: &Path, boot: bool) -> Result<(), String> {
-    if libc_geteuid() != 0 {
-        return Err("must be run as root to install extensions".into());
-    }
+pub fn install(image: &Path, boot: bool, dry_run: bool) -> Result<(), String> {
     let manifest = read_manifest(image)?;
     let host = osrelease::OsRelease::read("/usr/lib/os-release")?;
     check_metadata(&manifest, &host)?;
@@ -263,12 +260,43 @@ pub fn install(image: &Path, boot: bool) -> Result<(), String> {
     } else {
         "/var/lib/extensions"
     };
-    fs::create_dir_all(target_dir).map_err(|e| format!("creating {target_dir}: {e}"))?;
     let dest = Path::new(target_dir).join(format!("{}.raw", manifest.name));
+
+    if dry_run {
+        if dest.exists() {
+            return Err(format!(
+                "{} already installed; remove it first (extctl remove {})",
+                dest.display(),
+                manifest.name
+            ));
+        }
+        println!("Would install {}", manifest.name);
+        println!("  {} -> {}", image.display(), dest.display());
+        for ext in ["verity", "roothash", "roothash.p7s"] {
+            if sidecar(image, ext).exists() {
+                println!(
+                    "  {} -> {}",
+                    sidecar(image, ext).display(),
+                    Path::new(target_dir)
+                        .join(format!("{}.{}", manifest.name, ext))
+                        .display()
+                );
+            }
+        }
+        println!("  then refresh and confirm merge");
+        return Ok(());
+    }
+
+    if libc_geteuid() != 0 {
+        return Err("must be run as root to install extensions".into());
+    }
+
+    fs::create_dir_all(target_dir).map_err(|e| format!("creating {target_dir}: {e}"))?;
     if dest.exists() {
         return Err(format!(
-            "{} already installed; remove it first (extctl uninstall not implemented)",
-            dest.display()
+            "{} already installed; remove it first (extctl remove {})",
+            dest.display(),
+            manifest.name
         ));
     }
 
@@ -428,10 +456,7 @@ pub fn ls() -> Result<(), String> {
     Ok(())
 }
 
-pub fn remove(name: &str, boot: bool) -> Result<(), String> {
-    if libc_geteuid() != 0 {
-        return Err("must be run as root to remove extensions".into());
-    }
+pub fn remove(name: &str, boot: bool, dry_run: bool) -> Result<(), String> {
     if !valid_name(name) {
         return Err(format!("invalid extension name '{name}'"));
     }
@@ -448,6 +473,26 @@ pub fn remove(name: &str, boot: bool) -> Result<(), String> {
             name,
             Path::new(target_dir).display()
         ));
+    }
+
+    if dry_run {
+        println!(
+            "Would remove {name} from {}",
+            Path::new(target_dir).display()
+        );
+        for ext in ["", "verity", "roothash", "roothash.p7s"] {
+            let suffix = if ext.is_empty() { "raw" } else { ext };
+            let f = Path::new(target_dir).join(format!("{name}.{suffix}"));
+            if f.exists() {
+                println!("  {}", f.display());
+            }
+        }
+        println!("  then refresh and confirm unmerge");
+        return Ok(());
+    }
+
+    if libc_geteuid() != 0 {
+        return Err("must be run as root to remove extensions".into());
     }
 
     fs::remove_file(&raw).map_err(|e| format!("removing {}: {e}", raw.display()))?;
