@@ -14,7 +14,6 @@ mkosi.rootpw
 components/operator-cosmic/mkosi.extra/usr/lib/operator/operator-first-setup
 components/operator-firstboot/mkosi.extra/usr/lib/operator/operator-firstboot
 mkosi.packages/
-components/extctl/app/rpmbuild/
 .agent-notes/
 updates/gnupg/
 __pycache__/
