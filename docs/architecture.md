@@ -60,6 +60,15 @@ stages the binaries into the component's `mkosi.extra/usr/lib/operator/`.
 The shared `operator-create-user` helper lives in operator-core so both
 the terminal and graphical wizards can use it.
 
+`components/extctl` is **not** an overlay component — it is a git submodule
+pointing at the standalone [extctl](https://github.com/OperatorProject/extctl)
+repo. Rather than a `mkosi.extra` overlay, it ships as an RPM built by
+`scripts/build-rpm` (which delegates to the submodule's own build) and
+staged into `mkosi.packages/`, then installed into the image via
+`Packages=extctl` before dnf/rpm are stripped. Its `app/` is still linted
+by `scripts/lint`. Like all submodules, it must be checked out with
+`git submodule update --init --recursive`.
+
 ## Image layout
 
 - `/usr` — read-only, dm-verity signed (`usr=signed` in image policy)

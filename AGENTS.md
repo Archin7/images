@@ -27,11 +27,15 @@ For example, here are some failure cases:
 **THOSE RULES ARE ABSOLUTELY NON-OPTIONAL. FOLLOW THE RULES.**
 
 ## Build
+- **Submodules** - this repo uses git submodules (`vendor/mkosi`,
+  `components/extctl`). After a fresh clone run
+  `git submodule update --init --recursive`; never commit a submodule's
+  internal changes here - update the pinned commit in the submodule instead.
 - `scripts/setup` - build the wizard binaries (operator-first-setup,
   operator-firstboot) and stage them into their component trees; also build
   the extctl RPM and stage it into `mkosi.packages/`
-- `scripts/build-rpm` - build the extctl RPM from `components/extctl` and
-  stage it into `mkosi.packages/` for image install
+- `scripts/build-rpm` - build the extctl RPM from the `components/extctl`
+  submodule and stage it into `mkosi.packages/` for image install
 - `scripts/build` - builds the image (`uv run mkosi -B -f`, runs setup first)
 - `scripts/vm` - boots via serial console
 - `scripts/vnc` - boots with VNC on `:0` using `-vga virtio`
