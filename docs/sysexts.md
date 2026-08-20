@@ -51,6 +51,14 @@ the image filename. `ID=` must match the host (or be `ID=_any`); if
 `SYSEXT_LEVEL=` is unset, `VERSION_ID=` must match as well. The image must
 **not** ship `usr/lib/os-release` (it would shadow the host's).
 
+> **Important:** Operator's os-release is **de-branded** — the host reports
+> `ID=operator`, `ID_LIKE=fedora` (rewritten by `mkosi.postinst.chroot`),
+> **not** `ID=fedora`. Any sysext whose manifest does not match the host's
+> `ID` is silently refused at merge time. So a sysext for Operator must set
+> `ID=operator` (or `ID=_any`), and the same goes for `VERSION_ID` unless
+> `SYSEXT_LEVEL=` is set. Building against a plain `fedora` base without
+> overriding the manifest produces `ID=fedora`, which the host rejects.
+
 Manual build (host needs `erofs-utils`):
 
 ```
@@ -58,7 +66,7 @@ mkdir -p mytool/usr/bin mytool/usr/lib/extension-release.d
 cp /path/to/some-tool mytool/usr/bin/
 cat > mytool/usr/lib/extension-release.d/extension-release.mytool <<'EOF'
 EXTENSION=mytool
-ID=fedora
+ID=operator
 VERSION_ID=44
 EOF
 mkfs.erofs -L mytool mytool.raw mytool/
