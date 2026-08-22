@@ -1,32 +1,67 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Build the sysext images in sysexts/ into sysexts/mkosi.output/.
+# Build the sysext images in sysexts/ into raw erofs .raw files.
 #
 # Each sysext is defined in sysexts/mkosi.images/<name>/ and built against
-# the shared `base` image. We build it as a *directory* tree (packages
-# installed), then package it into a raw (unpartitioned) erofs image with
-# mkfs.erofs — the format that merges correctly on systemd 259 (partitioned
-# sysexts hit an upstream ENOMEDIUM mount bug).
+# the shared `base` tree. mkosi produces a *directory* tree (packages
+# installed, extension manifest already placed under
+# usr/lib/extension-release.d/); we then package that tree into a raw
+# (unpartitioned) erofs image with extctl build.
 #
-# The resulting <name>.raw are signed and are installed on a running system
-# with: sudo extctl install <name>.raw
+# Raw erofs is the format we build (via extctl build); naming the image
+# <name>.raw matches the extension-release.<name> manifest that
+# systemd-dissect and extctl verify require.
+#
+# The resulting <name>.raw files are signed (extctl sign) and installed on a
+# running system with: sudo extctl install <name>.raw
+#
+# Requires: extctl (built into the operator image), erofs-utils on the build
+# host for the extctl build step.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cd sysexts
 
 uv run mkosi -f
 
+extctl="$(command -v extctl || true)"
+if [ -z "$extctl" ]; then
+    echo "error: extctl not found on PATH; build it or run on the operator image" >&2
+    exit 1
+fi
+
+# The mkosi output trees are root-owned, so the packaging steps must run as
+# root on the build host too (in the operator image we are already root).
+run_extctl() {
+    if [ "$(id -u)" -eq 0 ]; then
+        extctl "$@"
+    else
+        sudo "$extctl" "$@"
+    fi
+}
+
 for name in mkosi.images/*/; do
     name="$(basename "$name")"
     [ "$name" = "base" ] && continue
     [ -d "mkosi.output/$name" ] || continue
 
-    raw="$name.raw"
-    rm -f "$raw"
-    mkfs.erofs -L "$name" "$raw" "mkosi.output/$name" >/dev/null
+    raw="mkosi.output/$name.raw"
+    rm -f "$raw" "$raw".verity "$raw".roothash "$raw".roothash.p7s
+
+    # A sysext must NOT ship usr/lib/os-release: systemd refuses the image
+    # (misleadingly reporting ENOMEDIUM "No medium found"). The base tree
+    # pulls in os-release, so strip it before packaging.
+    rm_tree_file() {
+        if [ "$(id -u)" -eq 0 ]; then
+            rm -f "$1"
+        else
+            sudo rm -f "$1"
+        fi
+    }
+    rm_tree_file "mkosi.output/$name/usr/lib/os-release"
+
+    (cd mkosi.output && run_extctl build "$name")
     echo "Built $raw"
 
-    if [ -f /usr/bin/extctl ]; then
-        extctl sign "$raw" >/dev/null && echo "Signed $raw"
-    fi
+    run_extctl sign "$raw" >/dev/null
+    echo "Signed $raw"
 done

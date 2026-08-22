@@ -44,12 +44,43 @@ The recommended way to build, sign, and install extensions is **`extctl`**
 `/usr/bin/extctl`. The manual recipes below document the underlying
 mechanism.
 
+### The in-repo sysexts
+
+Operator ships its own package-based sysexts under `sysexts/`
+(`cockpit`, `container-tools`), built with `scripts/build-sysext`:
+
+1. **mkosi** builds each sysext as a *directory* tree (`Format=directory`)
+   against a minimal `base` tree — packages installed, extension manifest
+   already placed under `usr/lib/extension-release.d/`.
+2. **`usr/lib/os-release` is stripped** from each tree (see the warning
+   above — systemd refuses sysexts that ship it).
+3. **extctl build** packages each tree into a raw (unpartitioned) erofs
+   image named `<name>.raw` — the name matching `extension-release.<name>`
+   that `systemd-dissect`/`extctl verify` require.
+4. **extctl sign** attaches the dm-verity sidecars (`<name>.verity`,
+   `<name>.roothash`, `<name>.roothash.p7s`).
+
+The resulting `.raw` files land in `sysexts/mkosi.output/` and are installed
+on a running system with `sudo extctl install <name>.raw`.
+
+Why a raw (unpartitioned) image instead of mkosi's native `Format=sysext`
+(GPT-partitioned)? The directory+extctl path gives full control over the
+manifest and image name, which the partitioned path gets wrong (it generates
+its own `ID=_any` manifest and ignores the in-tree one). Both merge fine once
+`os-release` is absent.
+
 An extension image is an erofs (or squashfs, ext4) filesystem with a `usr/`
 tree and an `os-release`-style file at
 `usr/lib/extension-release.d/extension-release.NAME`, where `NAME` must match
 the image filename. `ID=` must match the host (or be `ID=_any`); if
-`SYSEXT_LEVEL=` is unset, `VERSION_ID=` must match as well. The image must
-**not** ship `usr/lib/os-release` (it would shadow the host's).
+`SYSEXT_LEVEL=` is unset, `VERSION_ID=` must match as well.
+
+> **Warning: a sysext must NOT ship `usr/lib/os-release`.** systemd refuses
+> any extension that contains it (it would shadow the host's), and reports
+> the refusal with the misleading error `Failed to mount image: No medium
+> found` (`ENOMEDIUM`). This trips up package-based builds, because package
+> managers install `os-release` as part of `systemd`/`base-files` — strip it
+> from the extension tree before packaging.
 
 > **Important:** Operator's os-release is **de-branded** — the host reports
 > `ID=operator`, `ID_LIKE=fedora` (rewritten by `mkosi.postinst.chroot`),
