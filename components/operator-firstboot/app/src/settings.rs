@@ -2,8 +2,6 @@
 
 use std::ffi::CString;
 use std::fs;
-use std::io;
-use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::Command;
 
@@ -22,57 +20,6 @@ impl Settings {
             && self.timezone.is_some()
             && self.hostname.is_some()
     }
-
-    pub fn apply(&self) -> io::Result<()> {
-        if let Some(locale) = &self.locale {
-            set_locale(locale)?;
-        }
-        if let Some(keymap) = &self.keymap {
-            set_keymap(keymap)?;
-        }
-        if let Some(timezone) = &self.timezone {
-            set_timezone(timezone)?;
-        }
-        if let Some(hostname) = &self.hostname {
-            set_hostname(hostname)?;
-        }
-        Ok(())
-    }
-}
-
-/// Write a file, first replacing a factory symlink that points into the
-/// read-only /usr tree (e.g. /etc/locale.conf).
-fn write_replace(path: &str, contents: &str) -> io::Result<()> {
-    if let Ok(md) = fs::symlink_metadata(path) {
-        if md.file_type().is_symlink() {
-            fs::remove_file(path)?;
-        }
-    }
-    fs::write(path, contents)
-}
-
-fn set_locale(locale: &str) -> io::Result<()> {
-    write_replace("/etc/locale.conf", &format!("LANG={locale}\n"))
-}
-
-fn set_keymap(keymap: &str) -> io::Result<()> {
-    write_replace("/etc/vconsole.conf", &format!("KEYMAP={keymap}\n"))
-}
-
-fn set_timezone(zone: &str) -> io::Result<()> {
-    let target = format!("/usr/share/zoneinfo/{zone}");
-    if !Path::new(&target).is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("unknown timezone: {zone}"),
-        ));
-    }
-    let _ = fs::remove_file("/etc/localtime");
-    symlink(target, "/etc/localtime")
-}
-
-fn set_hostname(hostname: &str) -> io::Result<()> {
-    write_replace("/etc/hostname", &format!("{hostname}\n"))
 }
 
 // --- Validation ------------------------------------------------------------

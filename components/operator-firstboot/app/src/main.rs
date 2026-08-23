@@ -57,34 +57,26 @@ fn main() -> ExitCode {
         }
     }
 
-    // Interactive path — fullscreen dialog for whatever isn't provisioned.
-    if !settings.is_complete() || user.is_none() {
-        if let Err(e) = tui::run(&mut settings, &mut user) {
+    // Fully provisioned by credentials: hand everything to the shared
+    // engine in one go. Someone provisioned the machine headlessly, so
+    // there is no one watching the wizard — enroll the recovery key anyway
+    // and print it on the console.
+    if settings.is_complete() && user.is_some() {
+        if let Err(e) = user::provision_headless() {
             eprintln!("operator-firstboot: {e}");
             return ExitCode::FAILURE;
         }
-    } else {
-        // Provisioned, headless first boot. Someone provisioned the machine
-        // by credentials, so there is no one to show the recovery key to in
-        // the wizard. Enroll it anyway and print it on the console, matching
-        // what the old standalone recovery-enroll service used to do.
-        if recovery::recovery_required() {
-            match recovery::enroll() {
-                Ok(key) => {
-                    println!(
-                        "\nA recovery key was enrolled for this disk.\n\
-                         Store it safely — it unlocks the disk if the TPM fails.\n\
-                         {key}\n"
-                    );
-                }
-                Err(e) => {
-                    eprintln!("operator-firstboot: recovery key enrollment failed: {e}");
-                }
-            }
-        }
+        print_recovery_key();
+        return ExitCode::SUCCESS;
     }
 
-    if let Err(e) = settings.apply() {
+    // Interactive path — fullscreen dialog for whatever isn't provisioned.
+    if let Err(e) = tui::run(&mut settings, &mut user) {
+        eprintln!("operator-firstboot: {e}");
+        return ExitCode::FAILURE;
+    }
+
+    if let Err(e) = user::apply_settings(&settings) {
         eprintln!("operator-firstboot: failed to apply settings: {e}");
         return ExitCode::FAILURE;
     }
@@ -104,6 +96,25 @@ fn main() -> ExitCode {
     }
 
     ExitCode::SUCCESS
+}
+
+/// Enroll a recovery key if needed and tell the console operator about it.
+fn print_recovery_key() {
+    if !recovery::recovery_required() {
+        return;
+    }
+    match recovery::enroll() {
+        Ok(key) => {
+            println!(
+                "\nA recovery key was enrolled for this disk.\n\
+                 Store it safely — it unlocks the disk if the TPM fails.\n\
+                 {key}\n"
+            );
+        }
+        Err(e) => {
+            eprintln!("operator-firstboot: recovery key enrollment failed: {e}");
+        }
+    }
 }
 
 /// Does /home contain a real (non-wizard) user? Mirrors operator-greeter-wrapper
