@@ -57,8 +57,10 @@ auto-detects the `mkosi.extra` overlay. Profile-gated components use a
 `[Match]` section in their `mkosi.conf` (e.g. `Profile=!cosmic`).
 `components/*/app` holds the Rust crates; `scripts/setup` builds them and
 stages the binaries into the component's `mkosi.extra/usr/lib/operator/`.
-The shared `operator-create-user` helper lives in operator-core so both
-the terminal and graphical wizards can use it.
+The shared provisioning engine `operator-provision`
+(`components/operator-core/provisioner/`) lives in operator-core so both
+wizards and the cosmic credential-provisioning unit wrap one
+implementation.
 
 `components/extctl` is **not** an overlay component — it is a git submodule
 pointing at the standalone [extctl](https://github.com/OperatorProject/extctl)

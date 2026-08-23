@@ -2,15 +2,29 @@
 
 ## User setup
 
-Users are created at first boot by the `operator-first-setup` wizard
-(`components/operator-cosmic/app/`), a libcosmic application that
-runs under `cosmic-comp` via greetd's `default_session`. The wizard calls
-`sudo /usr/lib/operator/operator-create-user`, which invokes `useradd` and
-`chpasswd`. The same script backs the terminal first-boot wizard
-(`operator-firstboot`) on the non-cosmic profiles. A sudoers rule (shipped
-in the cosmic component tree at
-`/etc/sudoers.d/operator-first-setup`) allows the `cosmic-greeter` user to
-run the create-user script without a password.
+User creation, system settings, and SSH key installation share one
+implementation: the `operator-provision` engine
+(`components/operator-core/provisioner/`, installed as
+`/usr/lib/operator/operator-provision`). All three first-boot consumers
+wrap it:
+
+- `operator-first-setup` (cosmic graphical wizard,
+  `components/operator-cosmic/app/`) calls
+  `sudo /usr/lib/operator/operator-provision create-user`. A sudoers rule
+  (shipped in the cosmic component tree at
+  `/etc/sudoers.d/operator-first-setup`) allows the `cosmic-greeter` user
+  to run the engine without a password.
+- `operator-firstboot` (terminal wizard, non-cosmic profiles) collects
+  values in its TUI and delegates every mutation to the engine's
+  `apply-settings` / `create-user` / `install-ssh-keys` subcommands.
+- `operator-provision.service` (cosmic only) runs `operator-provision run`
+  during sysinit: when the machine was provisioned via systemd
+  credentials, the admin user is created before greetd starts, so
+  `operator-greeter-wrapper` routes straight to cosmic-greeter instead of
+  showing the graphical wizard.
+
+The engine invokes `useradd` and `chpasswd` and locks the fallback
+`wizard` account once a real admin user exists.
 
 ## Classic passwd users
 

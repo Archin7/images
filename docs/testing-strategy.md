@@ -21,7 +21,7 @@ trait UserBackend {
 ```
 
 Then write tests against mock implementations. Runtime just uses real
-filesystem and `sudo /usr/lib/operator/operator-create-user`.
+filesystem and `sudo /usr/lib/operator/operator-provision create-user`.
 
 ## Test catalog
 
@@ -132,14 +132,14 @@ The tests skip unless an image exists (`scripts/build` first) and unless
 
 ### Sudoers
 
-- cosmic-greeter can run `operator-create-user` without password
+- cosmic-greeter can run `operator-provision` without password
 - wheel group can call timedate1/hostname1/locale1 without re-auth
 
 ## Linting
 
 - shellcheck on all shell scripts (mkosi.finalize, mkosi.postinst.chroot,
-  operator-greeter-wrapper, operator-create-user)
-- clippy + rustfmt on components/operator-cosmic/app/ and
-  components/operator-firstboot/app/
+  operator-greeter-wrapper)
+- clippy + rustfmt on components/operator-core/provisioner/,
+  components/operator-cosmic/app/ and components/operator-firstboot/app/
 - Run all of the above with `scripts/lint` (rustfmt `--check`, clippy with
   `-D warnings`, shellcheck via the `shellcheck-py` dev dependency).

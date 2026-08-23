@@ -69,6 +69,7 @@ the job:
 | `systemd-pcrlock-make-policy.service` | Predict PCR state and store an access policy in a TPM2 NV index |
 | `operator-pcrlock-enroll.service`     | Re-enroll root/swap LUKS tokens against that policy (PCRs 0+7+11) |
 | `operator-firstboot.service`          | Terminal wizard — settings, admin user, **and LUKS recovery-key enrollment** (non-cosmic) |
+| `operator-provision.service`          | Apply provisioned credentials: settings, admin user, SSH keys (**cosmic profile only**) |
 | `operator-luks-recovery-enroll.service` | Console recovery-key enrollment (**cosmic profile only** — no terminal wizard there) |
 | `operator-create-wizard.service`      | Create the `wizard` bootstrap account (cosmic profile only) |
 
@@ -170,9 +171,9 @@ WantedBy=sysinit.target
 5. Settings are written factory-symlink-aware: `/etc/locale.conf` is a
    symlink into the read-only `/usr` and must be replaced, not written
    through.
-6. User creation goes through `operator-create-user` (the same
-   `useradd -U -G wheel,systemd-journal` path the graphical wizard uses),
-   which also locks the `wizard` bootstrap account.
+6. User creation is delegated to the shared `operator-provision` engine
+   (`create-user`; the same path the graphical wizard uses), which also
+   locks the `wizard` bootstrap account.
 7. `ssh.authorized_keys.root` installs keys for root (root stays
    passwordless), and `ssh.authorized_keys.<user>` for the admin user.
 
@@ -202,6 +203,13 @@ user non-interactively using the matching `passwd.*` and
 `ssh.authorized_keys.*` credentials, so a fully-credentialed machine
 never prompts.
 
+On the cosmic profile the same credential set is consumed by
+`operator-provision.service`, which runs `operator-provision run` in
+sysinit — before greetd. A fully-credentialed cosmic machine therefore
+never shows the graphical wizard either: the admin user exists by the
+time `operator-greeter-wrapper` checks `/home`, and the boot lands on
+the cosmic-greeter login screen.
+
 Credentials can arrive on the ESP
 (`/loader/credentials/*.cred`, measured into PCR 12), per-UKI
 (`*.efi.extra.d/*.cred`), on the kernel command line
@@ -210,24 +218,24 @@ secrets in transit. When every step is covered, first boot runs
 non-interactively and the machine boots straight to a provisioned state
 — a fully automated install from a flashed image (or PXE boot later).
 
-Note: `scripts/vm` boots through `mkosi vm`, which auto-injects credentials
-(`firstboot.locale`, `firstboot.timezone`, `firstboot.username`,
-`passwd.plaintext-password.<user>`, and `ssh.authorized_keys.root`) via
-SMBIOS table `type=11` to make the test boot reproducible. Every wizard
-step is therefore satisfied in the VM and it never appears interactively.
-That is expected; the wizard only shows on real flashed hardware or in a
-VM booted without those credentials.
+Note: whether a VM boot shows any wizard depends on the `Credentials=`
+block in `mkosi.local.conf` (mkosi injects credentials via SMBIOS table
+`type=11`). With the example block enabled, every wizard step is
+satisfied and cosmic boots straight to the greeter; comment it out to
+exercise the interactive paths.
 
 ### Graceful handoff
 
 The decision lives where `operator-greeter-wrapper` already puts it:
 **"has a real user been created in `/home`?"**
 
-1. Boot; wrapper checks for a real user in `/home`.
-2. No user -> start the first-boot path:
+1. Boot; on cosmic `operator-provision.service` applies any provisioning
+   credentials before greetd starts.
+2. Wrapper checks for a real user in `/home`.
+3. No user -> start the first-boot path:
    - cosmic profile: graphical wizard (`components/operator-cosmic`)
    - otherwise: `operator-firstboot` on the console
-3. User created -> skip first boot; start the greeter/login.
+4. User created -> skip first boot; start the greeter/login.
 
 The two wizards never fight because they are mutually exclusive by
 profile. A machine provisioned by credentials still ends up with a real
@@ -252,10 +260,10 @@ its enablement.
 Wherever it exists, `wizard` must **not** survive first boot as a viable
 login once a real admin user exists — it is a bootstrap credential with
 a well-known password. Operator implements option 1 below: the shared
-`/usr/lib/operator/operator-create-user` script (called by both the
-graphical wizard and the terminal `operator-firstboot`) locks `wizard`
-(`passwd -l wizard`) at user-creation time, so a fully-provisioned machine
-never exposes a known password login.
+`operator-provision` engine (called by both wizards and by the cosmic
+credential-provisioning unit) locks `wizard` (`passwd -l wizard`) at
+user-creation time, so a fully-provisioned machine never exposes a known
+password login.
 
 1. Lock `wizard` once a real user is created (keep the account, revoke the
    password). — **implemented**
@@ -331,7 +339,7 @@ that is the cleaner long-term fix.
       enable in base, disable in cosmic; replaces systemd-firstboot)
 - [x] Credential recognition + skip-step logic
 - [x] `wizard` bootstrap account locking on first real user (in
-      `operator-create-user`, shared by wizard and terminal path)
+      `operator-provision`, shared by wizard and terminal path)
 - [x] Recovery-key UX decided: wizard prompt with QR + key text in the
       terminal wizard; cosmic keeps the console tty fallback
 - [ ] Handoff test between terminal and graphical wizards

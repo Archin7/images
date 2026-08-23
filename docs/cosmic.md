@@ -55,6 +55,21 @@ Key details:
 
 The `cosmic-greeter` RPM ships its own PAM config and greetd TOML, but mkosi's `/etc` factory mechanism (see `docs/architecture.md`) requires these files to be explicitly whitelisted in `etc.conf` or placed in an overlay tree. The RPM-installed versions get moved by `mkosi.postinst.chroot` (PAM files) or are inaccessible (greetd TOML). Both are provided via the `components/operator-cosmic/mkosi.extra/` tree instead.
 
+## First boot
+
+greetd's default session command is
+`/usr/lib/operator/operator-greeter-wrapper`, which counts real
+(non-wizard) home dirs under `/home`: none -> run the graphical wizard
+(`operator-first-setup`) inside cosmic-comp; users exist -> start
+`cosmic-greeter`.
+
+Before greetd, `operator-provision.service` runs
+`operator-provision run` (ConditionFirstBoot=yes). If provisioning
+credentials were supplied, it creates the admin user from them, so the
+wrapper finds a home dir and the machine boots straight into the
+greeter. Without credentials nothing is created and the graphical wizard
+handles first setup.
+
 ## Missing packages
 
 The `@cosmic-desktop-environment` package group is included in `mkosi.profiles/cosmic/mkosi.conf`. Additional packages (`firefox`, fonts) are added there too.
