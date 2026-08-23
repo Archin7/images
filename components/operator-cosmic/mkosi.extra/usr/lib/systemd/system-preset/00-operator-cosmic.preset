@@ -1,5 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+# Credential-driven provisioning: when provisioning credentials are set,
+# the admin user is created before greetd starts, so the greeter wrapper
+# finds a home dir and boots straight into cosmic-greeter instead of the
+# graphical wizard.
+enable operator-provision.service
+
 # The wizard bootstrap account only exists in the cosmic profile, where the
 # graphical first-boot wizard is the primary provisioning path. The base
 # (desktop/server) profiles rely on the terminal wizard instead and must not

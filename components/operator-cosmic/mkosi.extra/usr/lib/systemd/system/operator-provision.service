@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[Unit]
+Description=Operator first boot (apply provisioned credentials)
+Documentation=man:systemd-credentials(7)
+ConditionFirstBoot=yes
+# /home is a btrfs subvolume on the root partition (like /var); wait for
+# root to be mounted before creating users under /home.
+After=local-fs.target
+# Wait for /var/spool/mail (and other /var dirs) so useradd's mailbox
+# creation doesn't warn about a missing parent directory.
+After=systemd-tmpfiles-setup.service
+# Block login until provisioning decided whether an admin user exists.
+Before=systemd-user-sessions.service
+# The greeter wrapper routes to cosmic-greeter vs the graphical wizard by
+# checking /home; run before greetd so a credential-provisioned machine
+# lands on the login screen instead of the wizard.
+Before=greetd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/operator/operator-provision run
+ImportCredential=firstboot.locale
+ImportCredential=firstboot.keymap
+ImportCredential=firstboot.timezone
+ImportCredential=firstboot.hostname
+ImportCredential=firstboot.username
+ImportCredential=passwd.hashed-password.*
+ImportCredential=passwd.plaintext-password.*
+ImportCredential=ssh.authorized_keys.*
+
+[Install]
+WantedBy=sysinit.target
