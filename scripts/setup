@@ -3,6 +3,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# The shared provisioning engine both first-boot wizards wrap.
+cd components/operator-core/provisioner
+cargo build --release --locked
+cd -
+
+install -Dm0755 components/operator-core/provisioner/target/release/operator-provision \
+    components/operator-core/mkosi.extra/usr/lib/operator/operator-provision
+
 cd components/operator-cosmic/app
 cargo build --release --locked
 cd -

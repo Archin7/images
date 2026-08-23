@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-for app in components/operator-firstboot/app components/operator-cosmic/app components/extctl/app; do
+for app in components/operator-core/provisioner components/operator-firstboot/app components/operator-cosmic/app components/extctl/app; do
     (cd "$app" && cargo fmt --check && cargo clippy --all-features --locked -- -D warnings)
 done
 
