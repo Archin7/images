@@ -40,7 +40,10 @@ the profile's `mkosi.conf`.
 
 ```
 components/
-  operator-core/       # base plumbing: repart.d, tmpfiles, network, presets, bootloader
+  operator-core/       # base plumbing: repart.d, tmpfiles, network, presets,
+                       #   bootloader, provisioning engine, and the ungated
+                       #   systemd-firstboot removal (mkosi.conf) — the latter
+                       #   must NOT be profile-gated, see that file
   operator-firstboot/  # terminal first-boot wizard (Rust, desktop/server)
                        #   replaces systemd-firstboot + LUKS recovery-key
                        #   enrollment; excluded from cosmic via
@@ -60,7 +63,8 @@ stages the binaries into the component's `mkosi.extra/usr/lib/operator/`.
 The shared provisioning engine `operator-provision`
 (`components/operator-core/provisioner/`) lives in operator-core so both
 wizards and the cosmic credential-provisioning unit wrap one
-implementation.
+implementation. It replaces the old `operator-create-user` shell helper;
+see `docs/auth.md` for how the three first-boot consumers call it.
 
 `components/extctl` is **not** an overlay component — it is a git submodule
 pointing at the standalone [extctl](https://github.com/OperatorProject/extctl)
