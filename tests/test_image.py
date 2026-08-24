@@ -70,6 +70,23 @@ def test_no_failed_units(machine) -> None:
     assert not unexpected, "failed systemd units:\n" + "\n".join(unexpected)
 
 
+def test_sysupdate_timer_enabled(machine) -> None:
+    """Automatic update checks are wired up: the timer is enabled and running.
+
+    Installs still only activate on reboot (boot counting); this asserts the
+    poll/download side of OTA (docs/ota-updates.md).
+    """
+    result = machine.ssh("systemctl", "is-enabled", "systemd-sysupdate.timer")
+    assert result.stdout.strip() == "enabled", (
+        f"timer not enabled: {result.stdout}\n{result.stderr}"
+    )
+
+    result = machine.ssh("systemctl", "is-active", "systemd-sysupdate.timer")
+    assert result.stdout.strip() == "active", (
+        f"timer not active: {result.stdout}\n{result.stderr}"
+    )
+
+
 def test_extctl_installed_and_init(machine) -> None:
     """extctl ships via the local RPM repo; init scaffolds against host os-release."""
     result = machine.ssh("which", "extctl")

@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Automatic update checks: the timer wakes systemd-sysupdate.service on
+# its upstream schedule (OnBootSec=15min, then daily with randomization).
+# It only polls/downloads — a new entry activates on the next reboot via
+# boot counting (see docs/boot-counting.md).
+enable systemd-sysupdate.timer

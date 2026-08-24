@@ -126,8 +126,11 @@ sorts last, so the previous good version is chosen). See
   teardown). That appears to be harness/state-dependent (stale TPM state,
   killed background processes) rather than part of the update flow — the
   same cycle succeeded cleanly repeatedly with a fresh VM.
-- **`systemd-sysupdate.timer`** is not enabled; updates are manual today.
-  Enabling it is the natural next step now that activation works.
+- ~~**`systemd-sysupdate.timer`** is not enabled~~ — done: enabled via
+  `40-operator-sysupdate.preset` (operator-sysupdate component). Checks run
+  on the upstream timer schedule; installs activate on next reboot. There
+  is still no auto-reboot logic, so machines that never reboot keep
+  running an old (but healthy) userspace until restarted.
 - **Prod bits**: TLS + `https://updates.operatorlinux.com`, production
   signing key, and `Checksum=yes`/`Sign=yes`/`Key=` in the build config
   (mkosi writes `SHA256SUMS`/`SHA256SUMS.gpg` natively) replace the dev
