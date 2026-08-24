@@ -108,10 +108,11 @@ The UI is a crossterm-based fullscreen dialog in the Operator
 orange-and-black theme; the crate lives in `components/operator-firstboot/app`
 and `scripts/setup` stages the binary into the component tree.
 
-The stock `systemd-firstboot.service` is removed from the image
-(`RemoveFiles=` in `components/operator-firstboot/mkosi.conf`), and the
-whole component is excluded from cosmic builds with
-`[Match] Profile=!cosmic` — cosmic has its own graphical first boot.
+The stock `systemd-firstboot.service` is removed from every image
+(`RemoveFiles=` in `components/operator-core/mkosi.conf` — it must apply
+on cosmic too, see that file), and the terminal wizard component is
+excluded from cosmic builds with `[Match] Profile=!cosmic` — cosmic has
+its own graphical first boot.
 
 `operator-firstboot.service`:
 
