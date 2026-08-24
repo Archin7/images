@@ -12,10 +12,6 @@
 # Multiple profiles are comma-separated.
 Profiles=desktop,cosmic
 
-[Distribution]
-# Additional repositories. Required for the cosmic profile.
-Repositories=cosmic-epoch
-
 [Runtime]
 # Run the VM ephemerally: discard all disk changes on exit.
 Ephemeral=yes
