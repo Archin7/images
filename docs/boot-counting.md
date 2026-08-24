@@ -100,8 +100,11 @@ rather than trying forever.
   selected on the next reboot, and a counted entry with 0 tries left sorts
   last, giving automatic rollback.
 - `mkosi.sysupdate/20-uki.transfer` — `TriesLeft=3 TriesDone=0 InstancesMax=2`
-- `components/operator-core/mkosi.extra/usr/lib/tmpfiles.d/etc.conf` —
-  `L /etc/kernel/tries` -> `/usr/lib/kernel/tries` (3)
+- `components/operator-core/mkosi.extra/etc/kernel/tries` — contains `3`;
+  surfaced into `/etc` by the argument-less
+  `L /etc/kernel/tries` rule in
+  `components/operator-core/mkosi.extra/usr/lib/tmpfiles.d/etc.conf`
+  (an argument-less `L` symlinks from `/usr/share/factory/`)
 - `10-operator-core.preset` — enables
   `systemd-boot-check-no-failures.service`
 

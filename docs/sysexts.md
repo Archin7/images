@@ -179,16 +179,18 @@ search path:
 - `/usr/local/lib/verity.d/`
 - `/usr/lib/verity.d/`
 
-The base image ships the Operator certificate at
-`/usr/lib/verity.d/mkosi.crt`. Signing is **not** limited to that key: any
-certificate placed in the store is equally trusted. This is how developers
-bring their own signing keys:
+The image ships the Operator Secure Boot signing certificate at
+`/usr/lib/operator/mkosi.crt`, but **not** in any `verity.d/` directory —
+out of the box, only extensions you signed yourself (after
+`extctl keygen`, below) verify against a trusted cert. Signing is **not**
+limited to one key: any certificate placed in the store is equally
+trusted. This is how developers bring their own signing keys:
 
 - Drop a cert into `/etc/verity.d/` for a persistent trust anchor (wiped on
   factory reset, since `/etc` lives on the root partition).
 - Drop it into `/run/verity.d/` for a per-boot trust anchor.
 - Image builders bake certs into `/usr/lib/verity.d/` to ship them
-  permanently (survives factory reset — this is how `mkosi.crt` is there).
+  permanently (survives factory reset).
 
 No signature file means the extension is accepted **without authenticity
 verification**; a present-but-invalid signature causes the merge to be

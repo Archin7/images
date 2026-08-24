@@ -15,14 +15,15 @@ vt = "1"
 service = "cosmic-greeter"
 
 [default_session]
-command = "cosmic-greeter-start"
+command = "/usr/lib/operator/operator-greeter-wrapper"
 user = "cosmic-greeter"
 ```
 
 - Runs on VT 1
 - PAM service name: `cosmic-greeter`
 - Greeter runs as `cosmic-greeter` user (UID 992)
-- Session command: `cosmic-greeter-start` (launches cosmic-comp as the greeter UI)
+- Session command: `/usr/lib/operator/operator-greeter-wrapper`, which routes
+  between the first-setup wizard and `cosmic-greeter` (see below)
 
 ### PAM config
 
@@ -72,7 +73,11 @@ handles first setup.
 
 ## Missing packages
 
-The `@cosmic-desktop-environment` package group is included in `mkosi.profiles/cosmic/mkosi.conf`. Additional packages (`firefox`, fonts) are added there too.
+The `@cosmic-desktop-environment` package group is included in
+`mkosi.profiles/cosmic/mkosi.conf`. Extra fonts (Inter) are added there,
+while heavyweight apps pulled in by the group (`firefox`, `thunderbird`,
+`libreoffice`, `rhythmbox`, `okular`, `nheko`) are explicitly removed via
+`RemovePackages=`.
 
 The COSMIC session consists of many separate processes:
 - `cosmic-comp` — Wayland compositor

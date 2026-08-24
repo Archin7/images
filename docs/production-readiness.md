@@ -12,7 +12,8 @@
   `operator-pcrlock-enroll.service` both enabled via preset
 
 ### Boot counting (configured; see docs/boot-counting.md)
-- /etc/kernel/tries = 3, +@l-@d in UKI format, default @saved in loader.conf
+- /etc/kernel/tries = 3, +@l-@d in UKI format, **no** `default` line in
+  loader.conf (deliberate: `default @saved` would break OTA activation)
 - systemd-boot-check-no-failures.service enabled via preset
 - Sysupdate transfers already had TriesLeft=3 — OTA path was already covered
 - The shipped UKI carries the literal +@l-@d placeholder (not boot-counted);
@@ -21,11 +22,12 @@
   needs real hardware or a VM booted through systemd-boot with a counted
   entry
 
-### Testing
-- Zero tests exist (no unit, integration, image-level, CI)
-- See .agent-notes/testing-strategy.md for the full catalog
-- Minimum viable: users.rs unit tests + app.rs state machine + journalctl
-  smoke test (boot + `journalctl -p err` = zero failures)
+### Testing (partially done)
+- Image-level pytest smoke suite exists: `tests/`, run via `scripts/test`
+  (journalctl allowlist, admin-user creation, failed units, extctl flows)
+- See docs/testing-strategy.md for the full catalog and remaining gaps
+- Still missing: unit tests for the wizards (users.rs, app.rs state
+  machine) and CI wiring
 
 ### CI/CD pipeline
 - No CI/CD — no PR gating, no automated test runs
@@ -35,12 +37,15 @@
 
 ## P1: Needed for confident operation
 
-### OTA updates over HTTP (TODO)
-- sysupdate transfers currently local-filesystem-only
-- mkosi.sysupdate/ uses `Type=regular-file` with `Path=/`
-- Need: ship OTA-capable transfers (`Type=url-file` with the OTA server's
-  HTTPS URLs) in the base image, switch to HTTP, handle signature
-  verification (PKCS7 or signed verity)
+### OTA updates over HTTP (mostly done; prod pieces remain)
+- The baked-in transfers are already OTA-capable: components/operator-
+  sysupdate ships four `Type=url-file` transfers pointing at
+  `https://updates.operatorlinux.com/`; the `devel` profile overlays dev
+  URLs (`http://10.0.2.2:8081`) for testing against `scripts/serve-updates`
+- GPG manifest verification is implemented end-to-end via
+  `/usr/lib/systemd/import-pubring.pgp` (see docs/ota-updates.md)
+- Remaining: production signing key/key ceremony, TLS on the update
+  domain, PKCS7-signed verity (P2 below)
 
 ### Factory reset UX (TODO)
 - UKI profiles exist (90-factory-reset.conf, 91-factory-reset-with-tpm-clear)

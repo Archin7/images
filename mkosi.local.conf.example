@@ -6,7 +6,7 @@
 
 [Config]
 # Enable build profiles. Available profiles (see mkosi.profiles/):
-#   desktop, cosmic, devel
+#   desktop, server, cosmic, devel
 # `devel` points OTA updates at the local dev server instead of
 # updates.operatorlinux.com (see docs/ota-updates.md).
 # Multiple profiles are comma-separated.

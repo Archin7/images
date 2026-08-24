@@ -61,8 +61,9 @@ Root carries `/var` and `/home` as subvolumes, so `/etc`, `/var` and
 
 ## First-boot services
 
-Three services run on first boot (`ConditionFirstBoot=yes`) to finish
-the job:
+These services run around first boot to finish the job (the Operator
+units gate themselves with `ConditionFirstBoot=yes`;
+`systemd-pcrlock-make-policy` re-runs on every measured boot):
 
 | Service | Purpose |
 |---------|---------|
@@ -194,7 +195,7 @@ step for which one is present. Recognised credentials:
 | `passwd.hashed-password.<user>` | admin user password (hashed) |
 | `passwd.plaintext-password.<user>` | admin user password (plaintext) |
 | `ssh.authorized_keys.<user>` | SSH access for the admin user |
-| `network.*` | networkd/udev network config |
+| `network.*` | networkd config (consumed natively by systemd-networkd, not by the wizards) |
 
 The root password is deliberately **not** settable — root is locked and
 stays locked; admin access is via the wheel group.

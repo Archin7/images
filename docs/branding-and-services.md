@@ -9,26 +9,29 @@ component trees.
 
 Operator is built from Fedora 44 but presents itself as Operator. The
 post-install script rewrites the release metadata so the running system
-identifies as Operator while retaining the Fedora `ID` for compatibility
-with `ConditionOSRelease=` and similar checks.
+identifies as Operator while keeping `ID_LIKE=fedora` for compatibility
+with Fedora-derived tooling.
 
 ### os-release
 
-`mkosi.postinst.chroot` rewrites `/usr/lib/os-release`. It keeps
-`ID=fedora` (functional: fwupd, flatpak, opensc and other tools key off
-it) but changes everything user-visible:
+`mkosi.postinst.chroot` rewrites `/usr/lib/os-release`. Everything
+user-visible becomes Operator:
 
-- `NAME="Operator"`, `PRETTY_NAME="Operator"`, `ID_LIKE="operator"`
-- `VERSION` and `VERSION_ID` set to the numeric release (e.g. `44`),
-  dropping the Fedora codename ("Forty Four")
+- `ID="operator"`, `NAME="Operator"`, `PRETTY_NAME="Operator"`
+- `ID_LIKE="fedora"` is kept so tools matching on the Fedora heritage
+  still work
+- `VERSION` and `VERSION_ID` set to the image version (`IMAGE_VERSION`,
+  e.g. `20260824022600`), plus `SYSEXT_LEVEL=1`
 - `DEFAULT_HOSTNAME="operator-????-????"`
 - `FANCY_NAME`/`ANSI_COLOR` use the Operator orange
 
 The initrd has its own os-release (the initrd is a separate mkosi build).
-It is de-branded by `mkosi.postinst.initrd.chroot`, wired in via
-`mkosi.initrd.conf`. The UKI's `.osrel` section — what systemd-boot
-displays — comes from the root os-release, so the boot menu already shows
-"Operator".
+There the polarity is reversed: `mkosi.postinst.initrd.chroot` keeps
+`ID=fedora` (initrd tooling expects the distro id) and sets
+`ID_LIKE="operator"`, with `VERSION`/`VERSION_ID` at the numeric Fedora
+release (e.g. `44`). It is wired in via `mkosi.initrd.conf`. The UKI's
+`.osrel` section — what systemd-boot displays — comes from the root
+os-release, so the boot menu already shows "Operator".
 
 ### Legacy release files
 
@@ -37,9 +40,11 @@ package also ships these, which are rewritten too:
 
 | File | Contents |
 |------|----------|
-| `/usr/lib/fedora-release` | `Operator release 44` |
-| `/usr/lib/system-release-cpe` | `cpe:/o:operator:operator-linux:44` |
+| `/usr/lib/fedora-release` | `Operator release <version>` |
+| `/usr/lib/system-release-cpe` | `cpe:/o:operator:operator-linux:<version>` |
 | `/usr/lib/issue` | Operator banner + kernel line |
+
+(`<version>` is `IMAGE_VERSION`, the build timestamp.)
 
 `/etc/fedora-release`, `/etc/redhat-release` and `/etc/system-release`
 are symlinks to `/usr/lib/fedora-release`, so they follow automatically.
@@ -73,7 +78,8 @@ The prompt format (`user@host:cwd$`) is left untouched.
 
 ### What is deliberately kept Fedora
 
-- `ID="fedora"` in os-release (compatibility)
+- `ID_LIKE="fedora"` in the root os-release, and `ID="fedora"` in the
+  initrd's os-release (compatibility)
 - Documentation URLs and comments inside shipped config files (e.g.
   fedoraproject.org links in `sshd.service`, presets, sysctl)
 - `org.fedoraproject.FirewallD1` D-Bus policy — this is firewalld's API

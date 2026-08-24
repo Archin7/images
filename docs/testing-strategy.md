@@ -86,15 +86,16 @@ filesystem and `sudo /usr/lib/operator/operator-provision create-user`.
 - /home has only wizard dir -> exec cosmic-comp + first-setup wizard
 - /home is empty -> exec wizard
 
-### 10-operator.preset — service enablement
+### System presets — service enablement
 
-- `operator-create-wizard.service` is **not** enabled by the base preset;
+- `operator-create-wizard.service` is **not** enabled by any base preset;
   it is only enabled by `00-operator-cosmic.preset` in the cosmic
   profile. Verify a base build has no `wizard` account and a cosmic build
   has it at first boot.
-- `operator-firstboot.service` is enabled by the base preset and disabled
-  by `00-operator-cosmic.preset` (lexicographically-earliest file wins,
-  so the cosmic `disable` overrides the base `enable`)
+- `operator-firstboot.service` is enabled by
+  `20-operator-firstboot.preset` (firstboot component) and disabled by
+  `00-operator-cosmic.preset` (lexicographically-earliest file wins,
+  so the cosmic `disable` overrides that `enable`)
 
 ### Image-level smoke test (highest-RoI single test)
 
@@ -127,7 +128,7 @@ The tests skip unless an image exists (`scripts/build` first) and unless
 ### Postinst chroot
 
 - PAM: no `pam_shells.so` or `pam_securetty.so` in any PAM file
-- os-release: contains NAME="Operator", ID_LIKE="operator"
+- os-release: contains NAME="Operator", ID="operator", ID_LIKE="fedora"
 - userdb ssh drop-in exists on Fedora
 
 ### Sudoers

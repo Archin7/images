@@ -31,9 +31,10 @@ For example, here are some failure cases:
   `components/extctl`). After a fresh clone run
   `git submodule update --init --recursive`; never commit a submodule's
   internal changes here - update the pinned commit in the submodule instead.
-- `scripts/setup` - build the wizard binaries (operator-first-setup,
-  operator-firstboot) and stage them into their component trees; also build
-  the extctl RPM and stage it into `mkosi.packages/`
+- `scripts/setup` - build the wizard/engine binaries (operator-first-setup,
+  operator-firstboot, operator-provision) and stage them into their
+  component trees; also build the extctl RPM and stage it into
+  `mkosi.packages/`
 - `scripts/build-rpm` - build the extctl RPM from the `components/extctl`
   submodule and stage it into `mkosi.packages/` for image install
 - `scripts/build` - builds the image (`uv run mkosi -B -f`, runs setup first)

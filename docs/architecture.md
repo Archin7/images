@@ -2,7 +2,10 @@
 
 ## Overview
 
-Operator is a Fedora 44 image built with [mkosi](https://github.com/systemd/mkosi). It produces a bootable disk image with dm-verity signed `/usr`, LUKS-encrypted swap, and a COSMIC desktop.
+Operator is a Fedora 44 image built with
+[mkosi](https://github.com/systemd/mkosi). It produces a bootable disk
+image with dm-verity signed `/usr`, LUKS-encrypted swap, and an optional
+COSMIC desktop.
 
 ## Build system
 
@@ -27,6 +30,7 @@ Profiles=desktop,cosmic
 | `desktop` | `mkosi.profiles/desktop/` | Base desktop packages (pipewire, bluez, xdg-desktop-portal, NetworkManager, Flathub remote) |
 | `cosmic` | `mkosi.profiles/cosmic/` | COSMIC DE packages; includes `components/operator-cosmic` |
 | `devel` | `mkosi.profiles/devel/` | Dev build profile: points OTA updates at the local dev server |
+| `server` | `mkosi.profiles/server/` | Server variant marker: no DE extras beyond the base image |
 
 The `desktop` profile is required by `cosmic` (inherited).
 

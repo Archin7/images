@@ -42,7 +42,8 @@ The following command builds the final bootable disk image:
 scripts/build
 ```
 
-The generated image is at `mkosi.output/Operator-<version>.raw`.
+The generated image is at
+`mkosi.output/Operator_<version>_<arch>.raw`.
 
 ### Booting
 
@@ -67,9 +68,12 @@ cp mkosi.local.conf.example mkosi.local.conf
 ### Secure Boot
 
 Operator images are pre-signed for UEFI Secure Boot with the Operator signing key.
-On first boot, put your machine in **setup mode** to enroll the key automatically
-(`SecureBootAutoEnroll=yes` is set in the build config). If your firmware doesn't
-support auto-enrollment, use `mokutil --import` from the boot menu.
+On first boot, put your machine in **setup mode** to enroll the key
+automatically: `scripts/build` generates PK/KEK/db `.auth` enrollment files
+from `mkosi.key`/`mkosi.crt` and stages them into `/usr/lib/operator/auto/`
+in the image. If your firmware doesn't support auto-enrollment, enroll
+the certificate manually (`mokutil --import`, or your firmware's
+key-management UI).
 
 ### COSMIC desktop
 
@@ -115,6 +119,7 @@ Install with `uv sync`.
 | `scripts/ssh` | SSH into running VM (POTENTIALLY DANGEROUS, see AGENTS.md) |
 | `scripts/update` | Update installed system via `mkosi sysupdate` (host-side) |
 | `scripts/serve-updates` | Serve update artifacts over HTTP for dev OTA |
+| `scripts/sign-updates` | Sign the update manifest (SHA256SUMS + .gpg) |
 | `scripts/gen-update-key` | Create/stage the dev update-signing key |
 
 ## License
