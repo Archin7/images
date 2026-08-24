@@ -115,9 +115,19 @@ credentials) and the whole suite shares that single boot:
 - `test_admin_user_created` — the wizard provisioned the `smoke` user
   (`getent passwd smoke`)
 - `test_no_failed_units` — `systemctl --failed` is empty
+- `test_sysupdate_timer_enabled` — `systemd-sysupdate.timer` is enabled and
+  active (OTA poll side wired up; activation-on-reboot stays manual)
 
 The tests skip unless an image exists (`scripts/build` first) and unless
 `--run-image` is passed, so plain `pytest` stays fast during development.
+
+**Shared-boot hygiene**: the session boots once, so tests that mutate
+system state must clean up after *and* defend against earlier tests. The
+extctl signing tests demonstrate the pattern: `extctl keygen` refuses to
+clobber `/etc/extctl`, and a stale signed extension in
+`/var/lib/extensions` fails verification against a regenerated trust
+store, blocking all later merges — so both signing tests remove stale
+installs (`extctl remove ...`) and old keys before regenerating.
 
 ### Boot counting
 
