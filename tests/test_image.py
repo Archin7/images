@@ -124,6 +124,14 @@ def test_extctl_keygen_sign_install(machine) -> None:
         "sh", "-c",
         "set -e && "
         "cd /tmp && "
+        # Start clean: extctl keygen refuses to clobber an existing /etc/extctl
+        # (regenerating would break already-installed extensions), and a stale
+        # signed extension in /var/lib/extensions would fail verification
+        # against the fresh trust store and block every subsequent merge.
+        # This boot is shared with other extctl tests.
+        "extctl remove smoke-app 2>/dev/null || true; "
+        "extctl remove smoke-rm 2>/dev/null || true; "
+        "rm -rf /etc/extctl /etc/verity.d/sysext.crt && "
         "extctl keygen && "
         "test -f /etc/extctl/sysext.key && "
         "test -f /etc/verity.d/sysext.crt && "
@@ -147,6 +155,12 @@ def test_extctl_ls_and_remove(machine) -> None:
         "sh", "-c",
         "set -e && "
         "cd /tmp && "
+        # Same shared-boot hygiene as test_extctl_keygen_sign_install: drop
+        # stale installs and old keys before regenerating, so the fresh trust
+        # store matches everything that gets merged afterwards.
+        "extctl remove smoke-app 2>/dev/null || true; "
+        "extctl remove smoke-rm 2>/dev/null || true; "
+        "rm -rf /etc/extctl /etc/verity.d/sysext.crt && "
         "extctl keygen && "
         "extctl init smoke-rm && "
         "printf '#!/bin/sh\\necho smoke-rm\\n' > smoke-rm/usr/bin/smoke-rm && "
