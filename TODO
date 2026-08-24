@@ -11,14 +11,13 @@ todo:
   (compiled archive) but no /usr/share/i18n/locales sources, so any
   firstboot.locale credential falls through to the interactive TUI (found by
   the image smoke test)
-• secure boot auto-enrollment never happens: scripts/build stages PK/KEK/db
-  .auth into /usr/lib/operator/auto/, but systemd-boot only auto-enrolls from
-  \loader\keys\auto\ on the ESP itself and nothing copies them over — so
-  setup-mode enrollment silently does nothing. Likely fix: drop the .auth
-  files into /efi/loader/keys/auto/ at build time so mkosi.repart's
-  CopyFiles=/efi:/ lands them on the ESP
 
 done:
+• "secure boot auto-enrollment never happens" — was never broken: mkosi's
+  SecureBootAutoEnroll= defaults to yes, so `bootctl install
+  --secure-boot-auto-enroll=yes` already places PK/KEK/db .auth into
+  \loader\keys\auto on the ESP; the /usr/lib/operator/auto staging in
+  scripts/build was redundant dead weight and has been removed
 • boot counting — /etc/kernel/tries=3, UKI format +@l-@d, sysupdate transfers have TriesLeft=3
 • dangerous boot entries excluded from auto-selection — moved out of multi-profile UKI
 

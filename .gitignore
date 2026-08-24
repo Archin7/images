@@ -22,6 +22,5 @@ updates/gnupg/
 __pycache__/
 .pytest_cache/
 .test-target-*.raw
-components/operator-core/mkosi.extra/usr/lib/operator/auto/
 components/operator-core/mkosi.extra/usr/share/pixmaps/operator-wordmark.bmp
 .test-target-name

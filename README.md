@@ -67,12 +67,13 @@ cp mkosi.local.conf.example mkosi.local.conf
 
 ### Secure Boot
 
-Operator images are pre-signed for UEFI Secure Boot with the Operator signing key.
-`scripts/build` generates PK/KEK/db `.auth` enrollment files from
-`mkosi.key`/`mkosi.crt`, intended for automatic enrollment when your firmware is
-in **setup mode** — but auto-enrollment is currently broken (the files don't
-reach the ESP; see `TODO`). Until then, enroll the certificate manually
-(`mokutil --import`, or your firmware's key-management UI).
+Operator images are pre-signed for UEFI Secure Boot with the Operator signing
+key. PK/KEK/db `.auth` enrollment files are placed on the ESP under
+`\loader\keys\auto` at build time (via mkosi's `SecureBootAutoEnroll=`), so
+when your firmware is in **setup mode**, systemd-boot enrolls them
+automatically on first boot. If your firmware is not in setup mode, enroll the
+certificate manually (`mokutil --import`, or your firmware's key-management
+UI).
 
 ### COSMIC desktop
 
