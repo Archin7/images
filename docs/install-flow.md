@@ -148,9 +148,14 @@ WantedBy=sysinit.target
 
 `operator-firstboot` (Rust, `components/operator-firstboot/app`):
 
-1. Skips silently if a real user already exists in `/home` — the same
+1. Skips silently if a real user already exists — the same
    "has a real user been created?" check `operator-greeter-wrapper` uses,
-   so the two wizards never fight.
+   so the two wizards never fight. The check asks the system via NSS
+   (`getent passwd`) and counts any account with `uid >= 1000` that isn't
+   `wizard`; because `nsswitch.conf` includes the `systemd` module, a user
+   bound in via `systemd-nspawn --bind-user=` (served as a userdb record
+   from `/run/host/userdb/`) is detected too, so the wizard skips in
+   containers whose user comes from the host.
 2. Applies any step whose credential is present (locale, keymap, timezone,
    hostname, username+password) — the provisionable path, no prompts.
 3. Anything not provisioned is collected by the fullscreen TUI: a centered
@@ -229,7 +234,11 @@ exercise the interactive paths.
 ### Graceful handoff
 
 The decision lives where `operator-greeter-wrapper` already puts it:
-**"has a real user been created in `/home`?"**
+**"has a real user been created?"** — answered via NSS (`getent passwd`),
+counting accounts with `uid >= 1000` other than `wizard`. This picks up
+users from `/etc/passwd` and, via nss-systemd, any user bound in with
+`systemd-nspawn --bind-user=` (userdb records from `/run/host/userdb/`), so
+a container with a host user bound into it boots straight past first boot:
 
 1. Boot; on cosmic `operator-provision.service` applies any provisioning
    credentials before greetd starts.

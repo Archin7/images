@@ -3,13 +3,21 @@
 use std::process::Command;
 
 pub fn users_exist() -> bool {
-    std::fs::read_dir("/home")
-        .map(|dirs| {
-            dirs.filter_map(|e| e.ok())
-                .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
-                .any(|e| e.file_name() != "wizard")
-        })
-        .unwrap_or(false)
+    let Ok(output) = Command::new("getent").arg("passwd").output() else {
+        return false;
+    };
+    if !output.status.success() {
+        return false;
+    }
+    String::from_utf8_lossy(&output.stdout).lines().any(|line| {
+        let mut fields = line.split(':');
+        let name = fields.next().unwrap_or("");
+        let _ = fields.next(); // password placeholder
+        let Ok(uid) = fields.next().unwrap_or("").parse::<u32>() else {
+            return false;
+        };
+        name != "wizard" && uid >= 1000
+    })
 }
 
 pub fn create_user(username: &str, password: &str) -> Result<(), String> {

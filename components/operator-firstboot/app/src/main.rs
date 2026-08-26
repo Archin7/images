@@ -6,8 +6,7 @@ mod settings;
 mod tui;
 mod user;
 
-use std::fs;
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 
 use user::UserPlan;
 
@@ -117,14 +116,25 @@ fn print_recovery_key() {
     }
 }
 
-/// Does /home contain a real (non-wizard) user? Mirrors operator-greeter-wrapper
-/// so the two wizards never fight.
+/// Does the system have a real (non-wizard) user? Mirrors
+/// operator-greeter-wrapper so the two wizards never fight. Asks the system
+/// via NSS (`getent passwd`), which merges `/etc/passwd` with any
+/// `systemd-nspawn --bind-user` records served from `/run/host/userdb/` — a
+/// user bound in from the host therefore counts as already provisioned.
 fn has_real_user() -> bool {
-    let Ok(dir) = fs::read_dir("/home") else {
+    let Ok(out) = Command::new("getent").arg("passwd").output() else {
         return false;
     };
-    dir.flatten().any(|e| {
-        e.file_type().map(|t| t.is_dir()).unwrap_or(false)
-            && e.file_name().to_string_lossy() != "wizard"
+    if !out.status.success() {
+        return false;
+    }
+    String::from_utf8_lossy(&out.stdout).lines().any(|line| {
+        let mut fields = line.split(':');
+        let name = fields.next().unwrap_or("");
+        let _ = fields.next(); // password placeholder
+        let Ok(uid) = fields.next().unwrap_or("").parse::<u32>() else {
+            return false;
+        };
+        name != "wizard" && uid >= 1000
     })
 }
