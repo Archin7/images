@@ -47,14 +47,6 @@
 - Remaining: production signing key/key ceremony, TLS on the update
   domain, PKCS7-signed verity (P2 below)
 
-### Factory reset UX (TODO)
-- UKI profiles exist (90-factory-reset.conf, 91-factory-reset-with-tpm-clear)
-  but there's no user-facing confirmation flow
-- "ask for confirmation before factory reset" — needs a prompt before
-  proceeding, either in systemd-boot menu or a minimal initrd dialog
-- Reset/factory entries must be excluded from auto-selection ("never
-  candidates for auto selection in menu")
-
 ### Firstboot UX polish (in progress)
 - Keyboard layout: preselect UEFI firmware default, don't ask blindly
 - Hostname: preselect default, allow user to change
@@ -71,10 +63,8 @@
   be extended to match
 
 ### Secure Boot menu hardening
-- Emergency, debug, factory-reset, and factory-reset entries should not be
-  auto-selected by systemd-boot
-- "make sure reset and so on are never candidates for auto selection in menu"
-- Can use boot counting (0 tries) or entry sort-key manipulation
+- Only the `99-debug` UKI profile remains besides the default entry; it is
+  a deliberate user-selectable entry (last sort key, never auto-selected)
 
 ### systemd-boot config hardening
 - Consider: `editor no` to prevent kernel cmdline tampering at the boot menu

@@ -6,6 +6,9 @@
 - Write documentation often in `docs/`!
 - If you need a space to write temporary local notes that are **not tracked by Git**, place them in `.agent-notes/`
 - Documentation meant to be shared and committed goes in `docs/`
+- When you change or remove anything (config, profile, feature, command),
+  mirror it in the docs: update or delete the sections in `docs/` (and
+  `TODO`) that describe it. Stale docs are a bug.
 - Human-facing Markdown files should be capped at 80 characters per line - agent-facing should not
 - Never do hard git resets unless explicitly asked
 - **Use plain POSIX tools** (grep, find, sed, awk, etc.). No ripgrep, no

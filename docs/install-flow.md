@@ -10,7 +10,7 @@ needs to become a usable machine happens on first boot, on the machine
 itself, with keys generated locally.
 
     install  = flash image + first boot
-    reinstall = factory reset + first boot
+    reinstall = flash image again + first boot
 
 Both are the same operation. The "install flow" is really the "first
 boot flow".
@@ -283,13 +283,16 @@ password login.
 The wizard/credential path should handle this at user-creation time, so
 a fully-provisioned machine never exposes a known password login.
 
-## Factory reset = install
+## Factory reset
 
 `FactoryReset=yes` is set on root and swap in
-`/usr/lib/repart.d/`. The `factory-reset` UKI profile boots with
-`systemd.factory_reset=1`; on the next boot `systemd-repart` wipes
-those partitions and the machine runs first boot again, exactly like a
-fresh flash.
+`/usr/lib/repart.d/`. With `systemd.factory_reset=1` on the kernel
+cmdline, the next boot's `systemd-repart` wipes those partitions and the
+machine runs first boot again, exactly like a fresh flash.
+
+The dedicated factory-reset UKI boot entries were removed — only an
+admin passing the flag manually (or re-flashing) triggers it, so it can
+never fire by accident.
 
 This gives two useful properties:
 
