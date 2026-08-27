@@ -64,6 +64,27 @@ def test_admin_user_created(machine) -> None:
     assert "smoke:" in result.stdout
 
 
+def test_hostname_from_credential(machine) -> None:
+    """The firstboot.hostname credential wins over the baked-in default.
+
+    mkosi.conf's Hostname=operator-????-???? is baked in as the image's
+    default (DEFAULT_HOSTNAME= in os-release), but the wizard/provisioning
+    path sets the effective hostname from the firstboot.hostname credential
+    when one is present.
+    """
+    result = machine.ssh("hostnamectl", "--static")
+    assert result.returncode == 0, f"hostnamectl failed: {result.stdout}\n{result.stderr}"
+    assert result.stdout.strip() == "operator-smoke"
+
+    result = machine.ssh("cat", "/etc/hostname")
+    assert result.returncode == 0, f"cat /etc/hostname failed: {result.stdout}\n{result.stderr}"
+    assert result.stdout.strip() == "operator-smoke"
+
+    result = machine.ssh("grep", "DEFAULT_HOSTNAME", "/usr/lib/os-release")
+    assert result.returncode == 0, f"os-release DEFAULT_HOSTNAME missing: {result.stdout}\n{result.stderr}"
+    assert "operator-????-????" in result.stdout
+
+
 def test_no_failed_units(machine) -> None:
     result = machine.ssh("systemctl", "--failed", "--no-legend", "--plain")
     unexpected = _unexpected(result.stdout.splitlines())
