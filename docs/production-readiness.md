@@ -82,13 +82,6 @@
 
 ## P2: Security hardening
 
-### IPE LSM (integrity policy enforcement)
-- Profile exists (20-ipe.conf with ipe.enforce=1) but base cmdline has
-  ipe.enforce=0
-- No IPE policy file deployed — needs a policy that whitelists signed
-  binaries only
-- Enables: immutable /usr with dm-verity + code integrity enforcement
-
 ### PKCS7 for image downloads (TODO: later)
 - Currently GPG for image verification
 - PKCS7 is the modern signed-PE / signed-verity standard
