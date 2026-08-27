@@ -11,7 +11,7 @@ This pairs cleanly with the rest of the stack:
 |---------------------|--------------------------------------------------|
 | GUI apps            | Flatpak (already shipped)                        |
 | System software     | Sysexts (this document)                          |
-| Dev / toolchains    | Containers (podman not shipped yet)              |
+| Dev / toolchains    | Containers (`container-tools` sysext)            |
 | OS base             | Built into the image, delivered via sysupdate    |
 
 `systemd-sysext` and `systemd-sysext.service` ship in the base image and the
@@ -47,7 +47,8 @@ mechanism.
 ### The in-repo sysexts
 
 Operator ships its own package-based sysexts under `sysexts/`
-(`cockpit`, `container-tools`), built with `scripts/build-sysext`:
+(`cockpit` — web console; `container-tools` — podman, docker,
+and distrobox), built with `scripts/build-sysext`:
 
 1. **mkosi** builds each sysext as a *directory* tree (`Format=directory`)
    against a minimal `base` tree — packages installed, extension manifest
