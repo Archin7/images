@@ -27,9 +27,10 @@ filesystem and `sudo /usr/lib/operator/operator-provision create-user`.
 
 ### users.rs — classic user management
 
-- `users_exist` returns true when /home has non-wizard directories
-- `users_exist` returns false when only wizard exists at /home
-- `users_exist` returns false on read_dir failure
+- `users_exist` returns true when a real (uid in `[1000, 60000)`, non-wizard)
+  account exists via NSS — `nobody` and systemd dynamic users do not count
+- `users_exist` returns false when only wizard / system accounts exist
+- `users_exist` returns false on getent failure
 - `create_user` calls sudo with correct args and returns Ok on success
 - `create_user` returns error on non-zero exit
 

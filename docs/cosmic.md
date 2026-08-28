@@ -60,9 +60,9 @@ The `cosmic-greeter` RPM ships its own PAM config and greetd TOML, but mkosi's `
 
 greetd's default session command is
 `/usr/lib/operator/operator-greeter-wrapper`, which counts real
-(non-wizard) home dirs under `/home`: none -> run the graphical wizard
-(`operator-first-setup`) inside cosmic-comp; users exist -> start
-`cosmic-greeter`.
+(non-wizard, uid in `[1000, 60000)`) accounts via NSS: none -> run the
+graphical wizard (`operator-first-setup`) inside cosmic-comp; users exist ->
+start `cosmic-greeter`.
 
 Before greetd, `operator-provision.service` runs
 `operator-provision run` (ConditionFirstBoot=yes). If provisioning

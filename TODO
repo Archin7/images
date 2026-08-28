@@ -3,15 +3,22 @@ posted:
 todo:
 • firstboot: when asking for kbd mapping, preselect uefi firmware default
 • firstboot: when asking for hostname, preselect default hostname
-• gnome: decide whether the interactive GIS wizard should also run the
-  recovery-key enrollment in-GUI (today it's the console
-  operator-luks-recovery-enroll.service, same as cosmic)
+• gnome: verify gnome-software actually launches in a real user session
+  (Flatpak-only, no dnf5 daemon) — mechanism is standard, untested in VM
 • gnome: confirm GDM user listing + login works after operator-provision
   creates the user (accountsservice caching) on real display hardware
 • gnome: consider GDM logo/themability branding (custom.conf) once the
   rest is proven
 
 done:
+• gnome: interactive first boot (no users) boots into gnome-initial-setup
+  new-user mode via GDM; credentialed first boot provisions via
+  operator-provision and lands on the login screen [verified in VM]
+• gnome: dnf5/rpm strip no longer cascades into removing the desktop
+  (postinst now uses rpm -e --nodeps; gnome-software kept, Flatpak-only)
+• firstboot: NSS real-user check no longer counts nobody (uid 65534) or
+  systemd dynamic users — wizard/wrapper/cosmic users_exist all fixed,
+  unit test added [regression: main's check always skipped first boot]
 • luks recovery key firstboot prompt [done: folded into operator-firstboot wizard; cosmic keeps operator-luks-recovery-enroll.service]
 • pcrlock (bind PCRs to LUKS volumes during install) [done: operator-pcrlock-enroll.service]
 • sysupdate from http [activation verified end-to-end; timer now enabled via 40-operator-sysupdate.preset]

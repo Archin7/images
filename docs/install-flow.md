@@ -152,8 +152,10 @@ WantedBy=sysinit.target
 1. Skips silently if a real user already exists — the same
    "has a real user been created?" check `operator-greeter-wrapper` uses,
    so the two wizards never fight. The check asks the system via NSS
-   (`getent passwd`) and counts any account with `uid >= 1000` that isn't
-   `wizard`; because `nsswitch.conf` includes the `systemd` module, a user
+   (`getent passwd`) and counts any account with a uid in the real-user
+   range `[1000, 60000)` that isn't `wizard` (excluding `nobody` and
+   systemd dynamic users, which would otherwise always match); because
+   `nsswitch.conf` includes the `systemd` module, a user
    bound in via `systemd-nspawn --bind-user=` (served as a userdb record
    from `/run/host/userdb/`) is detected too, so the wizard skips in
    containers whose user comes from the host.
