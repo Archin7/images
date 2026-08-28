@@ -66,6 +66,17 @@ Include=
 
 ## Adding a new DE wizard
 
+Two approaches exist depending on whether the DE ships its own setup flow:
+
+- **Ship the DE's own wizard** (what the gnome profile does): install the DE's
+  first-setup package (`gnome-initial-setup`) and let the display manager run
+  it in its first-boot mode (GDM new-user mode). Add the integration bits to a
+  small component (`components/operator-gnome`): a preset that enables
+  GDM/`operator-provision`/recovery-enroll and disables the terminal wizard,
+  plus any vendor page config. See docs/gnome.md.
+- **Write a Rust wizard** (the cosmic approach): copy the crate and wire the
+  DE integration files into a new component:
+
 1. Copy the crate: `cp -r components/operator-cosmic/app
    components/operator-<de>/app`
 2. Write the DE-specific wizard binary (same name: `operator-first-setup`)
@@ -73,3 +84,8 @@ Include=
    (greeter wrapper, PAM, sudoers, preset)
 4. `Include=` the component from the DE profile's `mkosi.conf`
 5. Add the cargo `app` dir to `distclean` in `scripts/distclean`
+
+Either way, keep the shared credential path (`operator-provision.service`)
+enabled from the profile's preset so systemd credentials still provision the
+machine unattended, and disable `operator-firstboot.service` (it must also be
+excluded via `[Match]` in `components/operator-firstboot/mkosi.conf`).

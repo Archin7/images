@@ -14,14 +14,15 @@ wrap it:
   (shipped in the cosmic component tree at
   `/etc/sudoers.d/operator-first-setup`) allows the `cosmic-greeter` user
   to run the engine without a password.
-- `operator-firstboot` (terminal wizard, non-cosmic profiles) collects
-  values in its TUI and delegates every mutation to the engine's
+- `operator-firstboot` (terminal wizard, non-DE profiles: base desktop/server)
+  collects values in its TUI and delegates every mutation to the engine's
   `apply-settings` / `create-user` / `install-ssh-keys` subcommands.
-- `operator-provision.service` (cosmic only) runs `operator-provision run`
-  during sysinit: when the machine was provisioned via systemd
-  credentials, the admin user is created before greetd starts, so
-  `operator-greeter-wrapper` routes straight to cosmic-greeter instead of
-  showing the graphical wizard.
+- `operator-provision.service` (cosmic and gnome profiles) runs
+  `operator-provision run` during sysinit: when the machine was provisioned
+  via systemd credentials, the admin user is created before the display
+  manager starts. On cosmic that means the greeter wrapper routes straight to
+  cosmic-greeter; on gnome it means GDM sees an existing account and boots to
+  the login screen instead of gnome-initial-setup.
 
 The engine invokes `useradd` and `chpasswd` and locks the fallback
 `wizard` account once a real admin user exists.
@@ -35,10 +36,12 @@ The engine invokes `useradd` and `chpasswd` and locks the fallback
 A fallback `wizard` account (password `wizard`, uid 1000, groups
 wheel/systemd-journal) is created at first boot by
 `operator-create-wizard.service` (only in the cosmic profile — see
-`components/operator-cosmic/mkosi.extra/usr/lib/systemd/system/`). The base
-desktop/server profiles have no baked-in account and rely on
+`components/operator-cosmic/mkosi.extra/usr/lib/systemd/system/`). The
+base desktop/server profiles have no baked-in account and rely on
 `operator-firstboot` instead, so they never expose a well-known-password
-login.
+login. The gnome profile has no `wizard` account either: GDM launches
+gnome-initial-setup itself when no accounts exist, so a bootstrap account
+would block that path (see docs/gnome.md).
 
 ## PAM stack
 

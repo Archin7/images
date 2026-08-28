@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# GDM is the display manager on the GNOME profile. On a machine with no
+# accounts it runs gnome-initial-setup in its special initial-setup session
+# (new-user mode), which is Operator's GNOME first-setup wizard; once a user
+# exists it boots straight to the login screen.
+enable gdm.service
+
+# Credential-driven provisioning: when provisioning credentials are set,
+# operator-provision applies settings and creates the admin user before
+# GDM starts, so a fully-credentialed machine boots straight to the login
+# screen instead of the initial-setup wizard.
+enable operator-provision.service
+
+# The GNOME profile has no terminal first-boot wizard, so LUKS recovery-key
+# enrollment stays on the console as a standalone unit (same as cosmic).
+enable operator-luks-recovery-enroll.service
+
+# GNOME first setup is handled by gnome-initial-setup, so the terminal
+# wizard is not wanted. Sorts before 20-operator-firstboot.preset, so this
+# disable takes precedence over the base preset's enable.
+disable operator-firstboot.service
+
+# No wizard bootstrap account on GNOME: GDM launches gnome-initial-setup
+# itself when there are no users, so a well-known-password fallback account
+# would both be unnecessary and block that path (GDM sees a user and skips
+# initial setup).
+disable operator-create-wizard.service

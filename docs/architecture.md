@@ -29,10 +29,11 @@ Profiles=desktop,cosmic
 |---------|----------|---------|
 | `desktop` | `mkosi.profiles/desktop/` | Base desktop packages (pipewire, bluez, xdg-desktop-portal, NetworkManager, Flathub remote) |
 | `cosmic` | `mkosi.profiles/cosmic/` | COSMIC DE packages; includes `components/operator-cosmic` |
+| `gnome` | `mkosi.profiles/gnome/` | GNOME DE packages (GDM + GNOME Initial Setup); includes `components/operator-gnome` |
 | `devel` | `mkosi.profiles/devel/` | Dev build profile: points OTA updates at the local dev server |
 | `server` | `mkosi.profiles/server/` | Server variant marker: no DE extras beyond the base image |
 
-The `desktop` profile is required by `cosmic` (inherited).
+The `desktop` profile is required by `cosmic` and `gnome` (inherited).
 
 ## Components
 
@@ -45,30 +46,36 @@ the profile's `mkosi.conf`.
 ```
 components/
   operator-core/       # base plumbing: repart.d, tmpfiles, network, presets,
-                       #   bootloader, provisioning engine, and the ungated
-                       #   systemd-firstboot removal (mkosi.conf) — the latter
-                       #   must NOT be profile-gated, see that file
+                       #   bootloader, provisioning engine, the shared
+                       #   credential-provisioning + console LUKS recovery-key
+                       #   units, and the ungated systemd-firstboot removal
+                       #   (mkosi.conf) — the latter must NOT be
+                       #   profile-gated, see that file
   operator-firstboot/  # terminal first-boot wizard (Rust, desktop/server)
                        #   replaces systemd-firstboot + LUKS recovery-key
-                       #   enrollment; excluded from cosmic via
-                       #   [Match] Profile=!cosmic
+                       #   enrollment; excluded from cosmic and gnome via
+                       #   [Match] Profile=!cosmic,!gnome
   operator-security/   # pcrlock + part-hiding udev rule
   operator-desktop/    # desktop profile extras (NetworkManager, network-online-mask)
-  operator-cosmic/     # DE first-setup wizard (app/ crate + greetd/pam/sudoers
-                       #   tree + console LUKS recovery-key enrollment)
+  operator-cosmic/     # COSMIC DE first-setup wizard (app/ crate + greetd/pam/
+                       #   sudoers tree)
+  operator-gnome/      # GNOME DE integration: GDM + gnome-initial-setup
+                       #   (new-user mode) as the first-setup wizard, preset
+                       #   enablement, initial-setup vendor.conf
   operator-sysupdate/  # OTA: prod sysupdate.d transfers
 ```
 
 A component is enabled simply by including its directory; mkosi
 auto-detects the `mkosi.extra` overlay. Profile-gated components use a
-`[Match]` section in their `mkosi.conf` (e.g. `Profile=!cosmic`).
+`[Match]` section in their `mkosi.conf` (e.g. `Profile=!cosmic` +
+`Profile=!gnome` to exclude a component from the DE profiles).
 `components/*/app` holds the Rust crates; `scripts/setup` builds them and
 stages the binaries into the component's `mkosi.extra/usr/lib/operator/`.
 The shared provisioning engine `operator-provision`
 (`components/operator-core/provisioner/`) lives in operator-core so both
-wizards and the cosmic credential-provisioning unit wrap one
+wizards and the DE-profile credential-provisioning unit wrap one
 implementation. It replaces the old `operator-create-user` shell helper;
-see `docs/auth.md` for how the three first-boot consumers call it.
+see `docs/auth.md` for how the first-boot consumers call it.
 
 `components/extctl` is **not** an overlay component — it is a git submodule
 pointing at the standalone [extctl](https://github.com/OperatorProject/extctl)
@@ -112,6 +119,9 @@ for how the image is de-branded and why dnf/rpm are removed.
 | `components/operator-core/mkosi.extra/usr/lib/tmpfiles.d/etc.conf` | Factory→/etc symlink whitelist |
 | `components/operator-cosmic/mkosi.extra/etc/greetd/cosmic-greeter.toml` | Greetd config for COSMIC greeter |
 | `components/operator-cosmic/mkosi.extra/etc/pam.d/cosmic-greeter` | PAM config for COSMIC greeter login |
+| `components/operator-gnome/mkosi.extra/usr/lib/systemd/system-preset/00-operator-gnome.preset` | GNOME profile service enablement (gdm, operator-provision, recovery-enroll) |
+| `components/operator-gnome/mkosi.extra/usr/share/gnome-initial-setup/vendor.conf` | gnome-initial-setup page selection |
 | `components/operator-security/mkosi.extra/usr/lib/systemd/system/operator-pcrlock-enroll.service` | First-boot TPM PCR policy binding |
-| `components/operator-firstboot/app/src/recovery.rs` | Recovery key enrollment shown in the terminal wizard (non-cosmic) |
-| `components/operator-cosmic/mkosi.extra/usr/lib/systemd/system/operator-luks-recovery-enroll.service` | Console recovery key enrollment (cosmic only, no terminal wizard) |
+| `components/operator-core/mkosi.extra/usr/lib/systemd/system/operator-provision.service` | Sysinit credential-provisioning (cosmic + gnome DE profiles) |
+| `components/operator-core/mkosi.extra/usr/bin/operator-luks-recovery-enroll` + `operator-luks-recovery-enroll.service` | Console LUKS recovery-key enrollment (cosmic + gnome; the terminal wizard folds this in on base profiles) |
+| `components/operator-firstboot/app/src/recovery.rs` | Recovery key enrollment shown in the terminal wizard (non-DE profiles) |

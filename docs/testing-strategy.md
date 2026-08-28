@@ -77,8 +77,9 @@ filesystem and `sudo /usr/lib/operator/operator-provision create-user`.
 - Setting /etc/locale.conf replaces the factory symlink into read-only
   /usr rather than writing through it
 - `operator-firstboot.service` is enabled by the base preset and disabled
-  by `00-operator-cosmic.preset`; the whole component is excluded from
-  cosmic builds via `[Match] Profile=!cosmic`
+  by `00-operator-cosmic.preset` / `00-operator-gnome.preset`; the whole
+  component is excluded from cosmic and gnome builds via
+  `[Match] Profile=!cosmic` `Profile=!gnome`
 
 ### operator-greeter-wrapper — first-boot routing
 
@@ -91,11 +92,13 @@ filesystem and `sudo /usr/lib/operator/operator-provision create-user`.
 - `operator-create-wizard.service` is **not** enabled by any base preset;
   it is only enabled by `00-operator-cosmic.preset` in the cosmic
   profile. Verify a base build has no `wizard` account and a cosmic build
-  has it at first boot.
+  has it at first boot. The gnome profile disables it too (and does not
+  ship the unit).
 - `operator-firstboot.service` is enabled by
   `20-operator-firstboot.preset` (firstboot component) and disabled by
-  `00-operator-cosmic.preset` (lexicographically-earliest file wins,
-  so the cosmic `disable` overrides that `enable`)
+  `00-operator-cosmic.preset` / `00-operator-gnome.preset`
+  (lexicographically-earliest file wins, so the DE `disable` overrides
+  that `enable`)
 
 ### Image-level smoke test (highest-RoI single test)
 

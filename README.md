@@ -94,10 +94,26 @@ first-boot flow.
 
 If you get stuck at "authenticating...", see `docs/known-issues.md`.
 
+### GNOME desktop
+
+To build with the GNOME desktop, enable the `desktop` and `gnome` profiles
+in `mkosi.local.conf`:
+
+```conf
+[Config]
+Profiles=desktop,gnome
+```
+
+GDM runs the login screen, and on a machine with no accounts it boots into
+GNOME Initial Setup (new-user mode) as the first-setup wizard. The same
+systemd credentials as the other profiles provision it unattended. See
+`docs/gnome.md`.
+
 See `docs/` for more: [architecture](docs/architecture.md),
 [branding & services](docs/branding-and-services.md), [auth](docs/auth.md),
 [first-boot](docs/install-flow.md), [boot counting](docs/boot-counting.md),
-[OTA updates](docs/ota-updates.md), [testing](docs/testing-strategy.md).
+[OTA updates](docs/ota-updates.md), [testing](docs/testing-strategy.md),
+[GNOME](docs/gnome.md).
 
 ## Dependencies
 

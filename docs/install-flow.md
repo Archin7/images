@@ -69,9 +69,9 @@ units gate themselves with `ConditionFirstBoot=yes`;
 |---------|---------|
 | `systemd-pcrlock-make-policy.service` | Predict PCR state and store an access policy in a TPM2 NV index |
 | `operator-pcrlock-enroll.service`     | Re-enroll root/swap LUKS tokens against that policy (PCRs 0+7+11) |
-| `operator-firstboot.service`          | Terminal wizard — settings, admin user, **and LUKS recovery-key enrollment** (non-cosmic) |
-| `operator-provision.service`          | Apply provisioned credentials: settings, admin user, SSH keys (**cosmic profile only**) |
-| `operator-luks-recovery-enroll.service` | Console recovery-key enrollment (**cosmic profile only** — no terminal wizard there) |
+| `operator-firstboot.service`          | Terminal wizard — settings, admin user, **and LUKS recovery-key enrollment** (non-DE profiles) |
+| `operator-provision.service`          | Apply provisioned credentials: settings, admin user, SSH keys (cosmic + gnome profiles) |
+| `operator-luks-recovery-enroll.service` | Console recovery-key enrollment (cosmic + gnome — no terminal wizard there) |
 | `operator-create-wizard.service`      | Create the `wizard` bootstrap account (cosmic profile only) |
 
 See [pcrlock](#pcrlock) below for what the first two actually do.
@@ -80,12 +80,12 @@ See [pcrlock](#pcrlock) below for what the first two actually do.
 
 ### The problem
 
-The desktop (cosmic) profile gets a graphical first-boot wizard
-(`components/operator-cosmic`), routed by `operator-greeter-wrapper`:
-no real user in `/home` -> start the wizard; users exist -> start the
-greeter.
+The desktop (cosmic and gnome) profiles get a graphical first-boot wizard:
+cosmic routes `operator-greeter-wrapper` to its own wizard when no real user
+exists in `/home`; gnome lets GDM launch gnome-initial-setup (new-user mode)
+when no accounts exist.
 
-The non-cosmic profiles (desktop, server) run `operator-firstboot` on the
+The non-DE profiles (desktop, server) run `operator-firstboot` on the
 console — a fullscreen wizard in the Operator orange-and-black theme that
 handles locale, keymap, timezone, hostname, recovery-key enrollment and
 admin-user creation, and can be provisioned non-interactively. The wizard
@@ -100,8 +100,9 @@ the terminal path (and vice versa) without a rebuild.
 
 ### Terminal firstboot wizard
 
-Non-cosmic profiles get a single Rust wizard, `operator-firstboot`, which
-replaces both `systemd-firstboot` and the old user-creation shell script.
+Non-DE profiles (desktop/server) get a single Rust wizard,
+`operator-firstboot`, which replaces both `systemd-firstboot` and the old
+user-creation shell script.
 It does everything systemd-firstboot did on the console — locale, keymap,
 timezone, hostname — **except** setting a root password (root stays
 locked; admins log in via the wheel group), and adds admin-user creation.
@@ -111,9 +112,9 @@ and `scripts/setup` stages the binary into the component tree.
 
 The stock `systemd-firstboot.service` is removed from every image
 (`RemoveFiles=` in `components/operator-core/mkosi.conf` — it must apply
-on cosmic too, see that file), and the terminal wizard component is
-excluded from cosmic builds with `[Match] Profile=!cosmic` — cosmic has
-its own graphical first boot.
+on the DE profiles too, see that file), and the terminal wizard component is
+excluded from cosmic and gnome builds with `[Match] Profile=!cosmic`
+`Profile=!gnome` — both DE profiles have their own graphical first boot.
 
 `operator-firstboot.service`:
 
@@ -210,12 +211,12 @@ user non-interactively using the matching `passwd.*` and
 `ssh.authorized_keys.*` credentials, so a fully-credentialed machine
 never prompts.
 
-On the cosmic profile the same credential set is consumed by
+On the cosmic and gnome profiles the same credential set is consumed by
 `operator-provision.service`, which runs `operator-provision run` in
-sysinit — before greetd. A fully-credentialed cosmic machine therefore
-never shows the graphical wizard either: the admin user exists by the
-time `operator-greeter-wrapper` checks `/home`, and the boot lands on
-the cosmic-greeter login screen.
+sysinit — before the display manager. A fully-credentialed machine
+therefore never shows the graphical wizard either: the admin user exists
+by the time the greeter/GDM looks, and the boot lands on the login screen
+(cosmic-greeter via the greeter wrapper, or GDM on gnome).
 
 Credentials can arrive on the ESP
 (`/loader/credentials/*.cred`, measured into PCR 12), per-UKI
@@ -228,29 +229,40 @@ non-interactively and the machine boots straight to a provisioned state
 Note: whether a VM boot shows any wizard depends on the `Credentials=`
 block in `mkosi.local.conf` (mkosi injects credentials via SMBIOS table
 `type=11`). With the example block enabled, every wizard step is
-satisfied and cosmic boots straight to the greeter; comment it out to
-exercise the interactive paths.
+satisfied and the DE profiles boot straight to the login screen; comment
+it out to exercise the interactive paths.
 
 ### Graceful handoff
 
-The decision lives where `operator-greeter-wrapper` already puts it:
-**"has a real user been created?"** — answered via NSS (`getent passwd`),
-counting accounts with `uid >= 1000` other than `wizard`. This picks up
-users from `/etc/passwd` and, via nss-systemd, any user bound in with
-`systemd-nspawn --bind-user=` (userdb records from `/run/host/userdb/`), so
-a container with a host user bound into it boots straight past first boot:
+The decision differs per profile but always answers the same question:
+**"has a real user been created?"**
 
-1. Boot; on cosmic `operator-provision.service` applies any provisioning
-   credentials before greetd starts.
-2. Wrapper checks for a real user in `/home`.
+- **cosmic**: `operator-greeter-wrapper` counts real (non-wizard) home
+  dirs under `/home` — none -> run the graphical wizard; users exist ->
+  start cosmic-greeter.
+- **gnome**: GDM's `wants_initial_setup` asks AccountsService whether any
+  accounts exist — none -> launch gnome-initial-setup (new-user mode);
+  users exist -> show the login screen.
+- **desktop/server**: `operator-firstboot` skips itself silently when a
+  real user already exists.
+
+Both DE paths pick up users from `/etc/passwd` and, via nss-systemd, any
+user bound in with `systemd-nspawn --bind-user=` (userdb records from
+`/run/host/userdb/`), so a container with a host user bound into it boots
+straight past first boot:
+
+1. Boot; on cosmic/gnome `operator-provision.service` applies any
+   provisioning credentials before the display manager starts.
+2. The greeter wrapper (cosmic) or GDM (gnome) checks for a real user.
 3. No user -> start the first-boot path:
    - cosmic profile: graphical wizard (`components/operator-cosmic`)
+   - gnome profile: gnome-initial-setup new-user mode (launched by GDM)
    - otherwise: `operator-firstboot` on the console
 4. User created -> skip first boot; start the greeter/login.
 
-The two wizards never fight because they are mutually exclusive by
-profile. A machine provisioned by credentials still ends up with a real
-user and boots to the normal login screen on subsequent boots.
+The wizards never fight because they are mutually exclusive by profile. A
+machine provisioned by credentials still ends up with a real user and
+boots to the normal login screen on subsequent boots.
 
 ### The `wizard` bootstrap account
 
@@ -268,10 +280,16 @@ service and
 `components/operator-cosmic/mkosi.extra/usr/lib/systemd/system-preset/` for
 its enablement.
 
+The gnome profile has no `wizard` account either: GDM launches
+gnome-initial-setup itself when there are no accounts, so a
+well-known-password bootstrap account would both be unnecessary and block
+that path (GDM counts it as an existing user and shows the login screen
+instead of initial setup).
+
 Wherever it exists, `wizard` must **not** survive first boot as a viable
 login once a real admin user exists — it is a bootstrap credential with
 a well-known password. Operator implements option 1 below: the shared
-`operator-provision` engine (called by both wizards and by the cosmic
+`operator-provision` engine (called by both wizards and by the DE-profile
 credential-provisioning unit) locks `wizard` (`passwd -l wizard`) at
 user-creation time, so a fully-provisioned machine never exposes a known
 password login.

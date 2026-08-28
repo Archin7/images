@@ -50,6 +50,7 @@ VERSION="${IMAGE_VERSION:?}"
 VARIANT=
 case " ${PROFILES:-} " in
     *" cosmic "*) VARIANT="cosmic" ;;
+    *" gnome "*) VARIANT="gnome" ;;
     *" desktop "*) VARIANT="desktop-minimal" ;;
     *) : ;;
 esac
