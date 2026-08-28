@@ -1,5 +1,8 @@
 #!/bin/sh
-COUNT=$(getent passwd | awk -F: '$3 >= 1000 && $1 != "wizard"' | wc -l)
+# Count real (non-wizard) users. The uid range excludes nobody (65534) and
+# systemd dynamic users (>= 61184), which would otherwise always match and
+# hide the first-setup wizard.
+COUNT=$(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 && $1 != "wizard"' | wc -l)
 echo "operator-greeter-wrapper: found $COUNT non-wizard users" >>/tmp/operator-greeter-wrapper.log 2>&1
 
 if [ "$COUNT" -gt 0 ]; then

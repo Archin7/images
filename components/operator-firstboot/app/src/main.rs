@@ -121,6 +121,10 @@ fn print_recovery_key() {
 /// via NSS (`getent passwd`), which merges `/etc/passwd` with any
 /// `systemd-nspawn --bind-user` records served from `/run/host/userdb/` — a
 /// user bound in from the host therefore counts as already provisioned.
+///
+/// Only accounts in the "real user" uid range count: `nobody` (65534) and
+/// systemd dynamic users (>= 61184) must not, or the wizard would always
+/// skip.
 fn has_real_user() -> bool {
     let Ok(out) = Command::new("getent").arg("passwd").output() else {
         return false;
@@ -128,13 +132,35 @@ fn has_real_user() -> bool {
     if !out.status.success() {
         return false;
     }
-    String::from_utf8_lossy(&out.stdout).lines().any(|line| {
-        let mut fields = line.split(':');
-        let name = fields.next().unwrap_or("");
-        let _ = fields.next(); // password placeholder
-        let Ok(uid) = fields.next().unwrap_or("").parse::<u32>() else {
-            return false;
-        };
-        name != "wizard" && uid >= 1000
-    })
+    String::from_utf8_lossy(&out.stdout).lines().any(real_user)
+}
+
+fn real_user(line: &str) -> bool {
+    let mut fields = line.split(':');
+    let name = fields.next().unwrap_or("");
+    let _ = fields.next(); // password placeholder
+    let Ok(uid) = fields.next().unwrap_or("").parse::<u32>() else {
+        return false;
+    };
+    name != "wizard" && (1000..60000).contains(&uid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::real_user;
+
+    #[test]
+    fn real_user_range() {
+        assert!(real_user("bob:x:1000:1000::/home/bob:/bin/bash"));
+        assert!(real_user("alice:x:59999:1000::/home/alice:/bin/bash"));
+        // nobody and systemd dynamic users are not real users.
+        assert!(!real_user("nobody:x:65534:65534::/:/usr/sbin/nologin"));
+        assert!(!real_user(
+            "gnome-initial-setup:x:61184:986::/:/usr/bin/nologin"
+        ));
+        // wizard is the bootstrap account, not a real admin user.
+        assert!(!real_user("wizard:x:1000:1000::/home/wizard:/bin/bash"));
+        assert!(!real_user("systemd-coredump:x:992:992::/:/sbin/nologin"));
+        assert!(!real_user("garbage"));
+    }
 }

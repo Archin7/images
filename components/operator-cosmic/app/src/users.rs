@@ -16,7 +16,9 @@ pub fn users_exist() -> bool {
         let Ok(uid) = fields.next().unwrap_or("").parse::<u32>() else {
             return false;
         };
-        name != "wizard" && uid >= 1000
+        // `nobody` (65534) and systemd dynamic users (>= 61184) must not
+        // count as real users, or the wizard would always skip.
+        name != "wizard" && (1000..60000).contains(&uid)
     })
 }
 
