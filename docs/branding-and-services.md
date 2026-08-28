@@ -90,16 +90,17 @@ The prompt format (`user@host:cwd$`) is left untouched.
 ## Package manager removal
 
 `dnf5` and `rpm` are needed to build the image but removed from the final
-image. See `mkosi.postinst.chroot`:
+image. See `mkosi.postinst.chroot`.
 
-```bash
-dnf5 remove --assumeyes --setopt=protected_packages= dnf5 rpm
-```
-
-`protected_packages=` must be cleared because dnf5 protects itself from
-removal (it would refuse to uninstall itself otherwise). `dnf5 remove`
-also removes packages that only existed to support it (libdnf5, rpm-libs,
-libsolv, librepo, rpm-sequoia).
+This removal is done with `rpm -e --nodeps` over the whole dnf5/rpm stack
+rather than `dnf5 remove`: dnf5's dependency solver would cascade into
+removing the desktop stack it no longer wants to keep around (on the gnome
+profile, `rpm -> color-filesystem -> colord -> gnome-settings-daemon ->
+gnome-shell -> gdm`, plus gnome-software's hard dependency on the dnf5
+daemon). Erasing the stack explicitly leaves the desktop and `gnome-software`
+(which then runs Flatpak-only) intact. The dangling `Requires` left on
+remaining packages are harmless because mkosi strips the rpm database
+afterwards.
 
 dnf5 marks some of its files as `%config`, so rpm preserves them on
 removal. These are cleaned up explicitly:

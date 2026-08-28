@@ -16,10 +16,11 @@ default set (`gnome-boxes`, `gnome-classic-session`, `gnome-maps`,
 removed via `RemovePackages=`, following the same lean-defaults policy as
 cosmic.
 
-The `PackageKit` stack is removed too: its libdnf5 backend dies when dnf/rpm
-are stripped from the image (see docs/branding-and-services.md), so the
-daemon would only fail to start on first boot. `gnome-software` keeps working
-with its Flatpak backend only — the intended app model.
+The `PackageKit` / dnf5 daemon stack is removed along with dnf5/rpm by
+`mkosi.postinst.chroot` (see docs/branding-and-services.md), but
+`gnome-software` is kept: without the dnf5 daemon backend it runs
+Flatpak-only, which is exactly Operator's app model — the Flathub remote
+set up by the desktop profile is the only software source.
 
 ## Display manager: GDM
 

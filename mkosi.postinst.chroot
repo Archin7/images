@@ -20,10 +20,48 @@ fi
 find /usr/lib/pam.d/ -mindepth 1 -exec sed --in-place '/pam_shells.so/d' {} \;
 find /usr/lib/pam.d/ -mindepth 1 -exec sed --in-place '/pam_securetty.so/d' {} \;
 
-# Drop the package manager from the final image. dnf5 protects itself from
-# removal via protected_packages, so disable that and let it remove dnf5, rpm,
-# and the packages that were only needed by them.
-dnf5 remove --assumeyes --setopt=protected_packages= dnf5 rpm
+# Drop the package manager from the final image. This is done with
+# `rpm -e --nodeps` rather than `dnf5 remove dnf5 rpm`: dnf5's solver would
+# cascade into removing the whole desktop stack (rpm -> color-filesystem ->
+# colord -> gnome-settings-daemon -> gnome-shell -> gdm, plus gnome-software's
+# hard dependency on the dnf5 daemon), which the gnome profile needs. Erasing
+# the stack explicitly keeps the desktop and gnome-software (which then runs
+# Flatpak-only, its RPM backend gone) intact. The rpm database is stripped by
+# mkosi afterwards anyway, so the dangling Requires on the erased packages are
+# harmless. Packages a profile doesn't install (e.g. PackageKit on the base
+# profile) are simply skipped.
+pkgmgr_stack="
+    dnf5
+    dnf5daemon-server
+    dnf5daemon-server-polkit
+    libdnf5
+    libdnf5-cli
+    libdnf5-plugin-appstream
+    rpm-plugin-dbus-announce
+    libsolv
+    librepo
+    libmodulemd
+    zchunk-libs
+    PackageKit
+    PackageKit-command-not-found
+    PackageKit-gtk3-module
+    cups-pk-helper
+    sdbus-cpp
+"
+for pkg in $pkgmgr_stack; do
+    if rpm -q "$pkg" >/dev/null 2>&1; then
+        rpm -e --nodeps "$pkg"
+    fi
+done
+# rpm-libs is the library the rpm binary runs on and rpm-sequoia is the
+# crypto backend librpm loads at startup, so all three are erased in one final
+# transaction while the running rpm process still has them mapped. They must
+# NOT be erased earlier (rpm-sequoia), nor may sdbus-cpp go before PackageKit
+# (PackageKit ships the notify_packagekit rpm plugin, which needs libsdbus-c++
+# and would abort rpm's transaction mid-erase if it can't load).
+if rpm -q rpm >/dev/null 2>&1 || rpm -q rpm-libs >/dev/null 2>&1 || rpm -q rpm-sequoia >/dev/null 2>&1; then
+    rpm -e --nodeps rpm rpm-libs rpm-sequoia
+fi
 
 # dnf5 marks some of its files as %config, so rpm preserves them on removal.
 rm -rf /etc/dnf /usr/share/dnf5
