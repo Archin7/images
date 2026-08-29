@@ -51,9 +51,9 @@
 - Keyboard layout: preselect UEFI firmware default, don't ask blindly
 - Hostname: preselect default, allow user to change
 - LUKS recovery key: `operator-firstboot` enrolls and shows the key + QR code
-  inside the terminal wizard on first boot (non-cosmic); the cosmic profile
-  still uses `operator-luks-recovery-enroll.service` on the console. Either
-  way the user sees the key and must save it.
+  inside the terminal wizard on first boot (non-DE profiles); the cosmic and
+  gnome profiles use `operator-luks-recovery-enroll.service` on the console.
+  Either way the user sees the key and must save it.
 - Firstboot UX: `systemd-homed-firstboot.service` is disabled; base
   desktop/server profiles provision via `operator-firstboot`, the cosmic
   profile uses the DE wizard (COSMIC) with a `wizard` fallback account

@@ -131,7 +131,8 @@ the rpm database or any repo metadata.
 `RemovePackages=dnf5 rpm` in `mkosi.conf` fails: dnf5 lists itself in its
 built-in `protected_packages` and there is no way to pass
 `--setopt=protected_packages=` through mkosi's `RemovePackages`. Doing the
-removal from inside the postinst script is the supported path.
+removal from inside the postinst script (with `rpm -e --nodeps`, which also
+skips dnf5's dependency cascade into the desktop) is the supported path.
 
 ## Firewall
 
