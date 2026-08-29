@@ -113,7 +113,7 @@ See `docs/` for more: [architecture](docs/architecture.md),
 [branding & services](docs/branding-and-services.md), [auth](docs/auth.md),
 [first-boot](docs/install-flow.md), [boot counting](docs/boot-counting.md),
 [OTA updates](docs/ota-updates.md), [testing](docs/testing-strategy.md),
-[GNOME](docs/gnome.md).
+[GNOME](docs/gnome.md), [release pinning](docs/rawhide.md).
 
 ## Dependencies
 
