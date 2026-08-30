@@ -71,9 +71,12 @@ allowed by `/etc/sudoers.d/operator-gnome-first-setup` for the
 `gnome-initial-setup` user, which creates a **systemd-homed** user (and
 registers it with AccountsService via `Accounts.CacheUser`, so GDM stops
 running initial-setup and boots to the login screen). When the
-wizard exits, the session shuts down (`gnome-session-ctl --shutdown` in the
-unit's `ExecStopPost`) and GDM re-evaluates: a user now exists, so it boots
-to the login screen.
+wizard exits, the unit tells the whole user session to exit at once
+(`systemctl --user exit` in `ExecStopPost`), so GDM re-evaluates: a user now
+exists, and it boots to the login screen. (gnome-session's graceful logout
+would otherwise hang waiting on the compositor it just lost, stranding a
+blank screen for the 45s `TimeoutStopSec`; the session manager's stop timeout
+is bounded to 2s as a backstop — see its `.service.d` drop-in.)
 
 All the scaffolding lives in `components/operator-gnome/mkosi.extra`:
 
@@ -81,7 +84,8 @@ All the scaffolding lives in `components/operator-gnome/mkosi.extra`:
 |------|---------|
 | `usr/share/gnome-session/sessions/gnome-initial-setup.session` | Kiosk session definition; also GDM's trigger |
 | `usr/lib/systemd/user/gnome-initial-setup.session.conf` | Session unit requires the shell-initial-setup + wizard services |
-| `usr/lib/systemd/user/gnome-initial-setup.service` | Runs the wizard; `ExecStopPost=gnome-session-ctl --shutdown` |
+| `usr/lib/systemd/user/gnome-initial-setup.service` | Runs the wizard; `ExecStopPost=systemctl --user exit` (tear the session down at once) |
+| `usr/lib/systemd/user/gnome-session-manager@gnome-initial-setup.service.d/stop-timeout.conf` | Bounds the session manager's stop to 2s (its graceful logout can hang on the lost compositor) |
 | `usr/share/gnome-shell/modes/initial-setup.json` | gnome-shell session-mode config |
 | `usr/lib/sysusers.d/gnome-initial-setup.conf` | `gnome-initial-setup` group |
 | `etc/sudoers.d/operator-gnome-first-setup` | NOPASSWD engine access for the wizard |

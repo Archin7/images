@@ -9,5 +9,12 @@ After=gnome-session.target
 [Service]
 Type=simple
 ExecStart=/usr/libexec/operator-gnome-first-setup
-ExecStopPost=-/usr/libexec/gnome-session-ctl --shutdown
+# Shut the whole initial-setup session down at once when the wizard exits.
+# gnome-session-ctl --shutdown (graceful logout) hangs: gnome-session waits
+# on the compositor it just lost, and systemd's 45s TimeoutStopSec leaves a
+# blank screen. Telling the user manager to exit stops gnome-session, the
+# shell and every session service together, so GDM is free to start the
+# login greeter immediately. (gnome-session-manager@gnome-initial-setup's
+# stop timeout is also bounded to 2s, see its .service.d drop-in.)
+ExecStopPost=-/usr/bin/systemctl --user exit
 Restart=no
