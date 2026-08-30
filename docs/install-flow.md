@@ -41,11 +41,12 @@ Note the split between build-time and runtime partitioning:
 On the target's first boot, `systemd-repart` runs from the initrd and
 creates the state partitions from `/usr/lib/repart.d/`:
 
-| Partition              | Type    | Format | Encrypted | FactoryReset |
-|------------------------|---------|--------|-----------|--------------|
-| root                   | `root`  | btrfs  | tpm2      | yes          |
-| swap                   | `swap`  | swap   | tpm2      | yes          |
-| `/usr` (version B)     | `usr`   | erofs  | (verity)  | —            |
+| Partition              | Type    | Format | Encrypted | FactoryReset | Profiles |
+|------------------------|---------|--------|-----------|--------------|----------|
+| root                   | `root`  | btrfs  | tpm2      | yes          | all |
+| swap                   | `swap`  | swap   | tpm2      | yes          | all |
+| home                   | `home`  | btrfs  | (per-user LUKS) | yes     | desktop-family (ships via operator-desktop's `50-home.conf`) |
+| `/usr` (version B)     | `usr`   | erofs  | (verity)  | —            | all |
 
 The B-slot repart configs (`Label=_empty`, `NoAuto=1`) pre-allocate the
 A/B update slot; `systemd-sysupdate` fills them on the first update.
@@ -55,9 +56,11 @@ tokens are enrolled to the target TPM2 by repart itself. This is what
 makes `dd`-ing the image to arbitrary hardware safe — nothing in the
 image is bound to the build machine.
 
-Root carries `/var` and `/home` as subvolumes, so `/etc`, `/var` and
-`/home` all live on the writable, encrypted root filesystem while
-`/usr` stays read-only and verity-protected.
+Root carries `/var` as a subvolume. The `home` partition exists only on
+desktop-family profiles (desktop, cosmic, gnome — it rides on the
+`operator-desktop` component) and is auto-mounted at `/home` by
+systemd-gpt-auto-generator; server has no home partition and keeps a plain
+`/home` directory on root. `/usr` stays read-only and verity-protected.
 
 ## First-boot services
 
@@ -72,7 +75,7 @@ units gate themselves with `ConditionFirstBoot=yes`;
 | `operator-firstboot.service`          | Terminal wizard — settings, admin user, **and LUKS recovery-key enrollment** (non-DE profiles) |
 | `operator-provision.service`          | Apply provisioned credentials: settings, admin user, SSH keys (cosmic + gnome profiles) |
 | `operator-luks-recovery-enroll.service` | Console recovery-key enrollment (cosmic + gnome — no terminal wizard there) |
-| `operator-create-wizard.service`      | Create the `wizard` bootstrap account (cosmic profile only) |
+| `systemd-homed.service`               | systemd-homed daemon (desktop-family profiles only; see 10-operator-core.preset / 05-operator-desktop.preset) |
 
 See [pcrlock](#pcrlock) below for what the first two actually do.
 
@@ -82,8 +85,8 @@ See [pcrlock](#pcrlock) below for what the first two actually do.
 
 The desktop (cosmic and gnome) profiles get a graphical first-boot wizard:
 cosmic routes `operator-greeter-wrapper` to its own wizard when no real user
-exists in `/home`; gnome lets GDM launch gnome-initial-setup (new-user mode)
-when no accounts exist.
+exists; gnome lets GDM launch its initial-setup session (Operator's GTK
+wizard) when no accounts exist.
 
 The non-DE profiles (desktop, server) run `operator-firstboot` on the
 console — a fullscreen wizard in the Operator orange-and-black theme that
@@ -153,12 +156,13 @@ WantedBy=sysinit.target
    "has a real user been created?" check `operator-greeter-wrapper` uses,
    so the two wizards never fight. The check asks the system via NSS
    (`getent passwd`) and counts any account with a uid in the real-user
-   range `[1000, 60000)` that isn't `wizard` (excluding `nobody` and
-   systemd dynamic users, which would otherwise always match); because
+   range `[1000, 60000)` (excluding `nobody` and systemd dynamic users,
+   which would otherwise always match); because
    `nsswitch.conf` includes the `systemd` module, a user
    bound in via `systemd-nspawn --bind-user=` (served as a userdb record
    from `/run/host/userdb/`) is detected too, so the wizard skips in
-   containers whose user comes from the host.
+   containers whose user comes from the host. Homed users are visible via
+   nss-systemd the same way.
 2. Applies any step whose credential is present (locale, keymap, timezone,
    hostname, username+password) — the provisionable path, no prompts.
 3. Anything not provisioned is collected by the fullscreen TUI: a centered
@@ -182,8 +186,9 @@ WantedBy=sysinit.target
    symlink into the read-only `/usr` and must be replaced, not written
    through.
 6. User creation is delegated to the shared `operator-provision` engine
-   (`create-user`; the same path the graphical wizard uses), which also
-   locks the `wizard` bootstrap account.
+   (`create-user`; the same path the graphical wizard uses), which creates
+   a systemd-homed user on desktop-family profiles and a classic passwd
+   user on server.
 7. `ssh.authorized_keys.root` installs keys for root (root stays
    passwordless), and `ssh.authorized_keys.<user>` for the admin user.
 
@@ -239,69 +244,44 @@ it out to exercise the interactive paths.
 The decision differs per profile but always answers the same question:
 **"has a real user been created?"**
 
-- **cosmic**: `operator-greeter-wrapper` counts real (non-wizard) home
-  dirs under `/home` — none -> run the graphical wizard; users exist ->
+- **cosmic**: `operator-greeter-wrapper` counts real (uid `[1000, 60000)`)
+  accounts via NSS — none -> run the graphical wizard; users exist ->
   start cosmic-greeter.
 - **gnome**: GDM's `wants_initial_setup` asks AccountsService whether any
-  accounts exist — none -> launch gnome-initial-setup (new-user mode);
-  users exist -> show the login screen.
+  accounts exist — none -> launch the initial-setup session (Operator's GTK
+  wizard); users exist -> show the login screen.
 - **desktop/server**: `operator-firstboot` skips itself silently when a
   real user already exists.
 
 Both DE paths pick up users from `/etc/passwd` and, via nss-systemd, any
 user bound in with `systemd-nspawn --bind-user=` (userdb records from
 `/run/host/userdb/`), so a container with a host user bound into it boots
-straight past first boot:
+straight past first boot. Homed users are likewise visible via nss-systemd:
 
 1. Boot; on cosmic/gnome `operator-provision.service` applies any
    provisioning credentials before the display manager starts.
 2. The greeter wrapper (cosmic) or GDM (gnome) checks for a real user.
 3. No user -> start the first-boot path:
    - cosmic profile: graphical wizard (`components/operator-cosmic`)
-   - gnome profile: gnome-initial-setup new-user mode (launched by GDM)
+   - gnome profile: GDM initial-setup session -> Operator GTK wizard
    - otherwise: `operator-firstboot` on the console
-4. User created -> skip first boot; start the greeter/login.
+4. User created (a **systemd-homed** user on desktop-family profiles) ->
+   skip first boot; start the greeter/login.
 
 The wizards never fight because they are mutually exclusive by profile. A
 machine provisioned by credentials still ends up with a real user and
 boots to the normal login screen on subsequent boots.
 
-### The `wizard` bootstrap account
+### No fallback account
 
-`wizard` (uid 1000, wheel + systemd-journal, password `wizard`) is created at
-first boot by `operator-create-wizard.service`. It exists **only in the
-cosmic profile**, where the graphical wizard is the primary provisioning
-path and the fallback account keeps a headless/couldn't-reach-the-wizard
-machine usable.
-
-The base desktop/server profiles have no `wizard` account at all — they use
-`operator-firstboot` instead — so they never
-expose a well-known-password login. See
-`components/operator-cosmic/mkosi.extra/usr/lib/systemd/system/` for the
-service and
-`components/operator-cosmic/mkosi.extra/usr/lib/systemd/system-preset/` for
-its enablement.
-
-The gnome profile has no `wizard` account either: GDM launches
-gnome-initial-setup itself when there are no accounts, so a
-well-known-password bootstrap account would both be unnecessary and block
-that path (GDM counts it as an existing user and shows the login screen
-instead of initial setup).
-
-Wherever it exists, `wizard` must **not** survive first boot as a viable
-login once a real admin user exists — it is a bootstrap credential with
-a well-known password. Operator implements option 1 below: the shared
-`operator-provision` engine (called by both wizards and by the DE-profile
-credential-provisioning unit) locks `wizard` (`passwd -l wizard`) at
-user-creation time, so a fully-provisioned machine never exposes a known
-password login.
-
-1. Lock `wizard` once a real user is created (keep the account, revoke the
-   password). — **implemented**
-2. Delete `wizard` when the first real user is created.
-
-The wizard/credential path should handle this at user-creation time, so
-a fully-provisioned machine never exposes a known password login.
+There is **no bootstrap/fallback login account** on any profile. The old
+`wizard` account (cosmic) was removed: the greeter runs under the
+`cosmic-greeter` system user, which is created by the cosmic-greeter/greetd
+packages and is not a login account. A machine with no users always boots
+into one of the wizards (terminal on base desktop/server, cosmic GUI on
+cosmic, GDM's initial-setup session on gnome), and the first real admin user
+is created there or from provisioning credentials. This removes every
+well-known-password login from the image.
 
 ## Factory reset
 
@@ -372,8 +352,8 @@ that is the cleaner long-term fix.
 - [x] Implement `operator-firstboot` (Rust wizard + service + presets:
       enable in base, disable in cosmic; replaces systemd-firstboot)
 - [x] Credential recognition + skip-step logic
-- [x] `wizard` bootstrap account locking on first real user (in
-      `operator-provision`, shared by wizard and terminal path)
+- [x] systemd-homed user creation on desktop-family profiles (engine
+      branches on homed presence; server stays classic passwd)
 - [x] Recovery-key UX decided: wizard prompt with QR + key text in the
       terminal wizard; cosmic keeps the console tty fallback
 - [ ] Handoff test between terminal and graphical wizards

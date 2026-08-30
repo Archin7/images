@@ -87,9 +87,11 @@ Repositories=cosmic-epoch
 Profiles=desktop,cosmic
 ```
 
-The cosmic profile creates a `wizard` bootstrap account on first boot; base
-desktop/server profiles run the terminal `operator-firstboot` wizard to
-create an admin user instead. See `docs/install-flow.md` for the full
+All desktop-family profiles (desktop, cosmic, gnome) create
+**systemd-homed** users with per-user LUKS-encrypted homes on a dedicated
+home partition; the server profile uses classic passwd users. First boot
+runs the terminal `operator-firstboot` wizard (base desktop/server) or a
+graphical wizard (cosmic, gnome). See `docs/install-flow.md` for the full
 first-boot flow.
 
 If you get stuck at "authenticating...", see `docs/known-issues.md`.
@@ -105,7 +107,8 @@ Profiles=desktop,gnome
 ```
 
 GDM runs the login screen, and on a machine with no accounts it boots into
-GNOME Initial Setup (new-user mode) as the first-setup wizard. The same
+Operator's own GTK4/libadwaita first-setup wizard (via GDM's initial-setup
+session), which creates a systemd-homed user. The same
 systemd credentials as the other profiles provision it unattended. See
 `docs/gnome.md`.
 

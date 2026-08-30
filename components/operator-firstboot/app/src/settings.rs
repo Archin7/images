@@ -95,9 +95,9 @@ pub fn valid_username(username: &str) -> bool {
 }
 
 /// Usernames that must never be assigned to the admin account, even though
-/// they may not exist as a user yet (e.g. `wizard` outside the cosmic
-/// profile, or system names that are not in /etc/passwd).
-const RESERVED_USERNAMES: &[&str] = &["root", "operator", "wizard"];
+/// they may not exist as a user yet (e.g. system names that are not in
+/// /etc/passwd).
+const RESERVED_USERNAMES: &[&str] = &["root", "operator"];
 
 /// Is the username already taken — either reserved, an existing account, or
 /// an existing /home directory?
@@ -285,7 +285,6 @@ mod tests {
     #[test]
     fn usernames_taken() {
         // Reserved regardless of whether the account exists.
-        assert!(username_taken("wizard"));
         assert!(username_taken("root"));
         assert!(username_taken("operator"));
         // Existing system users are taken.
@@ -300,7 +299,6 @@ mod tests {
         assert!(username_available("_zzq-test-admin"));
         assert!(username_available("zzq-test-a-b-1"));
         assert!(!username_available("Bob"));
-        assert!(!username_available("wizard"));
         assert!(!username_available("-lead"));
         assert!(!username_available(""));
     }

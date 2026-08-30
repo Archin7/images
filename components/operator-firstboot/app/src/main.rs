@@ -11,7 +11,7 @@ use std::process::{Command, ExitCode};
 use user::UserPlan;
 
 fn main() -> ExitCode {
-    // Skip entirely if a real (non-wizard) user already exists in /home.
+    // Skip entirely if a real user already exists.
     if has_real_user() {
         return ExitCode::SUCCESS;
     }
@@ -116,11 +116,11 @@ fn print_recovery_key() {
     }
 }
 
-/// Does the system have a real (non-wizard) user? Mirrors
-/// operator-greeter-wrapper so the two wizards never fight. Asks the system
-/// via NSS (`getent passwd`), which merges `/etc/passwd` with any
-/// `systemd-nspawn --bind-user` records served from `/run/host/userdb/` — a
-/// user bound in from the host therefore counts as already provisioned.
+/// Does the system have a real user? Mirrors operator-greeter-wrapper so the
+/// two wizards never fight. Asks the system via NSS (`getent passwd`), which
+/// merges `/etc/passwd` with any `systemd-nspawn --bind-user` records served
+/// from `/run/host/userdb/` — a user bound in from the host therefore counts
+/// as already provisioned. Homed users are visible here via nss-systemd too.
 ///
 /// Only accounts in the "real user" uid range count: `nobody` (65534) and
 /// systemd dynamic users (>= 61184) must not, or the wizard would always
@@ -137,12 +137,12 @@ fn has_real_user() -> bool {
 
 fn real_user(line: &str) -> bool {
     let mut fields = line.split(':');
-    let name = fields.next().unwrap_or("");
+    let _ = fields.next(); // username
     let _ = fields.next(); // password placeholder
     let Ok(uid) = fields.next().unwrap_or("").parse::<u32>() else {
         return false;
     };
-    name != "wizard" && (1000..60000).contains(&uid)
+    (1000..60000).contains(&uid)
 }
 
 #[cfg(test)]
@@ -158,8 +158,6 @@ mod tests {
         assert!(!real_user(
             "gnome-initial-setup:x:61184:986::/:/usr/bin/nologin"
         ));
-        // wizard is the bootstrap account, not a real admin user.
-        assert!(!real_user("wizard:x:1000:1000::/home/wizard:/bin/bash"));
         assert!(!real_user("systemd-coredump:x:992:992::/:/sbin/nologin"));
         assert!(!real_user("garbage"));
     }

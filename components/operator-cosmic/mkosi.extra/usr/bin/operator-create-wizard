@@ -1,7 +1,0 @@
-#!/bin/bash
-# SPDX-License-Identifier: GPL-3.0-or-later
-set -e
-
-useradd -u 1000 -U -m -s /bin/bash wizard
-usermod -aG wheel,systemd-journal wizard
-echo 'wizard:wizard' | chpasswd

@@ -1,0 +1,12 @@
+[package]
+name = "operator-gnome-first-setup"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "GTK4/libadwaita first-setup wizard for Operator Linux (GNOME profile)"
+
+[dependencies]
+gtk4 = { version = "0.11", features = ["v4_18"] }
+libadwaita = { version = "0.9", features = ["v1_9"] }
+glib = "0.22"
+gio = "0.22"

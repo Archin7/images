@@ -11,14 +11,15 @@ pub fn users_exist() -> bool {
     }
     String::from_utf8_lossy(&output.stdout).lines().any(|line| {
         let mut fields = line.split(':');
-        let name = fields.next().unwrap_or("");
+        let _ = fields.next(); // username
         let _ = fields.next(); // password placeholder
         let Ok(uid) = fields.next().unwrap_or("").parse::<u32>() else {
             return false;
         };
         // `nobody` (65534) and systemd dynamic users (>= 61184) must not
-        // count as real users, or the wizard would always skip.
-        name != "wizard" && (1000..60000).contains(&uid)
+        // count as real users, or the wizard would always skip. Homed users
+        // are visible here via nss-systemd.
+        (1000..60000).contains(&uid)
     })
 }
 

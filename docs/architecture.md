@@ -4,8 +4,9 @@
 
 Operator is a Fedora 44 image built with
 [mkosi](https://github.com/systemd/mkosi). It produces a bootable disk
-image with dm-verity signed `/usr`, LUKS-encrypted swap, and an optional
-COSMIC desktop.
+image with dm-verity signed `/usr`, LUKS-encrypted swap, a dedicated
+systemd-homed home partition on desktop-family profiles, and an optional
+COSMIC or GNOME desktop.
 
 ## Build system
 
@@ -48,20 +49,25 @@ components/
   operator-core/       # base plumbing: repart.d, tmpfiles, network, presets,
                        #   bootloader, provisioning engine, the shared
                        #   credential-provisioning + console LUKS recovery-key
-                       #   units, and the ungated systemd-firstboot removal
-                       #   (mkosi.conf) — the latter must NOT be
-                       #   profile-gated, see that file
+                       #   units, the ungated systemd-firstboot removal, and
+                       #   the systemd-homed-disable preset (10-operator-core.preset)
+                       #   — homed is a desktop-family feature, see
+                       #   operator-desktop
   operator-firstboot/  # terminal first-boot wizard (Rust, desktop/server)
                        #   replaces systemd-firstboot + LUKS recovery-key
                        #   enrollment; excluded from cosmic and gnome via
                        #   [Match] Profile=!cosmic,!gnome
   operator-security/   # pcrlock + part-hiding udev rule
-  operator-desktop/    # desktop profile extras (NetworkManager, network-online-mask)
+  operator-desktop/    # desktop profile extras: the dedicated home partition
+                       #   (50-home.conf), systemd-homed enablement
+                       #   (05-operator-desktop.preset), NetworkManager,
+                       #   network-online-mask
   operator-cosmic/     # COSMIC DE first-setup wizard (app/ crate + greetd/pam/
                        #   sudoers tree)
-  operator-gnome/      # GNOME DE integration: GDM + gnome-initial-setup
-                       #   (new-user mode) as the first-setup wizard, preset
-                       #   enablement, initial-setup vendor.conf
+  operator-gnome/      # GNOME DE integration: GDM + a GTK4/libadwaita
+                       #   first-setup wizard replacing gnome-initial-setup
+                       #   (creates systemd-homed users), the initial-setup
+                       #   session scaffolding GDM launches it through
   operator-sysupdate/  # OTA: prod sysupdate.d transfers
 ```
 
@@ -90,7 +96,8 @@ by `scripts/lint`. Like all submodules, it must be checked out with
 
 - `/usr` — read-only, dm-verity signed (`usr=signed` in image policy)
 - `/etc` — populated via `mkosi.finalize` and `systemd-tmpfiles` factory mechanism
-- `/home` — btrfs subvolume on the root partition; `/home/<user>` dirs managed by `useradd`
+- `/home` — dedicated `home` partition (btrfs, created by first-boot repart)
+  on desktop-family profiles; managed by systemd-homed (per-user LUKS homes)
 - `/boot` — ESP with systemd-boot
 - `swap` — LUKS-encrypted
 
@@ -115,12 +122,16 @@ for how the image is de-branded and why dnf/rpm are removed.
 | `mkosi.conf` | Main build config (distro, packages, credentials, kernel cmdline, `Include=` components) |
 | `mkosi.local.conf` | Local overrides (profiles) |
 | `mkosi.finalize` | Post-build script — captures /etc into factory |
-| `mkosi.postinst.chroot` | In-chroot post-install — authselect, PAM moves, branding, wizard user creation |
+| `mkosi.postinst.chroot` | In-chroot post-install — authselect (with-systemd-homed), PAM moves, branding |
 | `components/operator-core/mkosi.extra/usr/lib/tmpfiles.d/etc.conf` | Factory→/etc symlink whitelist |
+| `components/operator-core/mkosi.extra/usr/lib/systemd/system-preset/10-operator-core.preset` | Disables systemd-homed everywhere (server stays classic passwd) |
+| `components/operator-desktop/mkosi.extra/usr/lib/repart.d/50-home.conf` | Dedicated home partition (desktop-family only) |
+| `components/operator-desktop/mkosi.extra/usr/lib/systemd/system-preset/05-operator-desktop.preset` | Enables systemd-homed on desktop-family profiles |
 | `components/operator-cosmic/mkosi.extra/etc/greetd/cosmic-greeter.toml` | Greetd config for COSMIC greeter |
-| `components/operator-cosmic/mkosi.extra/etc/pam.d/cosmic-greeter` | PAM config for COSMIC greeter login |
+| `components/operator-cosmic/mkosi.extra/etc/pam.d/cosmic-greeter` | PAM config for COSMIC greeter login (homed-aware) |
+| `components/operator-gnome/mkosi.extra/usr/lib/systemd/user/gnome-initial-setup.service` | User unit running the GTK first-setup wizard in GDM's initial-setup session |
+| `components/operator-gnome/mkosi.extra/usr/share/gnome-session/sessions/gnome-initial-setup.session` | GDM's trigger for the initial-setup session (must keep this name) |
 | `components/operator-gnome/mkosi.extra/usr/lib/systemd/system-preset/00-operator-gnome.preset` | GNOME profile service enablement (gdm, operator-provision, recovery-enroll) |
-| `components/operator-gnome/mkosi.extra/usr/share/gnome-initial-setup/vendor.conf` | gnome-initial-setup page selection |
 | `components/operator-security/mkosi.extra/usr/lib/systemd/system/operator-pcrlock-enroll.service` | First-boot TPM PCR policy binding |
 | `components/operator-core/mkosi.extra/usr/lib/systemd/system/operator-provision.service` | Sysinit credential-provisioning (cosmic + gnome DE profiles) |
 | `components/operator-core/mkosi.extra/usr/bin/operator-luks-recovery-enroll` + `operator-luks-recovery-enroll.service` | Console LUKS recovery-key enrollment (cosmic + gnome; the terminal wizard folds this in on base profiles) |

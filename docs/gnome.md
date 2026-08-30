@@ -2,19 +2,23 @@
 
 The `gnome` profile is Operator's second desktop environment, alongside
 `cosmic`. It is built from Fedora's `@gnome-desktop` package group and uses
-**GDM** as the display manager and **GNOME Initial Setup** as the first-boot
-wizard.
+**GDM** as the display manager and Operator's own **GTK4/libadwaita
+first-setup wizard** as the first-boot experience.
 
 ## Packages
 
 `mkosi.profiles/gnome/mkosi.conf` installs `@gnome-desktop` (which pulls in
-`gdm`, `gnome-initial-setup`, `gnome-shell`, `gnome-session-wayland-session`,
+`gdm`, `gnome-shell`, `gnome-session-wayland-session`,
 `gnome-control-center`, `gnome-settings-daemon`, `gnome-software`, `nautilus`,
 `ptyxis`, `yelp` and the GNOME app set). The heavyweight apps from the group's
 default set (`gnome-boxes`, `gnome-classic-session`, `gnome-maps`,
 `gnome-remote-desktop`, `gnome-user-share`, `gnome-weather`, `rygel`) are
 removed via `RemovePackages=`, following the same lean-defaults policy as
 cosmic.
+
+**`gnome-initial-setup` is deliberately not installed.** GIS on GNOME 48
+cannot create systemd-homed users (that landed in GIS 51 / Fedora 45), so it
+is replaced by Operator's own wizard.
 
 The `PackageKit` / dnf5 daemon stack is removed along with dnf5/rpm by
 `mkosi.postinst.chroot` (see docs/branding-and-services.md), but
@@ -36,21 +40,50 @@ GDM (the standard GNOME display manager) replaces greetd on this profile.
 - GDM runs on VT1 and is Wayland-only on GNOME 50, matching the virtio-gpu
   setup used by `scripts/vnc`.
 
-## First boot: GNOME Initial Setup (new-user mode)
+## First boot: the Operator GTK first-setup wizard
 
-GDM itself decides whether to show initial setup or the login screen. On a
-local display with **no user accounts**, GDM launches
-`gnome-initial-setup` in a special "initial-setup" GNOME Shell session that
-runs before any login. In this new-user mode GIS is Operator's GNOME
-first-setup wizard: it walks through Language, Keyboard, Network, Privacy,
-Timezone, Account, Password and Summary, and **creates the admin user** via
-AccountsService (Administrator type, so the user lands in `wheel`).
+GDM itself decides whether to show initial setup or the login screen, via
+`wants_initial_setup` in GDM's display code:
 
-Page selection is controlled by `vendor.conf`
-(`components/operator-gnome/mkosi.extra/usr/share/gnome-initial-setup/vendor.conf`),
-which mirrors Fedora's shipping config (`existing_user_only=language;keyboard`).
-The Software page auto-skips because the `fedora-third-party` helper is not
-installed.
+- no user accounts exist, **and**
+- `/usr/share/gnome-session/sessions/gnome-initial-setup.session` exists
+  (this exact filename is what GDM probes), **and**
+- `gnome.initial-setup=` isn't forced off on the kernel command line.
+
+When those hold, GDM runs the **initial-setup session**: a kiosk gnome-session
+(`gnome-initial-setup.session` in the operator-gnome component) that starts
+gnome-shell as the compositor (`--mode=initial-setup`) and the wizard as a
+systemd user service (`gnome-initial-setup.service`). The session runs as
+GDM's dynamically-allocated `gnome-initial-setup` user (a member of the
+`gnome-initial-setup` group, created by the shipped sysusers.d snippet).
+
+The wizard itself is `operator-gnome-first-setup`
+(`components/operator-gnome/app/`, GTK4 + libadwaita, staged by
+`scripts/setup` to `/usr/libexec/operator-gnome-first-setup`). It walks
+Welcome → Account (username / password / confirm) → Creating → Done, then
+exits. User creation delegates to the shared engine:
+
+```
+sudo /usr/lib/operator/operator-provision create-user <user> <password>
+```
+
+allowed by `/etc/sudoers.d/operator-gnome-first-setup` for the
+`gnome-initial-setup` user, which creates a **systemd-homed** user. When the
+wizard exits, the session shuts down (`gnome-session-ctl --shutdown` in the
+unit's `ExecStopPost`) and GDM re-evaluates: a user now exists, so it boots
+to the login screen.
+
+All the scaffolding lives in `components/operator-gnome/mkosi.extra`:
+
+| File | Purpose |
+|------|---------|
+| `usr/share/gnome-session/sessions/gnome-initial-setup.session` | Kiosk session definition; also GDM's trigger |
+| `usr/lib/systemd/user/gnome-initial-setup.session.conf` | Session unit requires the shell-initial-setup + wizard services |
+| `usr/lib/systemd/user/gnome-initial-setup.service` | Runs the wizard; `ExecStopPost=gnome-session-ctl --shutdown` |
+| `usr/share/gnome-shell/modes/initial-setup.json` | gnome-shell session-mode config |
+| `usr/lib/sysusers.d/gnome-initial-setup.conf` | `gnome-initial-setup` group |
+| `etc/sudoers.d/operator-gnome-first-setup` | NOPASSWD engine access for the wizard |
+| `usr/libexec/operator-gnome-first-setup` | The wizard binary (staged by `scripts/setup`) |
 
 ## Credential-driven provisioning
 
@@ -60,11 +93,11 @@ used by cosmic) runs `operator-provision run` at sysinit
 (`ConditionFirstBoot=yes`) before GDM starts:
 
 - If the `firstboot.*` / `passwd.*` / `ssh.authorized_keys.*` credentials are
-  present, settings are applied and the admin user is created before GDM
-  starts. GDM then sees existing accounts and boots straight to the login
-  screen — the initial-setup wizard is never shown.
-- Without credentials nothing is created, GDM sees no accounts and new-user
-  mode takes over.
+  present, settings are applied and the admin user (a homed user) is created
+  before GDM starts. GDM then sees existing accounts and boots straight to the
+  login screen — the initial-setup wizard is never shown.
+- Without credentials nothing is created, GDM sees no accounts and the
+  initial-setup session (our wizard) takes over.
 
 This is the same split as cosmic: *pretty when a human is present,
 provisionable when they are not*, with both paths reading the same
@@ -78,14 +111,6 @@ done on the console by the standalone `operator-luks-recovery-enroll.service`
 GDM, enrolls a recovery key if the root volume has none, and shows it on the
 console.
 
-## No `wizard` bootstrap account
-
-Unlike cosmic, the GNOME profile has no `wizard` fallback account
-(`operator-create-wizard` is disabled and its unit is not even shipped).
-GDM launches initial setup itself when there are no accounts, so a
-well-known-password bootstrap account is both unnecessary and actively
-harmful: GDM would count it as an existing user and skip initial setup.
-
 ## Building and testing
 
 ```conf
@@ -96,7 +121,11 @@ Profiles=desktop,gnome
 
 - `scripts/build` builds the image; `scripts/vnc` boots it with a virtio GPU
   so GDM/GNOME can start.
-- First boot without credentials in `mkosi.local.conf` exercises new-user
-  mode (GIS).
+- First boot without credentials in `mkosi.local.conf` exercises the
+  initial-setup session (our GTK wizard under mutter).
 - With the example `Credentials=` block enabled, `operator-provision` creates
-  the user before GDM and the machine boots straight to the login screen.
+  the homed user before GDM and the machine boots straight to the login screen.
+- Force toggles: `gnome.initial-setup=1|0` on the kernel command line forces
+  the initial-setup session on or off.
+- GDM's homed login + secure locking (home re-encrypted on suspend) come from
+  GNOME 47+ natively.

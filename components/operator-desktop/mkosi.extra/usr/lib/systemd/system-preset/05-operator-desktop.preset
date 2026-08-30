@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Desktop-family profiles get systemd-homed. Preset files win by first match
+# in lexical order, so this enable (sorts before the core 10-operator-core
+# preset's disable and before 90-systemd.preset) takes precedence wherever
+# this component is present — i.e. desktop-family profiles only. Server never
+# includes operator-desktop, so its homed stays disabled.
+# systemd-homed-activate.service is socket-activated and wakes inactive homed
+# homes (e.g. SSH into a sleeping user).
+enable systemd-homed.service
+enable systemd-homed-activate.service

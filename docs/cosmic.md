@@ -29,10 +29,11 @@ user = "cosmic-greeter"
 
 `components/operator-cosmic/mkosi.extra/etc/pam.d/cosmic-greeter`:
 ```
-auth       include     system-auth
+auth       [default=ignore] pam_systemd_home.so
+auth       substack    system-auth
 auth       include     postlogin
 
-account    include     system-auth
+account    required    pam_permit.so
 
 password   include     system-auth
 
@@ -49,8 +50,11 @@ Key details:
 - `pam_gnome_keyring.so` and `pam_kwallet*` modules have been **removed**
   from both auth and session stacks — these are for user sessions, not the
   login screen
-- Standard classic passwd authentication via `pam_unix.so` in
-  `system-auth` (see `docs/auth.md`)
+- Homed-aware: the sacrificial `pam_systemd_home.so` auth call absorbs
+  systemd#20619 and pre-sets `PAM_AUTHTOK` for stored-key activation, and the
+  account phase uses `pam_permit.so` because greetd's IPC conversation can't
+  handle homed's account-phase password prompt. See `docs/auth.md` for the
+  full rationale.
 
 ### Overlay note
 
@@ -60,16 +64,22 @@ The `cosmic-greeter` RPM ships its own PAM config and greetd TOML, but mkosi's `
 
 greetd's default session command is
 `/usr/lib/operator/operator-greeter-wrapper`, which counts real
-(non-wizard, uid in `[1000, 60000)`) accounts via NSS: none -> run the
+(uid in `[1000, 60000)`) accounts via NSS: none -> run the
 graphical wizard (`operator-first-setup`) inside cosmic-comp; users exist ->
-start `cosmic-greeter`.
+start `cosmic-greeter`. Homed users are visible via nss-systemd, so a homed
+admin user created by `operator-provision` counts.
 
 Before greetd, `operator-provision.service` runs
 `operator-provision run` (ConditionFirstBoot=yes). If provisioning
-credentials were supplied, it creates the admin user from them, so the
-wrapper finds a home dir and the machine boots straight into the
-greeter. Without credentials nothing is created and the graphical wizard
-handles first setup.
+credentials were supplied, it creates the admin user (a **systemd-homed**
+user on this profile) from them, so the wrapper finds a home and the machine
+boots straight into the greeter. Without credentials nothing is created and
+the graphical wizard handles first setup.
+
+The wizard (`operator-first-setup`, `components/operator-cosmic/app/`)
+collects a username + password and calls
+`sudo /usr/lib/operator/operator-provision create-user`, which creates a
+homed user. There is no `wizard` fallback account anymore.
 
 ## Missing packages
 

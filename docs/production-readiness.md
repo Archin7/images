@@ -56,9 +56,9 @@
   Either way the user sees the key and must save it.
 - Firstboot UX: `systemd-homed-firstboot.service` is disabled; base
   desktop/server profiles provision via `operator-firstboot`, the cosmic
-  profile uses the DE wizard (COSMIC) with a `wizard` fallback account
-  (classic passwd, cosmic profile only), and the gnome profile uses GDM +
-  GNOME Initial Setup (new-user mode) with no fallback account.
+  profile uses the DE wizard (COSMIC), and the gnome profile uses GDM's
+  initial-setup session running Operator's GTK wizard. All three desktop
+  profiles create **systemd-homed** users; there is no fallback account.
 - Terminal `operator-firstboot` already covers keyboard, hostname and
   timezone; the COSMIC DE wizard still only creates the user and could
   be extended to match

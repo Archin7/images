@@ -69,6 +69,8 @@ disabled` and never runs. No policy -> no unlock -> emergency.
 
 ## Password auth in COSMIC greeter
 
-First-boot COSMIC greeter login uses standard `pam_unix.so` for classic
-passwd users. No double-prompt or fallback shell issues (these were
-homed-specific and are eliminated by using classic passwd accounts).
+First-boot COSMIC greeter login goes through `pam_systemd_home.so` (homed
+users). The sacrificial auth call in the `cosmic-greeter` PAM absorbs
+systemd#20619 (first PAM prompt dropping the password) and the account phase
+uses `pam_permit.so` because greetd's IPC conversation can't handle a
+password prompt there. See docs/auth.md for the full stack.

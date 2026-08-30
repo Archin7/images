@@ -1,5 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+# systemd-homed is a desktop-family feature only. Fedora's 90-systemd.preset
+# enables it by default; preset files win by first match in lexical order, so
+# this disable (sorts before 90-systemd.preset) turns homed off everywhere and
+# the operator-desktop component's 05-operator-desktop.preset (sorts before
+# this file) re-enables it on desktop-family profiles. Server therefore never
+# runs homed and keeps classic passwd users.
+disable systemd-homed.service
+disable systemd-homed-activate.service
+
 # Make sure we have networking available.
 enable systemd-networkd.service
 enable systemd-networkd-wait-online.service

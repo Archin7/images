@@ -4,9 +4,11 @@
 Description=Operator first boot (system configuration and admin user)
 Documentation=man:operator-firstboot(1)
 ConditionFirstBoot=yes
-# /home is a btrfs subvolume on the root partition (like /var); wait for
-# root to be mounted before creating users under /home.
+# Wait for /home to be mounted (dedicated home partition on desktop-family
+# profiles, subvolume/dir on root otherwise) before creating users under it.
 After=local-fs.target
+# The engine creates homed users on desktop-family profiles; homed must be up.
+After=systemd-homed.service
 # Wait for /var/spool/mail (and other /var dirs) so useradd's mailbox
 # creation doesn't warn about a missing parent directory.
 After=systemd-tmpfiles-setup.service

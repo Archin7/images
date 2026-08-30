@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The Operator GTK first-setup wizard runs as GDM's dynamically-allocated
+# `gnome-initial-setup` user; let it drive the shared provisioning engine
+# without a password prompt.
+gnome-initial-setup ALL=(root) NOPASSWD: /usr/lib/operator/operator-provision

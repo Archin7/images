@@ -5,15 +5,29 @@ todo:
 • firstboot: when asking for hostname, preselect default hostname
 • gnome: verify gnome-software actually launches in a real user session
   (Flatpak-only, no dnf5 daemon) — mechanism is standard, untested in VM
-• gnome: confirm GDM user listing + login works after operator-provision
-  creates the user (accountsservice caching) on real display hardware
+• gnome: confirm the new GTK wizard's interactive flow end-to-end on real
+  display hardware (VNC input automation couldn't be driven headlessly —
+  the session, rendering, and the sudo→engine→homed create path are all
+  verified, the GUI click-through is not)
+• gnome: confirm GDM homed user listing + login + suspend secure-locking
+  on real display hardware (accountsservice homed support should handle it)
 • gnome: consider GDM logo/themability branding (custom.conf) once the
   rest is proven
+• gnome: a second/future setup wizard running in the first user session
+  (post-account pages like locale/keyboard/timezone) — account-only today
 
 done:
-• gnome: interactive first boot (no users) boots into gnome-initial-setup
-  new-user mode via GDM; credentialed first boot provisions via
-  operator-provision and lands on the login screen [verified in VM]
+• homed refactor: desktop-family profiles (desktop/cosmic/gnome) now create
+  systemd-homed users (D-Bus CreateHome via operator-provision) with per-user
+  LUKS homes on a dedicated home partition (50-home.conf in operator-desktop);
+  server stays classic passwd and never runs systemd-homed
+  [verified in VM on all three desktop profiles; smoke tests green]
+• gnome: gnome-initial-setup removed and replaced with Operator's own
+  GTK4/libadwaita wizard that runs through GDM's initial-setup session and
+  creates homed users [session launch + rendering + create path verified in VM]
+• gnome: interactive first boot (no users) boots into the initial-setup
+  session; credentialed first boot provisions via operator-provision and
+  lands on the login screen [verified in VM]
 • gnome: dnf5/rpm strip no longer cascades into removing the desktop
   (postinst now uses rpm -e --nodeps; gnome-software kept, Flatpak-only)
 • firstboot: NSS real-user check no longer counts nobody (uid 65534) or

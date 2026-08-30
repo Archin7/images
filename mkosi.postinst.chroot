@@ -4,6 +4,11 @@ set -e
 
 if command -v authselect >/dev/null; then
     authselect select local
+    # pam_systemd_home in the auth/account/password/session phases. On the
+    # server profile systemd-homed is disabled (see
+    # 99-operator.preset) so the module is inert there; classic passwd users
+    # keep authenticating via pam_unix either way.
+    authselect enable-feature with-systemd-homed
 fi
 
 # Lock root. Users gain admin via sudo (users are added to wheel).

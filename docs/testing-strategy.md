@@ -70,11 +70,10 @@ filesystem and `sudo /usr/lib/operator/operator-provision create-user`.
   password / confirm) with live zxcvbn feedback and a submit button that
   stays grayed out until everything validates
 - Username rules: format `^[a-z_][a-z0-9_-]*$`, must not be reserved
-  (`root`, `operator`, `wizard`), already in /etc/passwd, or an existing
+  (`root`, `operator`), already in /etc/passwd, or an existing
   /home directory
 - Password rules: at least 8 characters and zxcvbn score >= 3
-- Skips (exits 0) when a non-wizard user already exists in /home
-- Creating a user locks the `wizard` account (`passwd -l wizard`)
+- Skips (exits 0) when a real user already exists
 - Setting /etc/locale.conf replaces the factory symlink into read-only
   /usr rather than writing through it
 - `operator-firstboot.service` is enabled by the base preset and disabled
@@ -90,11 +89,11 @@ filesystem and `sudo /usr/lib/operator/operator-provision create-user`.
 
 ### System presets — service enablement
 
-- `operator-create-wizard.service` is **not** enabled by any base preset;
-  it is only enabled by `00-operator-cosmic.preset` in the cosmic
-  profile. Verify a base build has no `wizard` account and a cosmic build
-  has it at first boot. The gnome profile disables it too (and does not
-  ship the unit).
+- `systemd-homed.service` is disabled everywhere by `10-operator-core.preset`
+  (operator-core) and re-enabled only on desktop-family profiles by
+  `05-operator-desktop.preset` (operator-desktop). Verify a server build
+  has homed disabled and no home partition, and desktop/cosmic/gnome builds
+  have it active with a `home` partition.
 - `operator-firstboot.service` is enabled by
   `20-operator-firstboot.preset` (firstboot component) and disabled by
   `00-operator-cosmic.preset` / `00-operator-gnome.preset`

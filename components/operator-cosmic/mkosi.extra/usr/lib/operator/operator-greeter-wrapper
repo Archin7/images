@@ -1,9 +1,11 @@
 #!/bin/sh
-# Count real (non-wizard) users. The uid range excludes nobody (65534) and
-# systemd dynamic users (>= 61184), which would otherwise always match and
-# hide the first-setup wizard.
-COUNT=$(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 && $1 != "wizard"' | wc -l)
-echo "operator-greeter-wrapper: found $COUNT non-wizard users" >>/tmp/operator-greeter-wrapper.log 2>&1
+# Count real users. The uid range excludes nobody (65534) and systemd
+# dynamic users (>= 61184), which would otherwise always match and hide the
+# first-setup wizard. Homed users show up here via nss-systemd even while
+# their home is inactive, so a machine whose admin user was created by
+# operator-provision lands on the greeter, not the wizard.
+COUNT=$(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000' | wc -l)
+echo "operator-greeter-wrapper: found $COUNT real users" >>/tmp/operator-greeter-wrapper.log 2>&1
 
 if [ "$COUNT" -gt 0 ]; then
     echo "operator-greeter-wrapper: users found, starting greeter" >>/tmp/operator-greeter-wrapper.log 2>&1

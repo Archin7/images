@@ -18,13 +18,11 @@ components/operator-cosmic/
   mkosi.extra/                      # overlay applied onto the image
     etc/
       greetd/cosmic-greeter.toml    # greeter config
-      pam.d/cosmic-greeter          # PAM service
+      pam.d/cosmic-greeter          # PAM service (homed-aware)
       sudoers.d/operator-first-setup  # sudoers rule for cosmic-greeter
     usr/lib/operator/
       operator-first-setup          # staged binary (gitignored)
       operator-greeter-wrapper      # greetd default_session script
-    usr/bin/operator-create-wizard  # bootstrap-account creator
-    usr/lib/systemd/...             # operator-create-wizard.service, preset
     usr/share/...                   # desktop file, metainfo, icon
 ```
 
@@ -68,12 +66,13 @@ Include=
 
 Two approaches exist depending on whether the DE ships its own setup flow:
 
-- **Ship the DE's own wizard** (what the gnome profile does): install the DE's
-  first-setup package (`gnome-initial-setup`) and let the display manager run
-  it in its first-boot mode (GDM new-user mode). Add the integration bits to a
-  small component (`components/operator-gnome`): a preset that enables
-  GDM/`operator-provision`/recovery-enroll and disables the terminal wizard,
-  plus any vendor page config. See docs/gnome.md.
+- **Write a GTK/libadwaita wizard** (the gnome approach): `components/operator-gnome`
+  ships a Rust GTK4 wizard that GDM runs in its initial-setup session. GDM
+  probes for `/usr/share/gnome-session/sessions/gnome-initial-setup.session`
+  (that exact filename) and launches it when no accounts exist; the component
+  provides that session, the shell `initial-setup` mode json, the systemd user
+  unit that runs the wizard, the `gnome-initial-setup` sysusers group, and a
+  sudoers rule. See docs/gnome.md.
 - **Write a Rust wizard** (the cosmic approach): copy the crate and wire the
   DE integration files into a new component:
 

@@ -1,8 +1,12 @@
 #%PAM-1.0
-auth       include     system-auth
+# Absorb the first homed activation failure (systemd#20619).
+# Also sets PAM_AUTHTOK to empty string, which triggers stored-key
+# activation in the session phase — avoiding the fallback shell.
+auth       [default=ignore] pam_systemd_home.so
+auth       substack    system-auth
 auth       include     postlogin
 
-account    include     system-auth
+account    required    pam_permit.so
 
 password   include     system-auth
 
