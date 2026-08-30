@@ -68,7 +68,9 @@ sudo /usr/lib/operator/operator-provision create-user <user> <password>
 ```
 
 allowed by `/etc/sudoers.d/operator-gnome-first-setup` for the
-`gnome-initial-setup` user, which creates a **systemd-homed** user. When the
+`gnome-initial-setup` user, which creates a **systemd-homed** user (and
+registers it with AccountsService via `Accounts.CacheUser`, so GDM stops
+running initial-setup and boots to the login screen). When the
 wizard exits, the session shuts down (`gnome-session-ctl --shutdown` in the
 unit's `ExecStopPost`) and GDM re-evaluates: a user now exists, so it boots
 to the login screen.

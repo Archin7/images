@@ -88,6 +88,27 @@ fn hash_password(plaintext: &str) -> io::Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
+/// Register a homed user with accountsservice (`Accounts.CacheUser`) so
+/// GDM's `ListCachedUsers` — and therefore its `wants_initial_setup` check —
+/// sees it. Homed users are not in /etc/passwd, and accountsservice does not
+/// auto-cache them, so without this GDM keeps launching initial-setup even
+/// after a real admin user exists. The cache persists in
+/// /var/lib/AccountsService/users/ and the call is idempotent.
+fn cache_accounts_user(username: &str) -> io::Result<()> {
+    run_ok(
+        "busctl",
+        &[
+            "call",
+            "org.freedesktop.Accounts",
+            "/org/freedesktop/Accounts",
+            "org.freedesktop.Accounts",
+            "CacheUser",
+            "s",
+            username,
+        ],
+    )
+}
+
 /// Create a homed user. `secret` is the plaintext password (or, with
 /// `hashed`, a crypt(3) hash); the record shape mirrors the old cosmic
 /// wizard's CreateHome call. JSON is built with `jq` (present in the image)
@@ -95,6 +116,7 @@ fn hash_password(plaintext: &str) -> io::Result<String> {
 /// (systemd) to keep the crate dependency-free beyond libc.
 fn create_homed_user(username: &str, secret: &str, hashed: bool) -> io::Result<()> {
     if user_exists(username) {
+        cache_accounts_user(username)?;
         return Ok(());
     }
     let hash = if hashed {
@@ -146,6 +168,10 @@ fn create_homed_user(username: &str, secret: &str, hashed: bool) -> io::Result<(
     if !hashed {
         activate_homed_home_with_password(username, secret)?;
     }
+
+    // Make the new user visible to GDM's initial-setup check immediately
+    // (the interactive wizard path runs while GDM is already up).
+    cache_accounts_user(username)?;
     Ok(())
 }
 

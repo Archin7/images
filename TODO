@@ -17,6 +17,11 @@ todo:
   (post-account pages like locale/keyboard/timezone) — account-only today
 
 done:
+• gnome: wizard no longer strands the machine on a blank display and
+  re-runs initial-setup — the engine now calls Accounts.CacheUser after
+  CreateHome so GDM's wants_initial_setup sees the homed user and boots to
+  the login screen [reproduced the blank-tty loop in VM, fixed, verified:
+  gnome-shell --mode=gdm greeter starts after the wizard exits]
 • homed refactor: desktop-family profiles (desktop/cosmic/gnome) now create
   systemd-homed users (D-Bus CreateHome via operator-provision) with per-user
   LUKS homes on a dedicated home partition (50-home.conf in operator-desktop);

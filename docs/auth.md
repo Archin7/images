@@ -51,6 +51,13 @@ it).
   right after (when the caller passed plaintext) so SSH keys can be written
   into the mounted home; `install-ssh-keys` tries an empty-secret
   `ActivateHome` on re-runs if the home went back to sleep.
+- **AccountsService**: homed users are not in `/etc/passwd`, so
+  accountsservice does not auto-cache them and GDM's `wants_initial_setup`
+  would keep firing (re-launching the initial-setup session even after a
+  real admin user exists). The engine therefore calls
+  `Accounts.CacheUser` right after `CreateHome` (and on the already-exists
+  path), which persists the user in `/var/lib/AccountsService/users/` and
+  lets GDM boot straight to the login screen.
 - **Authentication**: `pam_systemd_home.so` (via the authselect
   `with-systemd-homed` feature) unlocks the home at login. GDM handles homed
   users natively, including secure locking (home re-encrypted, key evicted)
