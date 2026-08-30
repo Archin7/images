@@ -15,6 +15,12 @@
   fancy/clever tooling. If a plain tool does the job, use it.
 - When writing config or code, **ALWAYS TEST IT BEFORE CLAIMING IT WORKS**
 - When debugging a problem, always make sure to gather as much telemetry as possible before solving
+- When a user reports a symptom, NEVER assume they haven't tried the obvious
+  fix, and never offer the obvious fix as your primary answer. The user is
+  technically competent and has already tried the simple thing. Before
+  answering, run a premortem: "what if the user already did [X] and it still
+  doesn't work?" — then diagnose from there (telemetry first), and only
+  mention the obvious fix in passing, if at all.
 - Don't use `tail` to truncate the result of a command unless you are also logging it elsewhere (you should do it almost always in `.agent-notes/`)
 - If you expect a process (eg `scripts/build`) to have a lot of output, pipe it to a file and tail it. This is for context pollution reasons. **At most, tail the last 100 lines, then if you require any further information look inside the file.**
 - **NEVER EVER RUN pkill -f** if you are OpenCode. This is because that will kill your own tool process.
