@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SSH into running VM (vsock).
-#
-# POTENTIALLY DANGEROUS: "mkosi ssh" connects to whatever the mkosi state
-# file points at, which may be the host rather than the VM. Always pass the
-# remote command as ONE quoted argument and verify the target before running
-# anything mutating. The "$@" forwarding below guarantees shell
-# metacharacters in the remote command are NEVER evaluated by the host shell.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

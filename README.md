@@ -50,7 +50,7 @@ The generated image is at
 ```sh
 scripts/vm          # serial console
 scripts/vnc         # VNC with virtio GPU
-scripts/ssh         # SSH via vsock (POTENTIALLY DANGEROUS, see AGENTS.md)
+scripts/ssh         # SSH into the running VM via vsock (mkosi ssh)
 ```
 
 The build is configured in `mkosi.conf`. Profile-specific configs are in
@@ -135,7 +135,7 @@ Install with `uv sync`.
 | `scripts/distclean` | Clean everything (`uv run mkosi -f clean && rm -rf mkosi.cache/`) |
 | `scripts/vm` | Boot via serial console |
 | `scripts/vnc` | Boot with VNC on `:0` (`-vga virtio`) |
-| `scripts/ssh` | SSH into running VM (POTENTIALLY DANGEROUS, see AGENTS.md) |
+| `scripts/ssh` | SSH into the running VM via vsock (mkosi ssh) |
 | `scripts/update` | Update installed system via `mkosi sysupdate` (host-side) |
 | `scripts/serve-updates` | Serve update artifacts over HTTP for dev OTA |
 | `scripts/sign-updates` | Sign the update manifest (SHA256SUMS + .gpg) |

@@ -47,11 +47,9 @@ For example, here are some failure cases:
 - `scripts/shell` - boot shell in image
 - `scripts/run <cmd>` - run a command inside the image
 - `scripts/update` - update installed system via sysupdate
-- **`scripts/ssh` - POTENTIALLY DANGEROUS DO NOT USE** - wraps `mkosi ssh`,
-  which connects to whatever the mkosi state file points at and has been
-  known to land on the host instead of the VM. If you must use it, pass the
-  remote command as ONE quoted argument; `"$@"` forwarding means shell
-  metacharacters are never evaluated by the host shell.
+- `scripts/ssh` - SSH into the running VM (vsock) via `mkosi ssh`. Pass the
+  remote command as one quoted argument (metacharacters are evaluated by the
+  remote shell, never the host).
 - `scripts/clean` - clean build artifacts
 - `scripts/clean-setup` - clean just the staged wizard binaries
 - `scripts/distclean` - clean everything (cache + Rust target dir)
