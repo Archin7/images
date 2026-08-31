@@ -19,4 +19,5 @@ uv run shellcheck -S warning \
     scripts/sign-updates scripts/spice scripts/summary scripts/test scripts/update \
     scripts/vm scripts/vnc \
     components/operator-cosmic/mkosi.extra/usr/lib/operator/operator-greeter-wrapper \
-    components/operator-core/mkosi.extra/usr/bin/operator-luks-recovery-enroll
+    components/operator-core/mkosi.extra/usr/bin/operator-luks-recovery-enroll \
+    components/operator-desktop/mkosi.extra/usr/lib/operator/operator-install-default-flatpaks.sh

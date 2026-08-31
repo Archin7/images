@@ -9,3 +9,7 @@
 # homes (e.g. SSH into a sleeping user).
 enable systemd-homed.service
 enable systemd-homed-activate.service
+
+# Install the default Flatpak apps (currently the Epiphany browser) on the
+# very first boot, non-blocking.
+enable operator-default-flatpaks.service
