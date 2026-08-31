@@ -1,20 +1,25 @@
 # GNOME desktop integration
 
 The `gnome` profile is Operator's second desktop environment, alongside
-`cosmic`. It is built from Fedora's `@gnome-desktop` package group and uses
-**GDM** as the display manager and Operator's own **GTK4/libadwaita
+`cosmic`. It installs GNOME's packages directly (no Fedora comps group) and
+uses **GDM** as the display manager and Operator's own **GTK4/libadwaita
 first-setup wizard** as the first-boot experience.
 
 ## Packages
 
-`mkosi.profiles/gnome/mkosi.conf` installs `@gnome-desktop` (which pulls in
-`gdm`, `gnome-shell`, `gnome-session-wayland-session`,
-`gnome-control-center`, `gnome-settings-daemon`, `gnome-software`, `nautilus`,
-`ptyxis`, `yelp` and the GNOME app set). The heavyweight apps from the group's
-default set (`gnome-boxes`, `gnome-classic-session`, `gnome-maps`,
-`gnome-remote-desktop`, `gnome-user-share`, `gnome-weather`, `rygel`) are
-removed via `RemovePackages=`, following the same lean-defaults policy as
-cosmic.
+`mkosi.profiles/gnome/mkosi.conf` installs the GNOME desktop as an explicit
+package list instead of Fedora's `@gnome-desktop` comps group: `gdm`,
+`gnome-shell`, `gnome-session-wayland-session`, `gnome-settings-daemon`,
+`gnome-control-center`, `gnome-software`, `nautilus`, `ptyxis`, `yelp`,
+`gnome-text-editor`, plus `dconf`, `gnome-backgrounds`, `gnome-bluetooth`,
+`gnome-keyring`, `xdg-desktop-portal-gnome` and `adwaita-icon-theme`. Hard
+deps (mutter, gjs, gnome-online-accounts, tracker/tinysparql) resolve
+automatically.
+
+Skipping the comps group keeps the desktop straight-up upstream: the Fedora
+default app pile (calculator, calendar, maps, weather, …), the Fedora shell
+extensions and `fedora-logos` branding are never installed. Extra apps come
+from Flathub, following the same lean-defaults policy as cosmic.
 
 **`gnome-initial-setup` is deliberately not installed.** GIS on GNOME 48
 cannot create systemd-homed users (that landed in GIS 51 / Fedora 45), so it
@@ -39,6 +44,13 @@ GDM (the standard GNOME display manager) replaces greetd on this profile.
   packaged `/etc/gdm/custom.conf` (and the whole directory) is factory-symlinked.
 - GDM runs on VT1 and is Wayland-only on GNOME 50, matching the virtio-gpu
   setup used by `scripts/vnc`.
+- **Login-screen branding**: Fedora's `gdm` package hard-requires
+  `fedora-logos` and ships a gsettings override pointing the login screen at
+  `/usr/share/pixmaps/fedora-gdm-logo.png`. operator-gnome replaces that
+  override (`usr/share/glib-2.0/schemas/org.gnome.login-screen.gschema.override`)
+  with the logo unset, and `mkosi.postinst.chroot` erases `fedora-logos`
+  everywhere. The component overlays land before the postinst reruns
+  `glib-compile-schemas`, so the override takes effect.
 
 ## First boot: the Operator GTK first-setup wizard
 
@@ -90,6 +102,8 @@ All the scaffolding lives in `components/operator-gnome/mkosi.extra`:
 | `usr/lib/sysusers.d/gnome-initial-setup.conf` | `gnome-initial-setup` group |
 | `etc/sudoers.d/operator-gnome-first-setup` | NOPASSWD engine access for the wizard |
 | `usr/libexec/operator-gnome-first-setup` | The wizard binary (staged by `scripts/setup`) |
+| `usr/share/glib-2.0/schemas/org.gnome.login-screen.gschema.override` | Drops the Fedora GDM login-screen logo (replaces the one Fedora's gdm ships) |
+| `usr/share/glib-2.0/schemas/org.gnome.software-fedora.gschema.override` | Points gnome-software at Flathub instead of Fedora's repos (replaces Fedora's override) |
 
 ## Credential-driven provisioning
 

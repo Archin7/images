@@ -58,6 +58,19 @@ for pkg in $pkgmgr_stack; do
         rpm -e --nodeps "$pkg"
     fi
 done
+
+# gdm hard-requires fedora-logos, so Fedora's logo pixmaps (and the GDM
+# login-screen logo they feed) land in the desktop image. Erase the package
+# and its httpd sibling here, before rpm itself is dropped below — the
+# dangling Requires on gdm is harmless. The gsettings override that pointed
+# the login screen at the logo is replaced by the operator-gnome component.
+if rpm -q fedora-logos >/dev/null 2>&1; then
+    rpm -e --nodeps fedora-logos
+fi
+if rpm -q fedora-logos-httpd >/dev/null 2>&1; then
+    rpm -e --nodeps fedora-logos-httpd
+fi
+
 # rpm-libs is the library the rpm binary runs on and rpm-sequoia is the
 # crypto backend librpm loads at startup, so all three are erased in one final
 # transaction while the running rpm process still has them mapped. They must
@@ -134,4 +147,10 @@ cat >/usr/lib/issue <<EOF
 
 EOF
 
-
+# Recompile gsettings schemas so the component overlays' gschema overrides
+# (e.g. the GDM login-screen logo drop in operator-gnome) take effect — the
+# packages' own %post glib-compile-schemas ran before mkosi applied the
+# overlays.
+if command -v glib-compile-schemas >/dev/null; then
+    glib-compile-schemas /usr/share/glib-2.0/schemas
+fi

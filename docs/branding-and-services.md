@@ -76,6 +76,29 @@ The `00-` prefix makes it sort before `bash-color-prompt.sh`, so the
 preset `PROMPT_COLOR` it sets is honored instead of the default green.
 The prompt format (`user@host:cwd$`) is left untouched.
 
+### Desktop (GDM / GNOME)
+
+Fedora's desktop packages carry branding that the base de-branding above does
+not touch:
+
+- **`fedora-logos`**: `gdm` hard-requires it, so Fedora's logo pixmaps
+  (`/usr/share/pixmaps/fedora-*`) land in every desktop image. The postinst
+  erases `fedora-logos` and `fedora-logos-httpd` with `rpm -e --nodeps`
+  (same pattern as the dnf5/rpm removal); the dangling `Requires` on gdm is
+  harmless.
+- **GDM login-screen logo**: Fedora's `gdm` ships a gsettings override
+  (`org.gnome.login-screen.gschema.override`) setting
+  `logo='/usr/share/pixmaps/fedora-gdm-logo.png'`. operator-gnome replaces it
+  with the logo unset.
+- **gnome-software**: Fedora's package ships
+  `org.gnome.software-fedora.gschema.override`, which lists Fedora's RPM and
+  Flatpak repos as official. operator-gnome replaces it with Flathub only,
+  matching the image's Flatpak-only app model.
+
+Both override files live in the operator-gnome component tree, so they are in
+place before the postinst reruns `glib-compile-schemas` (the packages' own
+`%post` compile step runs before mkosi applies the component overlays).
+
 ### What is deliberately kept Fedora
 
 - `ID_LIKE="fedora"` in the root os-release, and `ID="fedora"` in the
