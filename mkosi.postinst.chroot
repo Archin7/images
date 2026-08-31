@@ -91,6 +91,36 @@ rm -rf /etc/yum.repos.d
 rm -f /usr/lib/systemd/system/flatpak-add-fedora-repos.service
 sed --in-place '/flatpak-add-fedora-repos.service/d' /usr/lib/systemd/system-preset/90-default.preset
 
+# Ship a browser by default on desktop-family profiles. /var is recreated
+# fresh on first boot (the root partition is FactoryReset by repart), so a
+# flatpak can't simply be installed at build time — its state would be thrown
+# away. Instead, build single-file flatpak bundles (GNOME Web / Epiphany plus
+# its runtimes) into the signed /usr image; a first-boot service
+# (operator-default-flatpaks.service) activates them into /var/lib/flatpak
+# offline, so the browser is present before any network exists. flatpak
+# build-bundle only reads refs from refs/heads, so the remote refs are copied
+# over first. The per-build flathub download is the cost of shipping a default
+# browser; server builds (no flathub repo file) skip this entirely.
+if command -v flatpak >/dev/null 2>&1 && [[ -f /usr/share/flatpak/remotes.d/flathub.flatpakrepo ]]; then
+    flatpak remote-add --if-not-exists flathub /usr/share/flatpak/remotes.d/flathub.flatpakrepo
+    flatpak install --system --noninteractive --assumeyes flathub org.gnome.Epiphany
+
+    # Derive the branch of each ref rather than hardcoding it, so the bundles
+    # track whatever Flathub currently ships. `--columns=ref` prints short
+    # refs (name/arch/branch); skip the GL `-extra` variant and the Locale
+    # extensions.
+    platform_branch=$(flatpak list --system --columns=ref --all | awk -F/ '/^org\.gnome\.Platform\// {print $NF; exit}')
+    gl_branch=$(flatpak list --system --columns=ref --all | awk -F/ '/^org\.freedesktop\.Platform\.GL\.default\// && $NF !~ /-extra$/ {print $NF; exit}')
+    app_branch=$(flatpak list --system --columns=ref --all | awk -F/ '/^org\.gnome\.Epiphany\// {print $NF; exit}')
+
+    mkdir -p /usr/share/operator /var/lib/flatpak/repo/refs/heads
+    cp -r /var/lib/flatpak/repo/refs/remotes/flathub/. /var/lib/flatpak/repo/refs/heads/
+    flatpak build-bundle --runtime /var/lib/flatpak/repo /usr/share/operator/org.gnome.Platform.flatpak org.gnome.Platform "$platform_branch"
+    flatpak build-bundle --runtime /var/lib/flatpak/repo /usr/share/operator/org.freedesktop.Platform.GL.default.flatpak org.freedesktop.Platform.GL.default "$gl_branch"
+    flatpak build-bundle /var/lib/flatpak/repo /usr/share/operator/org.gnome.Epiphany.flatpak org.gnome.Epiphany "$app_branch"
+    rm -rf /var/lib/flatpak
+fi
+
 # Fedora disables the userdb ssh dropin by default, but helpfully leaves it available in
 # the package so that we can just symlink it to a name that will be picked up by systemd-tmpfiles.
 if [[ -f /usr/lib/tmpfiles.d/20-systemd-userdb.conf.example ]]; then

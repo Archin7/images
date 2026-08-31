@@ -15,10 +15,11 @@ To install software, users can go through one of three main methods:
 2. Installing it within a `systemd-nspawn` container
 3. Extending the system directly using `systemd-sysext`
 
-Desktop profiles ship **GNOME Web (Epiphany)** as the default browser,
-installed as a *system Flatpak* on first boot. It is a normal, removable
-Flatpak (`flatpak uninstall org.gnome.Epiphany`), not something baked into the
-immutable system image.
+Desktop profiles ship **GNOME Web (Epiphany)** as the default browser. It is
+baked into the signed system image as an offline flatpak bundle and activated
+into `/var/lib/flatpak` on first boot (no network needed), so it is present
+from the first login. It remains a normal, removable system Flatpak
+(`flatpak uninstall org.gnome.Epiphany`) that updates via `flatpak update`.
 
 ## Principles
 

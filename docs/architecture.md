@@ -61,9 +61,10 @@ components/
   operator-desktop/    # desktop profile extras: the dedicated home partition
                        #   (50-home.conf), systemd-homed enablement
                        #   (05-operator-desktop.preset), NetworkManager,
-                       #   network-online-mask, and the first-boot default
-                       #   Flatpak apps service (operator-default-flatpaks,
-                       #   installs the Epiphany browser)
+                       #   network-online-mask, and the first-boot activation
+                       #   of the default flatpak apps (operator-default-flatpaks
+                       #   — installs the Epiphany browser offline from bundles
+                       #   baked into the image by the postinst)
   operator-cosmic/     # COSMIC DE first-setup wizard (app/ crate + greetd/pam/
                        #   sudoers tree)
   operator-gnome/      # GNOME DE integration: GDM + a GTK4/libadwaita

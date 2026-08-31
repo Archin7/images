@@ -1,16 +1,14 @@
 [Unit]
 Description=Install default Flatpak applications
 ConditionFirstBoot=yes
-Wants=network-online.target
-After=network-online.target
 
 [Service]
 Type=oneshot
-# Run the actual install in a transient unit so it never blocks first boot:
-# the unit completes immediately and the browser shows up (and is usable)
-# once the download finishes. Logs land in the journal under
-# operator-default-flatpaks-install.service.
-ExecStart=/bin/systemd-run --no-block --unit=operator-default-flatpaks-install /usr/lib/operator/operator-install-default-flatpaks.sh
+ExecStart=/usr/lib/operator/operator-install-default-flatpaks.sh
+# The install is offline (local bundles in the signed /usr image), but retry
+# within the boot if it fails for any reason.
+Restart=on-failure
+RestartSec=10
 
 [Install]
 WantedBy=multi-user.target
