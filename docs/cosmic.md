@@ -1,5 +1,9 @@
 # COSMIC desktop integration
 
+> **Status: experimental.** COSMIC builds and boots but is not yet fully
+> supported. Operator's supported desktop is GNOME (see `docs/gnome.md`);
+> COSMIC work happens here but lags behind and may be rough around the edges.
+
 ## Greeter (login screen)
 
 COSMIC uses **greetd** as the greeter daemon, not GDM or SDDM.

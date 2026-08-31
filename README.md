@@ -15,6 +15,11 @@ To install software, users can go through one of three main methods:
 2. Installing it within a `systemd-nspawn` container
 3. Extending the system directly using `systemd-sysext`
 
+Desktop profiles ship **GNOME Web (Epiphany)** as the default browser,
+installed as a *system Flatpak* on first boot. It is a normal, removable
+Flatpak (`flatpak uninstall org.gnome.Epiphany`), not something baked into the
+immutable system image.
+
 ## Principles
 
 1. Forgiving. If a competent administrator accidentally bricks their Operator
@@ -77,6 +82,11 @@ UI).
 
 ### COSMIC desktop
 
+> **Experimental.** COSMIC is not yet fully supported. It builds and boots,
+> but the supported desktop is **GNOME** for now — expect rough edges, missing
+> features and bugs here, and know that new desktop work lands on the GNOME
+> profile first.
+
 To build with the COSMIC desktop, enable the `desktop` and `cosmic` profiles in
 `mkosi.local.conf` and add the COSMIC repository:
 
@@ -98,6 +108,9 @@ first-boot flow.
 If you get stuck at "authenticating...", see `docs/known-issues.md`.
 
 ### GNOME desktop
+
+> GNOME is Operator's fully-supported desktop. The COSMIC profile builds but is
+> experimental — see the COSMIC section above.
 
 To build with the GNOME desktop, enable the `desktop` and `gnome` profiles
 in `mkosi.local.conf`:

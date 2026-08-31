@@ -29,8 +29,8 @@ Profiles=desktop,cosmic
 | Profile | Location | Purpose |
 |---------|----------|---------|
 | `desktop` | `mkosi.profiles/desktop/` | Base desktop packages (pipewire, bluez, xdg-desktop-portal, NetworkManager, Flathub remote) |
-| `cosmic` | `mkosi.profiles/cosmic/` | COSMIC DE packages; includes `components/operator-cosmic` |
-| `gnome` | `mkosi.profiles/gnome/` | GNOME DE packages (GDM + GNOME Initial Setup); includes `components/operator-gnome` |
+| `cosmic` | `mkosi.profiles/cosmic/` | COSMIC DE packages (experimental); includes `components/operator-cosmic` |
+| `gnome` | `mkosi.profiles/gnome/` | GNOME DE packages (the supported desktop); includes `components/operator-gnome` |
 | `devel` | `mkosi.profiles/devel/` | Dev build profile: points OTA updates at the local dev server |
 | `server` | `mkosi.profiles/server/` | Server variant marker: no DE extras beyond the base image |
 
@@ -61,7 +61,9 @@ components/
   operator-desktop/    # desktop profile extras: the dedicated home partition
                        #   (50-home.conf), systemd-homed enablement
                        #   (05-operator-desktop.preset), NetworkManager,
-                       #   network-online-mask
+                       #   network-online-mask, and the first-boot default
+                       #   Flatpak apps service (operator-default-flatpaks,
+                       #   installs the Epiphany browser)
   operator-cosmic/     # COSMIC DE first-setup wizard (app/ crate + greetd/pam/
                        #   sudoers tree)
   operator-gnome/      # GNOME DE integration: GDM + a GTK4/libadwaita
