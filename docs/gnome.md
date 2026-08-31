@@ -95,7 +95,7 @@ All the scaffolding lives in `components/operator-gnome/mkosi.extra`:
 | File | Purpose |
 |------|---------|
 | `usr/share/gnome-session/sessions/gnome-initial-setup.session` | Kiosk session definition; also GDM's trigger |
-| `usr/lib/systemd/user/gnome-initial-setup.session.conf` | Session unit requires the shell-initial-setup + wizard services |
+| `usr/lib/systemd/user/gnome-session@gnome-initial-setup.target.d/gnome-initial-setup.conf` | Session-target drop-in: requires the shell-initial-setup + wizard services (mirrors the one Fedora's gnome-initial-setup ships) |
 | `usr/lib/systemd/user/gnome-initial-setup.service` | Runs the wizard; `ExecStopPost=systemctl --user exit` (tear the session down at once) |
 | `usr/lib/systemd/user/gnome-session-manager@gnome-initial-setup.service.d/stop-timeout.conf` | Bounds the session manager's stop to 2s (its graceful logout can hang on the lost compositor) |
 | `usr/share/gnome-shell/modes/initial-setup.json` | gnome-shell session-mode config |
