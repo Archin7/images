@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Install Operator onto a disk by flashing the production image baked into
-# this live image as /install/operator.raw.
+# this live image as /usr/install/operator.raw.
 #
 # This is "flash image + first boot" (see docs/install-flow.md): the target
 # disk receives the pristine production .raw byte-for-byte (ESP + signed
@@ -11,7 +11,7 @@
 # mode, no installer).
 set -euo pipefail
 
-PAYLOAD="/install/operator.raw"
+PAYLOAD="/usr/install/operator.raw"
 
 usage() {
     cat <<'EOF'

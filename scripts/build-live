@@ -6,7 +6,7 @@
 #   1. Build the production image (using the profiles in mkosi.local.conf).
 #   2. Stage its .raw as the payload (mkosi.profiles/live/mkosi.extra/
 #      install/operator.raw) and build the live image with the `live` profile
-#      only, so it bakes the production image in as /install/operator.raw.
+#      only, so it bakes the production image in as /usr/install/operator.raw.
 #
 # Output: mkosi.output/Operator-Live_<version>_<arch>.raw
 set -euo pipefail
@@ -25,7 +25,7 @@ if [ -z "$PROD_RAW" ]; then
 fi
 echo "  => payload: $PROD_RAW"
 
-PAYLOAD="mkosi.profiles/live/mkosi.extra/install/operator.raw"
+PAYLOAD="mkosi.profiles/live/mkosi.extra/usr/install/operator.raw"
 mkdir -p "$(dirname "$PAYLOAD")"
 cp -f "$PROD_RAW" "$PAYLOAD"
 echo "  => staged payload: $PAYLOAD ($(du -h "$PAYLOAD" | cut -f1))"
