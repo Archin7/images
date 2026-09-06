@@ -24,20 +24,28 @@ fi
 # Password (echo into chpasswd; this is a throwaway live account).
 echo "$LIVE_USER:$LIVE_PASS" | chpasswd
 
-# NOPASSWD sudo for the live user. Written into /etc (tmpfs) at live boot;
-# never part of the installed /usr or the target image.
+# NOPASSWD sudo for the live user. /etc is tmpfs at live boot, but
+# /etc/sudoers.d is a factory symlink into the read-only /usr — replace it
+# with a real writable dir so sudo picks up our drop-in.
+if [ -L /etc/sudoers.d ]; then
+    rm /etc/sudoers.d
+fi
 install -d -m 0755 /etc/sudoers.d
 printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$LIVE_USER" > /etc/sudoers.d/operator-live
 chmod 0440 /etc/sudoers.d/operator-live
 
 # tty autologin for the live user on the console. Write the getty drop-in
-# into /etc (tmpfs) so the stock getty@.service picks it up for tty1.
-install -d -m 0755 /etc/systemd/system/getty@tty1.service.d
-cat > /etc/systemd/system/getty@tty1.service.d/autologin.conf <<'EOF'
+# into /etc (tmpfs) so the stock getty picks it up. Applied to both the
+# regular tty getty and the serial getty so it works on the console and in
+# a headless VM alike.
+for tmpl in getty@.service.d serial-getty@.service.d; do
+    install -d -m 0755 "/etc/systemd/system/$tmpl"
+    cat > "/etc/systemd/system/$tmpl/autologin.conf" <<'EOF'
 [Service]
 ExecStart=
 ExecStart=-/sbin/agetty --autologin live --noclear %I $TERM
 EOF
+done
 
 # Make sure we land on the console.
 systemctl daemon-reload
