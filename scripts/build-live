@@ -36,3 +36,7 @@ uv run mkosi -B -f --profile= --profile=live "$@"
 echo
 echo "Live image: mkosi.output/Operator-Live_*.raw"
 echo "To test in a two-disk VM (vda=live, vdb=target): scripts/install-test"
+echo
+echo "NOTE: this build left the mkosi build history pointing at the live"
+echo "profile, so 'mkosi vm'/'scripts/vm' now boot the live image. Run"
+echo "scripts/build to build production and restore production history."

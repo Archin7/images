@@ -13,7 +13,19 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if ! ls mkosi.output/Operator-Live_*.raw >/dev/null 2>&1; then
-    echo "No live image found. Run scripts/build-live first." >&2
+    echo "No live image found. Building it now (this also builds production) ..."
+    scripts/build-live
+fi
+
+# NOTE: mkosi vm recovers the *last built* config from its history and
+# ignores CLI --profile overrides. Ensure the last build had the live
+# profile, otherwise `mkosi vm` would boot whatever was built most recently.
+if [ -f .mkosi-private/history/latest.json ] && \
+   grep -q '"live"' .mkosi-private/history/latest.json 2>/dev/null; then
+    :
+elif [ -f .mkosi-private/history/latest.json ]; then
+    echo "Error: the last build did not enable the live profile, so 'mkosi vm' would boot something else." >&2
+    echo "Run scripts/build-live first, or remove .mkosi-private/history/latest.json." >&2
     exit 1
 fi
 
@@ -26,7 +38,6 @@ echo "$TARGET" > .test-target-name
 # to vda (the live image); after operator-install flashes vdb, the next
 # reboot boots the installed system.
 uv run mkosi vm \
-    --profile= --profile=live \
     -- \
     -drive "if=none,id=target,file=$(realpath "$TARGET"),format=raw,discard=unmap" \
     -device "virtio-blk-pci,drive=target,bootindex=0"

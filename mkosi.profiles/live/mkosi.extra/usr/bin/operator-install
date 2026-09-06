@@ -78,6 +78,8 @@ done
 echo
 echo "Installing Operator from $PAYLOAD to $DISK"
 echo "  Payload size: $(du -h "$PAYLOAD" | cut -f1) ($(stat -c %s "$PAYLOAD") bytes)"
+echo "  Payload sha256: $(sha256sum "$PAYLOAD" | cut -d' ' -f1)"
+echo "  (cross-check against the SHA256SUMS of the build that produced this live image)"
 
 confirm
 
