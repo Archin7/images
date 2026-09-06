@@ -5,8 +5,9 @@
 # Two-stage build:
 #   1. Build the production image (using the profiles in mkosi.local.conf).
 #   2. Stage its .raw as the payload (mkosi.profiles/live/mkosi.extra/
-#      install/operator.raw) and build the live image with the `live` profile
-#      only, so it bakes the production image in as /usr/install/operator.raw.
+#      usr/install/operator.raw) and build the live image with the `live`
+#      profile only, so it bakes the production image in as
+#      /usr/install/operator.raw.
 #
 # Output: mkosi.output/Operator-Live_<version>_<arch>.raw
 set -euo pipefail
