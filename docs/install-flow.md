@@ -15,6 +15,12 @@ itself, with keys generated locally.
 Both are the same operation. The "install flow" is really the "first
 boot flow".
 
+A convenience live installer exists on top of this: `scripts/build-live`
+produces an `Operator-Live` image that boots a live session and runs
+`operator-install`, which flashes the baked production `.raw` to a target
+disk (so the installed system is byte-identical to a normal flash). See
+[live-install.md](live-install.md).
+
 ## What ships in the image
 
 The shipped image contains only four partitions (see `mkosi.repart/`):

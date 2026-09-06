@@ -70,7 +70,7 @@ boots the installed system.
 
 ```sh
 scripts/build-live
-scripts/install-test        # then, inside the VM: sudo operator-install /dev/vdb
+scripts/install-test    # then, in the VM: sudo operator-install /dev/vdb
 ```
 
 The installer is driven interactively on the serial console (or via

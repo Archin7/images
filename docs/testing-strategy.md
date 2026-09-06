@@ -132,6 +132,16 @@ clobber `/etc/extctl`, and a stale signed extension in
 store, blocking all later merges — so both signing tests remove stale
 installs (`extctl remove ...`) and old keys before regenerating.
 
+### Live installer (end-to-end)
+
+`scripts/build-live` + `scripts/install-test` exercise the full install
+path in a two-disk VM: the live image boots on `vda` (autologin as `live`),
+`operator-install /dev/vdb` flashes the baked production `.raw` to the empty
+`vdb` (bootindex 0), and after reboot the VM boots the installed system into
+its own first boot (repart creates root/swap/home; the recovery-key prompt
+in a VM is the expected TPM behavior, not an install failure). See
+[docs/live-install.md](live-install.md).
+
 ### Boot counting
 
 - Verify UKI filename contains `+3-0` suffix after build
