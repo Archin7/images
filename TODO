@@ -1,6 +1,13 @@
 posted:
 
 todo:
+• live: build-live is a two-stage build (production then live with payload);
+  consider a single-pass live image that shares the production /usr via
+  CopyBlocks instead of baking a full .raw payload (smaller live image)
+• live: add a GUI installer (GTK) alongside the terminal operator-install
+• live: verify installed first boot on real hardware (proper TPM unseal,
+  no recovery-key prompt — the VM's transient swtpm always asks)
+• live: operator-install should verify the payload hash before flashing
 • firstboot: when asking for kbd mapping, preselect uefi firmware default
 • firstboot: when asking for hostname, preselect default hostname
 • gnome: verify gnome-software actually launches in a real user session

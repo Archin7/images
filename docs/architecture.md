@@ -33,6 +33,7 @@ Profiles=desktop,cosmic
 | `gnome` | `mkosi.profiles/gnome/` | GNOME DE packages (the supported desktop); includes `components/operator-gnome` |
 | `devel` | `mkosi.profiles/devel/` | Dev build profile: points OTA updates at the local dev server |
 | `server` | `mkosi.profiles/server/` | Server variant marker: no DE extras beyond the base image |
+| `live` | `mkosi.profiles/live/` | Live installer image (`Operator-Live`): boots a live session (autologin `live` user) that flashes the baked production `.raw` to a disk via `operator-install`. Never enabled in production builds — see docs/live-install.md |
 
 The `desktop` profile is required by `cosmic` and `gnome` (inherited).
 

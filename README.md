@@ -129,7 +129,8 @@ systemd credentials as the other profiles provision it unattended. See
 
 See `docs/` for more: [architecture](docs/architecture.md),
 [branding & services](docs/branding-and-services.md), [auth](docs/auth.md),
-[first-boot](docs/install-flow.md), [boot counting](docs/boot-counting.md),
+[first-boot](docs/install-flow.md), [live installer](docs/live-install.md),
+[boot counting](docs/boot-counting.md),
 [OTA updates](docs/ota-updates.md), [testing](docs/testing-strategy.md),
 [GNOME](docs/gnome.md), [release pinning](docs/rawhide.md).
 
@@ -147,6 +148,8 @@ Install with `uv sync`.
 | Command | Description |
 |---------|-------------|
 | `scripts/build` | Build the image (`uv run mkosi -B -f`) |
+| `scripts/build-live` | Build the production image + the live installer image (`Operator-Live`) |
+| `scripts/install-test` | Boot the live image in a two-disk VM (vda=live, vdb=target) to test `operator-install` |
 | `scripts/distclean` | Clean everything (`uv run mkosi -f clean && rm -rf mkosi.cache/`) |
 | `scripts/vm` | Boot via serial console |
 | `scripts/vnc` | Boot with VNC on `:0` (`-vga virtio`) |

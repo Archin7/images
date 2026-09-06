@@ -1,0 +1,91 @@
+# Live installer
+
+Operator can be installed from a **live image** — a bootable medium that
+loads Operator itself, then flashes a pristine production image to a target
+disk. This matches the "install = flash image + first boot" thesis from
+[install-flow.md](install-flow.md): the target receives the production `.raw`
+byte-for-byte, and everything else (root/swap/home, provisioning) happens on
+the target's own first boot.
+
+## Why a separate image
+
+The production image must never contain a live mode. mkosi UKI profiles are
+joined into the single main UKI, so a `live` profile in the production build
+would add a "Live System" boot entry to every installed system. The old
+installer (removed in commit `9b99ac5`) did exactly this and leaked a live
+boot entry + installer tooling into installed disks.
+
+Instead, `live` is a **separate build profile**:
+`mkosi.profiles/live/mkosi.conf`. It is only active when building with
+`Profiles=...,live`, so production builds (`scripts/build`) never include it.
+The live image is a distinct artifact (`Operator-Live_*.raw`).
+
+## The live image
+
+- Same signed `/usr` as any Operator image, mounted **read-only**
+  (`mount.usr=dissect`).
+- **Root on tmpfs** (`root=tmpfs`), so the live medium itself is never
+  written or re-partitioned — the USB stays pristine.
+- Boots to a tty **autologin as `live`** (password `live`, sudo NOPASSWD)
+  thanks to `operator-live-setup.service` (gated on the `operator.live`
+  cmdline marker; never runs on an installed system).
+- `systemd-repart`, the first-boot wizard, provisioning, pcrlock and
+  sysupdate are masked — none of the normal first-boot machinery runs.
+- Ships the production image as the payload at
+  `/usr/install/operator.raw`.
+
+## Installing
+
+1. Build the live image:
+   ```sh
+   scripts/build-live
+   ```
+   This builds the production image (your `mkosi.local.conf` profiles),
+   stages it as the payload, then builds the live image.
+
+2. Burn the live image to a USB drive:
+   ```sh
+   scripts/burn /dev/sdX    # with the Operator-Live .raw selected
+   ```
+
+3. Boot the machine from the USB. It loads Operator's live session and
+   drops you into an autologin shell as `live`.
+
+4. Run the installer on the target disk (e.g. `/dev/sda`):
+   ```sh
+   sudo operator-install /dev/sda
+   ```
+   It confirms, optionally clears the TPM, then dd's
+   `/usr/install/operator.raw` to the disk and reboots.
+
+5. Remove the USB. The disk boots normally through systemd-boot into the
+   first-boot wizard — a stock Operator install with no live content.
+
+## Testing in a VM
+
+`scripts/install-test` boots the live image in a two-disk VM:
+`vda` = the live image, `vdb` = an empty 40G target. `vdb` has
+`bootindex=0`, so after `operator-install /dev/vdb` and a reboot, the VM
+boots the installed system.
+
+```sh
+scripts/build-live
+scripts/install-test        # then, inside the VM: sudo operator-install /dev/vdb
+```
+
+The installer is driven interactively on the serial console (or via
+`mkosi ssh`). After the flash, `systemctl reboot` (or the installer's
+prompt) boots the installed disk.
+
+## Caveats
+
+- **mkosi build history**: `mkosi summary` / `mkosi vm` recover the *last
+  built* config from `.mkosi-private/history/latest.json`. After
+  `scripts/build-live`, `scripts/vm` boots the live image. Running
+  `scripts/build` again restores production history. `scripts/build` itself
+  never reads history, so production images are always clean.
+- **TPM in VMs**: the target's root/swap are LUKS-encrypted and TPM-bound.
+  In a VM with a transient swtpm the first boot asks for the recovery key
+  (emergency mode) because the TPM state can't unseal — this is the expected
+  secure behavior, not an install failure. On real hardware the TPM unseals
+  automatically.

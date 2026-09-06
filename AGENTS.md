@@ -47,6 +47,10 @@ For example, here are some failure cases:
 - `scripts/build-rpm` - build the extctl RPM from the `components/extctl`
   submodule and stage it into `mkosi.packages/` for image install
 - `scripts/build` - builds the image (`uv run mkosi -B -f`, runs setup first)
+- `scripts/build-live` - builds the production image, stages it as the live
+  image's payload, then builds the live installer image (`Operator-Live`)
+- `scripts/install-test` - boots the live image in a two-disk VM (vda=live,
+  vdb=empty target) to test `operator-install`
 - `scripts/vm` - boots via serial console
 - `scripts/vnc` - boots with VNC on `:0` using `-vga virtio`
 - `scripts/spice` - boots with SPICE display on port 5900
