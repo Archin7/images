@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# The live profile enables its own one-shot setup (live user + autologin).
+# operator-firstboot / provisioning / pcrlock are masked on the kernel
+# cmdline for live boots, so they are absent here anyway; keep the enable
+# explicit in case a future build drops a mask.
+enable operator-live-setup.service

@@ -1,0 +1,120 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Install Operator onto a disk by flashing the production image baked into
+# this live image as /install/operator.raw.
+#
+# This is "flash image + first boot" (see docs/install-flow.md): the target
+# disk receives the pristine production .raw byte-for-byte (ESP + signed
+# /usr + verity), and root/swap/home + provisioning all happen on the target's
+# own first boot. Because we flash the whole production image, the installed
+# system contains NONE of the live environment (no live user, no live boot
+# mode, no installer).
+set -euo pipefail
+
+PAYLOAD="/install/operator.raw"
+
+usage() {
+    cat <<'EOF'
+Usage: operator-install [options] <disk>
+
+  Options:
+    --skip-tpm-clear   Skip TPM platform clear (keep existing TPM state)
+    --poweroff         Power off instead of reboot after install
+
+  Installs Operator onto the specified disk (e.g. /dev/sda, /dev/nvme0n1).
+  WARNING: All data on the disk will be destroyed.
+
+  Example: operator-install /dev/sda
+EOF
+    exit 1
+}
+
+err() {
+    echo "Error: $*" >&2
+    exit 1
+}
+
+confirm() {
+    echo
+    echo "WARNING: This will DESTROY ALL DATA on $DISK."
+    echo "         There is no undo."
+    echo
+    read -r -p "Type uppercase YES to continue: " REPLY
+    if [ "$REPLY" != "YES" ]; then
+        echo "Aborted."
+        exit 0
+    fi
+}
+
+DISK=""
+SKIP_TPM_CLEAR=false
+POWEROFF=false
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --skip-tpm-clear)
+            SKIP_TPM_CLEAR=true
+            shift
+            ;;
+        --poweroff)
+            POWEROFF=true
+            shift
+            ;;
+        -*)
+            err "Unknown option: $1"
+            ;;
+        *)
+            [ -z "$DISK" ] || err "Unexpected argument: $1"
+            DISK="$1"
+            shift
+            ;;
+    esac
+done
+
+[ -z "$DISK" ] && usage
+[ -b "$DISK" ] || err "$DISK is not a block device."
+[ -f "$PAYLOAD" ] || err "Production image not found at $PAYLOAD (is this the live image?)"
+
+echo
+echo "Installing Operator from $PAYLOAD to $DISK"
+echo "  Payload size: $(du -h "$PAYLOAD" | cut -f1) ($(stat -c %s "$PAYLOAD") bytes)"
+
+confirm
+
+echo
+echo "==> Clearing TPM (fresh state for new install) ..."
+if $SKIP_TPM_CLEAR; then
+    echo "  => Skipped (--skip-tpm-clear)"
+else
+    tpm2_clear -c p 2>/dev/null || \
+        echo "  => TPM clear skipped (no TPM device available)"
+fi
+
+echo
+echo "==> Flashing $PAYLOAD to $DISK ..."
+# dd the whole image, then fsync. pv isn't guaranteed in the live image, so
+# report progress via status=progress (coreutils dd).
+dd if="$PAYLOAD" of="$DISK" bs=4M conv=fsync status=progress
+sync
+
+echo
+echo "==> Refreshing partition table ..."
+partprobe "$DISK" 2>/dev/null || true
+udevadm settle
+
+echo
+echo "Installation complete. The disk now holds a pristine Operator image;"
+echo "root, swap and home are created on its first boot, and the first-boot"
+echo "wizard will handle user setup."
+echo
+if $POWEROFF; then
+    echo "Remove the installation media and press Enter to power off,"
+    echo "or Ctrl-C to return to the shell."
+    read -r
+    systemctl poweroff
+else
+    echo "Remove the installation media and press Enter to reboot,"
+    echo "or Ctrl-C to return to the shell."
+    read -r
+    systemctl reboot
+fi

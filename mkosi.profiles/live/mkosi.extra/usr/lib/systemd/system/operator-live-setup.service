@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[Unit]
+Description=Operator live-session setup (live user + autologin)
+ConditionKernelCommandLine=operator.live
+DefaultDependencies=no
+After=systemd-tmpfiles-setup.service
+Before=systemd-user-sessions.service getty@tty1.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/operator-live-setup
+
+[Install]
+WantedBy=sysinit.target

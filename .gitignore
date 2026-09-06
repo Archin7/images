@@ -25,3 +25,6 @@ __pycache__/
 .test-target-*.raw
 components/operator-core/mkosi.extra/usr/share/pixmaps/operator-wordmark.bmp
 .test-target-name
+
+# Live image payload (staged by scripts/build-live, never committed)
+mkosi.profiles/live/mkosi.extra/install/operator.raw

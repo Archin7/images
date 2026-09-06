@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Build the Operator live installer image.
+#
+# Two-stage build:
+#   1. Build the production image (using the profiles in mkosi.local.conf).
+#   2. Stage its .raw as the payload (mkosi.profiles/live/mkosi.extra/
+#      install/operator.raw) and build the live image with the `live` profile
+#      only, so it bakes the production image in as /install/operator.raw.
+#
+# Output: mkosi.output/Operator-Live_<version>_<arch>.raw
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+scripts/setup
+
+echo "==> Stage 1: building production image"
+scripts/build
+
+echo "==> Locating production image"
+PROD_RAW=$(ls -1 mkosi.output/Operator_*_*.raw 2>/dev/null | head -n1 || true)
+if [ -z "$PROD_RAW" ]; then
+    echo "Error: no production image found in mkosi.output/ (run scripts/build first)." >&2
+    exit 1
+fi
+echo "  => payload: $PROD_RAW"
+
+PAYLOAD="mkosi.profiles/live/mkosi.extra/install/operator.raw"
+mkdir -p "$(dirname "$PAYLOAD")"
+cp -f "$PROD_RAW" "$PAYLOAD"
+echo "  => staged payload: $PAYLOAD ($(du -h "$PAYLOAD" | cut -f1))"
+
+echo "==> Stage 2: building live image"
+uv run mkosi -B -f --profile= --profile=live "$@"
+
+echo
+echo "Live image: mkosi.output/Operator-Live_*.raw"
+echo "To test in a two-disk VM (vda=live, vdb=target): scripts/install-test"

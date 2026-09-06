@@ -1,0 +1,43 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# One-time live-session setup: create the `live` account, set its password,
+# grant NOPASSWD sudo, and enable tty autologin. Runs at the start of a live
+# boot only (gated on the `operator.live` kernel cmdline marker by the
+# unit's ConditionKernelCommandLine). Never runs on an installed system —
+# the production image carries no `operator.live` cmdline and this tree is
+# never copied to the target.
+set -euo pipefail
+
+LIVE_USER="live"
+LIVE_PASS="live"
+
+# Idempotent: re-running a live boot must not fail on an existing account.
+if ! getent passwd "$LIVE_USER" >/dev/null; then
+    useradd \
+        --create-home \
+        --user-group \
+        --shell /bin/bash \
+        --groups wheel \
+        "$LIVE_USER"
+fi
+
+# Password (echo into chpasswd; this is a throwaway live account).
+echo "$LIVE_USER:$LIVE_PASS" | chpasswd
+
+# NOPASSWD sudo for the live user. Written into /etc (tmpfs) at live boot;
+# never part of the installed /usr or the target image.
+install -d -m 0755 /etc/sudoers.d
+printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$LIVE_USER" > /etc/sudoers.d/operator-live
+chmod 0440 /etc/sudoers.d/operator-live
+
+# tty autologin for the live user on the console. Write the getty drop-in
+# into /etc (tmpfs) so the stock getty@.service picks it up for tty1.
+install -d -m 0755 /etc/systemd/system/getty@tty1.service.d
+cat > /etc/systemd/system/getty@tty1.service.d/autologin.conf <<'EOF'
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty --autologin live --noclear %I $TERM
+EOF
+
+# Make sure we land on the console.
+systemctl daemon-reload

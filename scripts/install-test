@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Boot the Operator live image in a VM with a second, empty target disk,
+# to test the installer (docs/live-install.md).
+#
+#   vda = Operator-Live image (built by scripts/build-live)
+#   vdb = empty target disk, 40G, persisted to .test-target-*.raw
+#
+# Inside the VM: log in (autologin as `live`), then run
+#     sudo operator-install /dev/vdb
+# Confirm with YES; on reboot OVMF bootindex 0 picks the installed vdb.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+if ! ls mkosi.output/Operator-Live_*.raw >/dev/null 2>&1; then
+    echo "No live image found. Run scripts/build-live first." >&2
+    exit 1
+fi
+
+TARGET=".test-target-$(date +%Y%m%dT%H%M%S).raw"
+truncate -s 40G "$TARGET"
+echo "Target disk: $TARGET"
+echo "$TARGET" > .test-target-name
+
+# bootindex=0 on vdb means: first boot vdb is empty so OVMF falls through
+# to vda (the live image); after operator-install flashes vdb, the next
+# reboot boots the installed system.
+uv run mkosi vm \
+    --profile= --profile=live \
+    -- \
+    -drive "if=none,id=target,file=$(realpath "$TARGET"),format=raw,discard=unmap" \
+    -device "virtio-blk-pci,drive=target,bootindex=0"
