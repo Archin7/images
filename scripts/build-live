@@ -26,6 +26,21 @@ if [ -z "$PROD_RAW" ]; then
 fi
 echo "  => payload: $PROD_RAW"
 
+# The payload must be a pristine shipped image (ESP + /usr + verity only).
+# A .raw that was booted in a VM has root/swap/home partitions with LUKS
+# tokens bound to that VM's TPM — flashing it would leave the target
+# demanding a recovery key it can never provide. Refuse to stage such an
+# image.
+if sfdisk -l "$PROD_RAW" 2>/dev/null | grep -qE "Linux (root|swap)|Linux home"; then
+    echo "Error: $PROD_RAW contains root/swap/home partitions — it is a used/" >&2
+    echo "grown image (e.g. it was booted in a VM), not a pristine build. Its LUKS" >&2
+    echo "tokens are bound to a TPM that no longer exists, so an install from it" >&2
+    echo "would demand a recovery key on first boot. Rebuild it:" >&2
+    echo "    scripts/build" >&2
+    exit 1
+fi
+echo "  => payload is pristine (ESP + /usr + verity only)"
+
 PAYLOAD="mkosi.profiles/live/mkosi.extra/usr/install/operator.raw"
 mkdir -p "$(dirname "$PAYLOAD")"
 cp -f "$PROD_RAW" "$PAYLOAD"
