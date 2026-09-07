@@ -19,7 +19,10 @@ echo "==> Stage 1: building production image"
 scripts/build
 
 echo "==> Locating production image"
-PROD_RAW=$(ls -1 mkosi.output/Operator_*_*.raw 2>/dev/null | head -n1 || true)
+# Match only the main disk image (Operator_<ver>_<arch>.raw), not the split
+# artifacts (Operator_<ver>_<arch>.esp.raw / .usr-*.raw) that also live in
+# mkosi.output.
+PROD_RAW=$(find mkosi.output -maxdepth 1 -name 'Operator_*_x86-64.raw' -type f | sort | tail -n1 || true)
 if [ -z "$PROD_RAW" ]; then
     echo "Error: no production image found in mkosi.output/ (run scripts/build first)." >&2
     exit 1
