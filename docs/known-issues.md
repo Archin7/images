@@ -1,5 +1,27 @@
 # Known issues & their causes
 
+## `operator-install` result demands a recovery key on first boot
+
+**Symptom**: After `operator-install`, the target boots into emergency mode
+asking "Please enter recovery key for disk Operator-root".
+
+**Root cause**: The payload `.raw` was a **used/grown** image — it had been
+booted before (e.g. in a VM), so its root/swap partitions already exist with
+LUKS tokens bound to *that* machine's (or that VM's swtpm's) TPM. When that
+image is flashed elsewhere, the target's TPM cannot unseal the pre-existing
+tokens, and there is no recovery key yet (the first boot that would have
+generated one already happened on the original machine).
+
+**Fix**: Always flash a **pristine** production `.raw` (ESP + /usr + verity
+only — no root/swap/home). `scripts/build` produces pristine images;
+`scripts/build-live` now verifies the staged payload and refuses a grown
+image. See docs/live-install.md.
+
+**Discriminator**: check the payload's partition table —
+`sfdisk -l <payload>.raw` showing `Linux root`/`swap`/`home` partitions means
+it is used. A pristine image shows only ESP + /usr + verity (+ B-slot
+placeholders).
+
 ## Missing /etc config files (services failing at boot)
 
 **Symptom**: Multiple services fail at boot — `chronyd`, `avahi-daemon`,

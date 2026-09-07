@@ -79,13 +79,22 @@ prompt) boots the installed disk.
 
 ## Caveats
 
+- **Never stage a "used" production `.raw` as the payload.** A production
+  `.raw` that was booted in a VM has had first-boot repart create
+  root/swap/home partitions on it, with LUKS tokens enrolled to that VM's
+  TPM. If such an image is flashed, the target cannot unseal its root (the
+  original TPM is gone) and demands a recovery key on first boot.
+  `scripts/build-live` verifies the payload is pristine (no root/swap/home
+  partitions) and refuses to stage a grown image. `scripts/build` always
+  produces a pristine `.raw`.
 - **mkosi build history**: `mkosi summary` / `mkosi vm` recover the *last
   built* config from `.mkosi-private/history/latest.json`. After
   `scripts/build-live`, `scripts/vm` boots the live image. Running
   `scripts/build` again restores production history. `scripts/build` itself
   never reads history, so production images are always clean.
-- **TPM in VMs**: the target's root/swap are LUKS-encrypted and TPM-bound.
-  In a VM with a transient swtpm the first boot asks for the recovery key
-  (emergency mode) because the TPM state can't unseal — this is the expected
-  secure behavior, not an install failure. On real hardware the TPM unseals
-  automatically.
+- **TPM in VMs**: swtpm *can* unseal a freshly-created LUKS volume — the
+  smoke tests prove a pristine first boot unlocks root and boots to the
+  wizard. A recovery-key prompt indicates a pre-provisioned (used) image was
+  flashed, not that VM TPMs are fundamentally broken. The normal first boot
+  generates and shows its own recovery key via
+  `operator-luks-recovery-enroll.service`.
