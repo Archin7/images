@@ -1,6 +1,6 @@
 [submodule "vendor/mkosi"]
 	path = vendor/mkosi
-	url = https://github.com/systemd/mkosi.git
+	url = git@github.com:OperatorProject/op-mkosi.git
 [submodule "components/extctl"]
 	path = components/extctl
 	url = git@github.com:OperatorProject/extctl.git

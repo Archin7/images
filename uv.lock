@@ -22,7 +22,7 @@ wheels = [
 
 [[package]]
 name = "mkosi"
-version = "26"
+version = "27"
 source = { directory = "vendor/mkosi" }
 
 [package.metadata]

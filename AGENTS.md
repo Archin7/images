@@ -40,6 +40,10 @@ For example, here are some failure cases:
   `components/extctl`). After a fresh clone run
   `git submodule update --init --recursive`; never commit a submodule's
   internal changes here - update the pinned commit in the submodule instead.
+  `vendor/mkosi` is pinned to our own fork
+  (`git@github.com:OperatorProject/op-mkosi.git`): local mkosi changes go
+  onto that fork's `main` (rebase upstream onto `operator` if the fork has
+  diverged), then bump the submodule pin here.
 - `scripts/setup` - build the wizard/engine binaries (operator-first-setup,
   operator-firstboot, operator-provision) and stage them into their
   component trees; also build the extctl RPM and stage it into
