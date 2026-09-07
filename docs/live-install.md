@@ -79,11 +79,16 @@ prompt) boots the installed disk.
 
 ## Caveats
 
-- **Never stage a "used" production `.raw` as the payload.** A production
-  `.raw` that was booted in a VM has had first-boot repart create
-  root/swap/home partitions on it, with LUKS tokens enrolled to that VM's
-  TPM. If such an image is flashed, the target cannot unseal its root (the
-  original TPM is gone) and demands a recovery key on first boot.
+- **The pristine `.raw` is never mutated by VM boots.** `mkosi vm` / `mkosi
+  boot` boot a persistent `.mutable` sibling of the build output (the fork's
+  `mutable_image` mechanism): it is re-created from the pristine image when
+  missing or after a rebuild, and otherwise accumulates runtime state. So a
+  shipped image can't become "used" by being booted. `mkosi burn` and
+  `operator-install` always flash the pristine `.raw`.
+- **Never stage a "used" production `.raw` as the payload.** Defense in
+  depth: a `.raw` that predates the `.mutable` mechanism (or was booted with
+  an older mkosi) may carry root/swap/home partitions with LUKS tokens bound
+  to a gone TPM; flashing it would demand a recovery key on first boot.
   `scripts/build-live` verifies the payload is pristine (no root/swap/home
   partitions) and refuses to stage a grown image. `scripts/build` always
   produces a pristine `.raw`.
