@@ -94,9 +94,17 @@ not touch:
   `org.gnome.software-fedora.gschema.override`, which lists Fedora's RPM and
   Flatpak repos as official. operator-gnome replaces it with Flathub only,
   matching the image's Flatpak-only app model.
+- **Default wallpaper**: GNOME's `org.gnome.desktop.background` schema
+  defaults `picture-uri` to Fedora's `adwaita` image. operator-gnome ships an
+  `org.gnome.desktop.background.gschema.override` pointing the light/dark
+  `picture-uri` at Operator's own 2560×1440 PNGs in
+  `usr/share/backgrounds/operator/`, keeping `picture-options='zoom'` so one
+  image fits any resolution. The GDM greeter reuses this schema, so the login
+  screen inherits the same wallpaper (the `org.gnome.login-screen` schema has
+  no `picture-uri` key).
 
-Both override files live in the operator-gnome component tree, so they are in
-place before the postinst reruns `glib-compile-schemas` (the packages' own
+These override files live in the operator-gnome component tree, so they are
+in place before the postinst reruns `glib-compile-schemas` (the packages' own
 `%post` compile step runs before mkosi applies the component overlays).
 
 ### What is deliberately kept Fedora

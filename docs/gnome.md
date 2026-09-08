@@ -52,6 +52,26 @@ GDM (the standard GNOME display manager) replaces greetd on this profile.
   everywhere. The component overlays land before the postinst reruns
   `glib-compile-schemas`, so the override takes effect.
 
+## Default wallpaper
+
+The default desktop background is set via
+`usr/share/glib-2.0/schemas/org.gnome.desktop.background.gschema.override`,
+which replaces GNOME's default `adwaita-l`/`adwaita-d` `picture-uri` values
+with Operator's own artwork:
+
+- `picture-uri` → `operator-bg-1-light-mode.png` (used in the light theme)
+- `picture-uri-dark` → `operator-bg-1-dark-mode.png` (used in the dark theme)
+- `picture-options='zoom'` (unchanged from the upstream default), so a single
+  2560×1440 image is scaled/cropped to fit any display — no per-resolution
+  selection needed. GNOME's background schema has no resolution-based key; a
+  single high-res image with zoom is the supported model.
+
+The images live in `usr/share/backgrounds/operator/` (read-only `/usr`, so
+no factory/`/etc` entry is needed). GDM's greeter reuses
+`org.gnome.desktop.background` for its own default wallpaper, so the login
+screen inherits the same artwork automatically; the `org.gnome.login-screen`
+schema itself has no `picture-uri` key.
+
 ## First boot: the Operator GTK first-setup wizard
 
 GDM itself decides whether to show initial setup or the login screen, via
@@ -104,6 +124,8 @@ All the scaffolding lives in `components/operator-gnome/mkosi.extra`:
 | `usr/libexec/operator-gnome-first-setup` | The wizard binary (staged by `scripts/setup`) |
 | `usr/share/glib-2.0/schemas/org.gnome.login-screen.gschema.override` | Drops the Fedora GDM login-screen logo (replaces the one Fedora's gdm ships) |
 | `usr/share/glib-2.0/schemas/org.gnome.software-fedora.gschema.override` | Points gnome-software at Flathub instead of Fedora's repos (replaces Fedora's override) |
+| `usr/share/glib-2.0/schemas/org.gnome.desktop.background.gschema.override` | Sets the default wallpaper to the Operator background (replaces GNOME's default adwaita) |
+| `usr/share/backgrounds/operator/` | Operator default wallpapers (light + dark 2560×1440 PNGs) |
 
 ## Credential-driven provisioning
 
