@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Manual release build: production image + live installer image on the
+# self-hosted Fedora/KVM runner.
+#
+# The automated *signing* pipeline (update manifests via scripts/sign-updates
+# and Secure Boot keys) is intentionally not wired up yet — it depends on the
+# production key ceremony from docs/production-readiness.md (P0). Wire it in
+# here once the ceremony exists.
+
+name: Release build
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  release:
+    name: Build production + live images
+    runs-on: [self-hosted, linux, x64, kvm, fedora]
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+          submodules: false
+
+      - name: Fetch submodules over HTTPS
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          git submodule update --init --recursive
+
+      - name: Lint (full, incl. desktop wizards)
+        run: scripts/lint
+
+      - name: Build production + live images
+        run: scripts/build-live
+
+      - name: Show artifacts
+        run: scripts/output
+
+      # TODO(release): once the production key ceremony exists
+      # (docs/production-readiness.md), sign here:
+      #   - update manifests: scripts/sign-updates (release signing key from
+      #     secrets, never the dev key)
+      #   - Secure Boot / UKI signing with the Operator project key

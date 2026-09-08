@@ -24,6 +24,12 @@ todo:
   (post-account pages like locale/keyboard/timezone) — account-only today
 
 done:
+• CI/CD: GitHub Actions added — lint (hosted) + image build + VM smoke suite
+  (self-hosted Fedora/KVM runner) on every PR/push; manual release build
+  workflow; scripts/setup-ci-runner + docs/ci.md. Release *signing* still
+  awaits the production key ceremony [see docs/ci.md, docs/production-readiness.md]
+• lint: scripts/lint gained --no-gui (skip clippy on the desktop wizards) so
+  hosted runners without the Fedora GUI toolchain can lint the rest
 • gnome: wizard no longer strands the machine on a blank display and
   re-runs initial-setup — the engine now calls Accounts.CacheUser after
   CreateHome so GDM's wants_initial_setup sees the homed user and boots to

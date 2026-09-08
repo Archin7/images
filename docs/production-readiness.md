@@ -25,15 +25,19 @@
 ### Testing (partially done)
 - Image-level pytest smoke suite exists: `tests/`, run via `scripts/test`
   (journalctl allowlist, admin-user creation, failed units, extctl flows)
+- CI wiring is in place (see CI/CD pipeline below and docs/ci.md)
 - See docs/testing-strategy.md for the full catalog and remaining gaps
 - Still missing: unit tests for the wizards (users.rs, app.rs state
-  machine) and CI wiring
+  machine)
 
-### CI/CD pipeline
-- No CI/CD — no PR gating, no automated test runs
-- Need: GitHub Actions (or Forgejo) with `scripts/build` + VM smoke test +
-  users.rs unit tests on every PR
-- Need: automated signing pipeline for releases (Secure Boot key management)
+### CI/CD pipeline (in place; release signing remains)
+- GitHub Actions: `.github/workflows/ci.yml` runs on every PR and push to
+  main — `scripts/lint` on GitHub-hosted runners, then `scripts/build` + VM
+  smoke suite on a self-hosted Fedora/KVM runner (see docs/ci.md)
+- Manual release build workflow: `.github/workflows/release.yml`
+  (`scripts/build-live`)
+- Remaining: automated signing pipeline for releases (Secure Boot key
+  management) — awaits the production key ceremony below
 
 ## P1: Needed for confident operation
 

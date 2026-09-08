@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# PR / main-branch CI.
+#
+# - lint runs on GitHub-hosted runners (always available, fast feedback):
+#   rustfmt on all Rust apps, clippy on the pure-Rust apps, shellcheck.
+#   Clippy on the desktop wizards (cosmic, gnome) needs the Fedora GUI
+#   toolchain, so it runs on the self-hosted runner instead.
+# - build-and-smoke needs a self-hosted runner with /dev/kvm and the Fedora
+#   build toolchain (see scripts/setup-ci-runner and docs/ci.md). It builds
+#   the image and boots it in a VM for the pytest smoke suite.
+#
+# Fork PRs never run on the self-hosted runner (arbitrary code execution),
+# but always get the hosted lint.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint (hosted)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: true
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Install Python tooling
+        run: uv sync
+
+      - name: Lint
+        run: scripts/lint --no-gui
+
+  build-and-smoke:
+    name: Build + VM smoke (self-hosted)
+    runs-on: [self-hosted, linux, x64, kvm, fedora]
+    # Fork PRs would execute arbitrary code on the self-hosted runner; only
+    # same-repo PRs and main-branch pushes get the heavy build/boot.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+          submodules: false
+
+      - name: Fetch submodules over HTTPS
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          git submodule update --init --recursive
+
+      # Drop the previous build's config history so `mkosi vm` (pytest) boots
+      # exactly the image this job built. mkosi.cache stays: it holds the
+      # package/tools-tree cache that makes incremental builds fast.
+      - name: Clear stale build history
+        run: rm -rf .mkosi-private
+
+      - name: Lint (full, incl. desktop wizards)
+        run: scripts/lint
+
+      - name: Build wizard/engine binaries + extctl RPM
+        run: scripts/setup
+
+      - name: Build image
+        run: scripts/build
+
+      - name: VM smoke tests
+        run: scripts/test

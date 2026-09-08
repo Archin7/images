@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Provision a Fedora machine as the self-hosted GitHub Actions runner for
+# Operator CI (docs/ci.md).
+#
+# Usage:
+#   scripts/setup-ci-runner               # install deps + /dev/kvm access only
+#   scripts/setup-ci-runner --check       # verify prerequisites, change nothing
+#   scripts/setup-ci-runner --register <github-url> <runner-token>
+#                                        # ...plus download + register the
+#                                        # actions-runner as a systemd service
+#                                        # under a dedicated `operator-ci` user
+#
+# The runner registers with the labels `self-hosted,linux,x64,kvm,fedora`,
+# which is what .github/workflows/ci.yml targets.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+REGISTER=""
+URL=""
+TOKEN=""
+for arg in "$@"; do
+    case "$arg" in
+        --check) CHECK=true ;;
+        --register) REGISTER=true ;;
+        *) if [ -z "$URL" ]; then URL="$arg"; elif [ -z "$TOKEN" ]; then TOKEN="$arg"; fi ;;
+    esac
+done
+
+if [ "$REGISTER" = true ] && { [ -z "$URL" ] || [ -z "$TOKEN" ]; }; then
+    echo "Error: --register needs <github-url> <runner-token>" >&2
+    exit 1
+fi
+
+# Dependencies needed to build the image and run the VM smoke tests.
+PACKAGES=(
+    # build toolchain
+    rust cargo gcc make git
+    # Fedora GUI wizard build deps (GTK4 >= 4.18, libadwaita >= 1.9,
+    # libcosmic's wayland/xkbcommon)
+    gtk4-devel libadwaita-devel wayland-devel libxkbcommon-devel
+    # extctl RPM build
+    rpm-build
+    # mkosi (unprivileged image build: nspawn/bwrap sandbox, loop devices)
+    systemd systemd-container bubblewrap util-linux coreutils
+    # VM boot for the smoke tests (KVM + swtpm + OVMF)
+    qemu-system-x86-core swtpm edk2-ovmf
+    # python3 + Pillow for scripts/gen-splash-bmp.py
+    python3 python3-pillow
+)
+
+check() {
+    echo "==> Verifying prerequisites"
+    for pkg in "${PACKAGES[@]}"; do
+        if rpm -q "$pkg" >/dev/null 2>&1; then
+            echo "  OK  $pkg"
+        else
+            echo "  MISSING  $pkg"
+        fi
+    done
+
+    if [ -e /dev/kvm ]; then
+        echo "  OK  /dev/kvm present"
+    else
+        echo "  MISSING  /dev/kvm (is nested virtualization enabled on this host?)"
+    fi
+
+    # The knob was removed on newer kernels (userns is enabled by default
+    # there); only warn when it exists and is explicitly disabled.
+    if [ -r /proc/sys/kernel/unprivileged_userns_clone ]; then
+        userns="$(cat /proc/sys/kernel/unprivileged_userns_clone)"
+        echo "  $([ "$userns" = 1 ] && echo OK || echo MISSING)  unprivileged user namespaces (kernel.unprivileged_userns_clone=$userns)"
+    fi
+
+    if [ -x /usr/local/bin/uv ] || [ -x "$HOME/.local/bin/uv" ]; then
+        echo "  OK  uv"
+    else
+        echo "  MISSING  uv (install via https://astral.sh/uv/install.sh)"
+    fi
+}
+
+install_deps() {
+    echo "==> Installing build/test dependencies"
+    dnf install -y "${PACKAGES[@]}"
+
+    echo "==> Granting the runner access to /dev/kvm"
+    # The self-hosted runner runs unprivileged; mkosi's own CI uses the same
+    # world-accessible /dev/kvm approach.
+    cat > /etc/udev/rules.d/99-operator-ci-kvm.rules <<'EOF'
+KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"
+KERNEL=="vhost-vsock", GROUP="kvm", MODE="0666", OPTIONS+="static_node=vhost-vsock"
+KERNEL=="vhost-net", GROUP="kvm", MODE="0666", OPTIONS+="static_node=vhost-net"
+EOF
+    udevadm control --reload-rules
+    udevadm trigger --name-match=kvm 2>/dev/null || true
+    udevadm trigger --name-match=vhost-vsock 2>/dev/null || true
+    udevadm trigger --name-match=vhost-net 2>/dev/null || true
+
+    if [ ! -e /dev/kvm ]; then
+        echo "Warning: /dev/kvm still absent — enable nested virtualization on this host." >&2
+    else
+        chmod 666 /dev/kvm 2>/dev/null || true
+    fi
+
+    if [ -r /proc/sys/kernel/unprivileged_userns_clone ]; then
+        userns="$(cat /proc/sys/kernel/unprivileged_userns_clone)"
+        if [ "$userns" != 1 ]; then
+            echo "==> Enabling unprivileged user namespaces (needed for mkosi's sandbox)"
+            sysctl -w kernel.unprivileged_userns_clone=1
+        fi
+    fi
+}
+
+register_runner() {
+    local user=operator-ci
+    if ! id "$user" >/dev/null 2>&1; then
+        echo "==> Creating $user user"
+        useradd -m -G kvm -s /bin/bash "$user"
+    fi
+
+    echo "==> Installing uv for $user"
+    su - "$user" -c 'curl -LsSf https://astral.sh/uv/install.sh | sh'
+    ln -sf "/home/$user/.local/bin/uv" /usr/local/bin/uv
+
+    echo "==> Downloading actions-runner"
+    local version
+    version="$(curl -LsS https://api.github.com/repos/actions/runner/releases/latest \
+        | sed -n 's/.*"tag_name": *"\(v[^"]*\)".*/\1/p' | head -1)"
+    local dir=/opt/actions-runner
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    curl -LsS -o /tmp/actions-runner.tar.gz \
+        "https://github.com/actions/runner/releases/download/${version}/actions-runner-linux-x64-${version#v}.tar.gz"
+    tar -C "$dir" -xzf /tmp/actions-runner.tar.gz
+    rm -f /tmp/actions-runner.tar.gz
+    chown -R "$user:$user" "$dir"
+
+    echo "==> Registering runner ($URL) with labels self-hosted,linux,x64,kvm,fedora"
+    su - "$user" -c "cd $dir && ./config.sh \
+        --url '$URL' --token '$TOKEN' \
+        --name '$(hostname)' \
+        --labels 'self-hosted,linux,x64,kvm,fedora' \
+        --unattended --replace"
+
+    echo "==> Installing the runner as a systemd service"
+    "$dir/svc.sh" install "$user"
+    "$dir/svc.sh" start
+    echo "Runner registered and started."
+}
+
+if [ "${CHECK:-}" = true ]; then
+    check
+    exit 0
+fi
+
+install_deps
+if [ "$REGISTER" = true ]; then
+    register_runner
+else
+    echo
+    echo "Dependencies installed. To register the runner:"
+    echo "  scripts/setup-ci-runner --register <github-url> <runner-token>"
+    echo "See docs/ci.md for details."
+fi
