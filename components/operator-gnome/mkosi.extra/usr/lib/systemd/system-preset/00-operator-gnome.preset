@@ -15,9 +15,3 @@ enable operator-provision.service
 # The GNOME profile has no terminal first-boot wizard, so LUKS recovery-key
 # enrollment stays on the console as a standalone unit (same as cosmic).
 enable operator-luks-recovery-enroll.service
-
-# GNOME first setup is handled by GDM's initial-setup session (our GTK
-# wizard), so the terminal wizard is not wanted. Sorts before
-# 20-operator-firstboot.preset, so this disable takes precedence over the
-# base preset's enable.
-disable operator-firstboot.service

@@ -1,8 +1,0 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
-
-[Unit]
-Description=Operator Linux Installer
-Documentation=https://operatorlinux.org
-Requires=basic.target getty.target
-After=basic.target
-AllowIsolate=yes

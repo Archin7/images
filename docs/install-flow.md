@@ -17,23 +17,16 @@ boot flow".
 
 A convenience live installer exists on top of this: `scripts/build-live`
 produces an `Operator-Live` image that boots a live session and runs
-`operator-install`, which flashes the baked production `.raw` to a target
+`operator-install`, which flashes the baked production image to a target
 disk (so the installed system is byte-identical to a normal flash). See
 [live-install.md](live-install.md).
 
 ## What ships in the image
 
-The shipped image contains only four partitions (see `mkosi.repart/`):
-
-| Partition | Type | Notes |
-|-----------|------|-------|
-| ESP | `esp` | systemd-boot, UKIs |
-| `/usr` (A) | `usr` | erofs, verity, read-only |
-| verity hash | `usr-verity` | |
-| verity sig | `usr-verity-sig` | Secure Boot + PKCS#7 |
-
-There is **no root, no swap, no home, no B slot** in the shipped image.
-Those are created on first boot.
+The shipped image contains only the boot and verity infrastructure: an ESP
+(systemd-boot + UKIs), the signed `/usr` partition, and its dm-verity hash
+and signature partitions. There is **no root, no swap, no home, no B slot**
+in the shipped image — those are created on first boot.
 
 Note the split between build-time and runtime partitioning:
 
@@ -45,17 +38,17 @@ Note the split between build-time and runtime partitioning:
 ## First boot: crypto init on the target
 
 On the target's first boot, `systemd-repart` runs from the initrd and
-creates the state partitions from `/usr/lib/repart.d/`:
+creates the state partitions from the runtime repart configs:
 
-| Partition              | Type    | Format | Encrypted | FactoryReset | Profiles |
-|------------------------|---------|--------|-----------|--------------|----------|
-| root                   | `root`  | btrfs  | tpm2      | yes          | all |
-| swap                   | `swap`  | swap   | tpm2      | yes          | all |
-| home                   | `home`  | btrfs  | (per-user LUKS) | yes     | desktop-family (ships via operator-desktop's `50-home.conf`) |
-| `/usr` (version B)     | `usr`   | erofs  | (verity)  | —            | all |
+| Partition | Format | Encrypted | Profiles |
+|-----------|--------|-----------|----------|
+| root | btrfs | tpm2 | all |
+| swap | swap | tpm2 | all |
+| home | btrfs | per-user LUKS | desktop-family (ships via
+  `operator-desktop`) |
 
-The B-slot repart configs (`Label=_empty`, `NoAuto=1`) pre-allocate the
-A/B update slot; `systemd-sysupdate` fills them on the first update.
+The `/usr` update slot (version B) is pre-declared in the same repart tree
+but left empty; `systemd-sysupdate` fills it on the first update.
 
 Keys are generated **on the target**, never pre-provisioned: the LUKS
 tokens are enrolled to the target TPM2 by repart itself. This is what
@@ -70,18 +63,18 @@ systemd-gpt-auto-generator; server has no home partition and keeps a plain
 
 ## First-boot services
 
-These services run around first boot to finish the job (the Operator
-units gate themselves with `ConditionFirstBoot=yes`;
+These services run around first boot to finish the job (the Operator units
+gate themselves with `ConditionFirstBoot=yes`;
 `systemd-pcrlock-make-policy` re-runs on every measured boot):
 
 | Service | Purpose |
 |---------|---------|
 | `systemd-pcrlock-make-policy.service` | Predict PCR state and store an access policy in a TPM2 NV index |
-| `operator-pcrlock-enroll.service`     | Re-enroll root/swap LUKS tokens against that policy (PCRs 0+7+11) |
+| `operator-pcrlock-enroll.service`     | Re-enroll root/swap LUKS tokens against that policy (firmware + secure-boot + cmdline PCRs) |
 | `operator-firstboot.service`          | Terminal wizard — settings, admin user, **and LUKS recovery-key enrollment** (non-DE profiles) |
 | `operator-provision.service`          | Apply provisioned credentials: settings, admin user, SSH keys (cosmic + gnome profiles) |
 | `operator-luks-recovery-enroll.service` | Console recovery-key enrollment (cosmic + gnome — no terminal wizard there) |
-| `systemd-homed.service`               | systemd-homed daemon (desktop-family profiles only; see 10-operator-core.preset / 05-operator-desktop.preset) |
+| `systemd-homed.service`               | systemd-homed daemon (desktop-family profiles only) |
 
 See [pcrlock](#pcrlock) below for what the first two actually do.
 
@@ -90,9 +83,9 @@ See [pcrlock](#pcrlock) below for what the first two actually do.
 ### The problem
 
 The desktop (cosmic and gnome) profiles get a graphical first-boot wizard:
-cosmic routes `operator-greeter-wrapper` to its own wizard when no real user
-exists; gnome lets GDM launch its initial-setup session (Operator's GTK
-wizard) when no accounts exist.
+cosmic routes its greeter wrapper to the wizard when no real user exists;
+gnome lets GDM launch its initial-setup session (Operator's GTK wizard)
+when no accounts exist.
 
 The non-DE profiles (desktop, server) run `operator-firstboot` on the
 console — a fullscreen wizard in the Operator orange-and-black theme that
@@ -111,83 +104,49 @@ the terminal path (and vice versa) without a rebuild.
 
 Non-DE profiles (desktop/server) get a single Rust wizard,
 `operator-firstboot`, which replaces both `systemd-firstboot` and the old
-user-creation shell script.
-It does everything systemd-firstboot did on the console — locale, keymap,
-timezone, hostname — **except** setting a root password (root stays
-locked; admins log in via the wheel group), and adds admin-user creation.
-The UI is a crossterm-based fullscreen dialog in the Operator
-orange-and-black theme; the crate lives in `components/operator-firstboot/app`
-and `scripts/setup` stages the binary into the component tree.
+user-creation shell script. It does everything systemd-firstboot did on the
+console — locale, keymap, timezone, hostname — **except** setting a root
+password (root stays locked; admins log in via the wheel group), and adds
+admin-user creation. The UI is a crossterm-based fullscreen dialog in the
+Operator orange-and-black theme; the crate lives in
+`components/operator-firstboot/app` and `scripts/setup` stages the binary
+into the component tree.
 
-The stock `systemd-firstboot.service` is removed from every image
-(`RemoveFiles=` in `components/operator-core/mkosi.conf` — it must apply
-on the DE profiles too, see that file), and the terminal wizard component is
-excluded from cosmic and gnome builds with `[Match] Profile=!cosmic`
-`Profile=!gnome` — both DE profiles have their own graphical first boot.
+The stock `systemd-firstboot.service` is removed from every image (in the
+always-on operator-core component — it must not block the DE profiles'
+first boot at an interactive root-password prompt), and the terminal wizard
+component itself is gated off from the cosmic and gnome builds — both DE
+profiles have their own graphical first boot. As a belt-and-braces measure
+the DE profiles also strip the wizard's files from the build.
 
-`operator-firstboot.service`:
-
-```
-[Unit]
-Description=Operator first boot (system configuration and admin user)
-ConditionFirstBoot=yes
-After=local-fs.target                      # /home is a subvolume on root
-After=systemd-tmpfiles-setup.service       # /var/spool/mail for useradd
-Before=systemd-user-sessions.service       # block login until user exists
-
-[Service]
-Type=oneshot
-RemainAfterExit=yes
-StandardInput=tty
-StandardOutput=tty
-StandardError=tty
-TTYReset=yes
-ExecStart=/usr/lib/operator/operator-firstboot
-ImportCredential=firstboot.locale
-ImportCredential=firstboot.keymap
-ImportCredential=firstboot.timezone
-ImportCredential=firstboot.hostname
-ImportCredential=firstboot.username
-ImportCredential=passwd.hashed-password.*
-ImportCredential=passwd.plaintext-password.*
-ImportCredential=ssh.authorized_keys.*
-
-[Install]
-WantedBy=sysinit.target
-```
-
-`operator-firstboot` (Rust, `components/operator-firstboot/app`):
+The wizard runs as a oneshot before the login gate, with the credentials it
+understands imported. Its behaviour:
 
 1. Skips silently if a real user already exists — the same
-   "has a real user been created?" check `operator-greeter-wrapper` uses,
+   "has a real user been created?" check the cosmic greeter wrapper uses,
    so the two wizards never fight. The check asks the system via NSS
    (`getent passwd`) and counts any account with a uid in the real-user
-   range `[1000, 60000)` (excluding `nobody` and systemd dynamic users,
-   which would otherwise always match); because
-   `nsswitch.conf` includes the `systemd` module, a user
-   bound in via `systemd-nspawn --bind-user=` (served as a userdb record
-   from `/run/host/userdb/`) is detected too, so the wizard skips in
-   containers whose user comes from the host. Homed users are visible via
-   nss-systemd the same way.
+   range (excluding `nobody` and systemd dynamic users, which would
+   otherwise always match); because `nsswitch.conf` includes the `systemd`
+   module, a user bound in via `systemd-nspawn --bind-user=` is detected
+   too, so the wizard skips in containers whose user comes from the host.
+   Homed users are visible via nss-systemd the same way.
 2. Applies any step whose credential is present (locale, keymap, timezone,
    hostname, username+password) — the provisionable path, no prompts.
 3. Anything not provisioned is collected by the fullscreen TUI: a centered
-   menu of locale/keymap/timezone/hostname/admin-user/recovery-key with solid
-   orange bars top and bottom, case-insensitive filtered selection lists, and a
-   single admin-user form (username/password/confirm) with live zxcvbn
-   strength feedback and a submit button that stays grayed out until the
-   username is available and the password clears the policy (>= 8 chars,
-   zxcvbn >= 3).
+   menu of locale/keymap/timezone/hostname/admin-user/recovery-key with
+   solid orange bars top and bottom, case-insensitive filtered selection
+   lists, and a single admin-user form (username/password/confirm) with
+   live strength feedback and a submit button that stays grayed out until
+   the username is available and the password clears the policy.
 4. Recovery-key enrollment is folded into the wizard: if the LUKS root
    volume has no recovery key yet, the wizard **always** enrolls one on
-   boot — it runs `systemd-cryptenroll --recovery-key`, captures the
-   generated key from the tool's stdout, and shows it (as a scannable QR
-   code and as text) on two fullscreen steps that must be acknowledged
-   before finishing. Enrollment runs before the menu the moment a key is
-    needed, and is not optional: if it ever fails the dialog retries, since
-    a missing recovery key means the data is unrecoverable when the TPM
-    fails. The menu's "Recovery key" item can be opened again at any time
-    to re-view the key (QR + text) before finishing.
+   boot and shows it (as a scannable QR code and as text) on two fullscreen
+   steps that must be acknowledged before finishing. Enrollment runs before
+   the menu the moment a key is needed, and is not optional: if it ever
+   fails the dialog retries, since a missing recovery key means the data is
+   unrecoverable when the TPM fails. The menu's "Recovery key" item can be
+   opened again at any time to re-view the key before finishing.
 5. Settings are written factory-symlink-aware: `/etc/locale.conf` is a
    symlink into the read-only `/usr` and must be replaced, not written
    through.
@@ -214,61 +173,57 @@ step for which one is present. Recognised credentials:
 | `passwd.hashed-password.<user>` | admin user password (hashed) |
 | `passwd.plaintext-password.<user>` | admin user password (plaintext) |
 | `ssh.authorized_keys.<user>` | SSH access for the admin user |
-| `network.*` | networkd config (consumed natively by systemd-networkd, not by the wizards) |
+| `network.*` | networkd config (consumed natively by systemd-networkd) |
 
 The root password is deliberately **not** settable — root is locked and
 stays locked; admin access is via the wheel group.
 
 When `firstboot.username` is present, `operator-firstboot` creates that
 user non-interactively using the matching `passwd.*` and
-`ssh.authorized_keys.*` credentials, so a fully-credentialed machine
-never prompts.
+`ssh.authorized_keys.*` credentials, so a fully-credentialed machine never
+prompts.
 
 On the cosmic and gnome profiles the same credential set is consumed by
-`operator-provision.service`, which runs `operator-provision run` in
-sysinit — before the display manager. A fully-credentialed machine
-therefore never shows the graphical wizard either: the admin user exists
-by the time the greeter/GDM looks, and the boot lands on the login screen
-(cosmic-greeter via the greeter wrapper, or GDM on gnome).
+`operator-provision.service`, which runs the engine during sysinit —
+before the display manager. A fully-credentialed machine therefore never
+shows the graphical wizard either: the admin user exists by the time the
+greeter/GDM looks, and the boot lands on the login screen.
 
-Credentials can arrive on the ESP
-(`/loader/credentials/*.cred`, measured into PCR 12), per-UKI
-(`*.efi.extra.d/*.cred`), on the kernel command line
-(`systemd.set_credential=`), or TPM-sealed via `systemd-creds` for
-secrets in transit. When every step is covered, first boot runs
-non-interactively and the machine boots straight to a provisioned state
-— a fully automated install from a flashed image (or PXE boot later).
+Credentials can arrive on the ESP, per-UKI, on the kernel command line, or
+TPM-sealed via `systemd-creds` for secrets in transit. When every step is
+covered, first boot runs non-interactively and the machine boots straight
+to a provisioned state — a fully automated install from a flashed image
+(or PXE boot later).
 
 Note: whether a VM boot shows any wizard depends on the `Credentials=`
-block in `mkosi.local.conf` (mkosi injects credentials via SMBIOS table
-`type=11`). With the example block enabled, every wizard step is
-satisfied and the DE profiles boot straight to the login screen; comment
-it out to exercise the interactive paths.
+block in `mkosi.local.conf` (mkosi injects credentials via SMBIOS). With
+the example block enabled, every wizard step is satisfied and the DE
+profiles boot straight to the login screen; comment it out to exercise the
+interactive paths.
 
 ### Graceful handoff
 
 The decision differs per profile but always answers the same question:
 **"has a real user been created?"**
 
-- **cosmic**: `operator-greeter-wrapper` counts real (uid `[1000, 60000)`)
-  accounts via NSS — none -> run the graphical wizard; users exist ->
-  start cosmic-greeter.
+- **cosmic**: the greeter wrapper counts real accounts via NSS — none ->
+  run the graphical wizard; users exist -> start the greeter.
 - **gnome**: GDM's `wants_initial_setup` asks AccountsService whether any
-  accounts exist — none -> launch the initial-setup session (Operator's GTK
-  wizard); users exist -> show the login screen.
+  accounts exist — none -> launch the initial-setup session (Operator's
+  GTK wizard); users exist -> show the login screen.
 - **desktop/server**: `operator-firstboot` skips itself silently when a
   real user already exists.
 
 Both DE paths pick up users from `/etc/passwd` and, via nss-systemd, any
-user bound in with `systemd-nspawn --bind-user=` (userdb records from
-`/run/host/userdb/`), so a container with a host user bound into it boots
-straight past first boot. Homed users are likewise visible via nss-systemd:
+user bound in with `systemd-nspawn --bind-user=`, so a container with a
+host user bound into it boots straight past first boot. Homed users are
+likewise visible via nss-systemd:
 
 1. Boot; on cosmic/gnome `operator-provision.service` applies any
    provisioning credentials before the display manager starts.
 2. The greeter wrapper (cosmic) or GDM (gnome) checks for a real user.
 3. No user -> start the first-boot path:
-   - cosmic profile: graphical wizard (`components/operator-cosmic`)
+   - cosmic profile: graphical wizard
    - gnome profile: GDM initial-setup session -> Operator GTK wizard
    - otherwise: `operator-firstboot` on the console
 4. User created (a **systemd-homed** user on desktop-family profiles) ->
@@ -291,10 +246,10 @@ well-known-password login from the image.
 
 ## Factory reset
 
-`FactoryReset=yes` is set on root and swap in
-`/usr/lib/repart.d/`. With `systemd.factory_reset=1` on the kernel
-cmdline, the next boot's `systemd-repart` wipes those partitions and the
-machine runs first boot again, exactly like a fresh flash.
+`FactoryReset=yes` is set on root and swap in the runtime repart configs.
+With `systemd.factory_reset=1` on the kernel cmdline, the next boot's
+`systemd-repart` wipes those partitions and the machine runs first boot
+again, exactly like a fresh flash.
 
 The dedicated factory-reset UKI boot entries were removed — only an
 admin passing the flag manually (or re-flashing) triggers it, so it can
@@ -303,65 +258,55 @@ never fire by accident.
 This gives two useful properties:
 
 - A hacked or worn-out install returns to a known-good state.
-- Wiping sensitive data is done by the crypto layer itself (the old
-  keys are gone), not by `shred`.
+- Wiping sensitive data is done by the crypto layer itself (the old keys
+  are gone), not by `shred`.
 
 ## pcrlock
 
-Classic TPM2 disk encryption binds the LUKS key to fixed PCR values
-(`--tpm2-pcrs=0+7+11`): the secret only unseals if the PCRs hold
-exactly the hashes they held at enrollment time. That breaks on the
-first update — a new kernel changes PCR 11/12, a firmware update
-changes PCR 0-7, and the disk won't unlock until the token is
-re-enrolled.
+Classic TPM2 disk encryption binds the LUKS key to fixed PCR values: the
+secret only unseals if the PCRs hold exactly the hashes they held at
+enrollment time. That breaks on the first update — a new kernel changes
+PCR 11/12, a firmware update changes PCR 0-7, and the disk won't unlock
+until the token is re-enrolled.
 
 `systemd-pcrlock` fixes this with **policy-based unlocking** instead of
 value-based unlocking:
 
 1. `systemd-pcrlock` reads the TPM event log (firmware + userspace
-   measurements), the current PCR values, and `.pcrlock` component
-   files that define which measurements are expected.
+   measurements), the current PCR values, and `.pcrlock` component files
+   that define which measurements are expected.
 2. It *predicts* the valid PCR states for future boots, enumerating the
    permitted variants (multiple kernels, etc.).
 3. That prediction becomes a policy stored in a TPM2 **NV index**.
-4. LUKS tokens are bound with `PolicyAuthorizeNV`: the disk unlocks if
-   the current PCR state is one the NV-indexed policy authorises — not
-   only the exact state at enrollment.
+4. LUKS tokens are bound with `PolicyAuthorizeNV`: the disk unlocks if the
+   current PCR state is one the NV-indexed policy authorises — not only the
+   exact state at enrollment.
 
-The policy lives at `/var/lib/systemd/pcrlock.json` and is re-predicted
-each boot by `systemd-pcrlock-make-policy.service`. Because the policy
-is a set of authorised states rather than one fixed value, updates and
-kernel changes no longer brick the disk.
+The policy lives in `/var` and is re-predicted each boot by
+`systemd-pcrlock-make-policy.service`. Because the policy is a set of
+authorised states rather than one fixed value, updates and kernel changes
+no longer brick the disk.
 
 On Operator this appears twice:
 
-- **Build time**: `SignExpectedPcr=no` in `mkosi.conf` — no per-volume
-  pcrlock policy is embedded in the UKI; the policy is generated on the
-  target at first boot instead.
-- **First boot**: `operator-pcrlock-enroll.service` copies the policy,
-  then re-enrolls root/swap with `--tpm2-pcrs=0+7+11` (firmware,
-  Secure Boot, kernel cmdline) plus the policy. `ConditionSecurity=
-  measured-uki` ensures it only runs when the system actually
-  measured the boot.
+- **Build time**: no per-volume pcrlock policy is embedded in the UKI; the
+  policy is generated on the target at first boot instead.
+- **First boot**: `operator-pcrlock-enroll.service` generates the policy,
+  then re-enrolls root/swap with the relevant PCRs plus the policy. A
+  security condition ensures it only runs when the system actually measured
+  the boot.
 
 The chicken-and-egg this creates: repart creates the LUKS volume with a
 pcrlock-bound token, but the policy is only generated *after* the root
-filesystem is mounted (it lives in `/var`). On the very first boot there
-is no policy yet to unlock against. The workaround today is to run the
-policy maker and re-enroll at first boot (`Wants=` in the enroll
-service). Note that systemd v256+ also copies the policy to the ESP as a
+filesystem is mounted (it lives in `/var`). On the very first boot there is
+no policy yet to unlock against. The workaround today is to run the policy
+maker and re-enroll at first boot (the enroll service pulls in the policy
+maker). Note that systemd v256+ also copies the policy to the ESP as a
 credential so the initrd can unlock root *before* `/var` is available —
 that is the cleaner long-term fix.
 
 ## Status / TODOs
 
-- [x] Implement `operator-firstboot` (Rust wizard + service + presets:
-      enable in base, disable in cosmic; replaces systemd-firstboot)
-- [x] Credential recognition + skip-step logic
-- [x] systemd-homed user creation on desktop-family profiles (engine
-      branches on homed presence; server stays classic passwd)
-- [x] Recovery-key UX decided: wizard prompt with QR + key text in the
-      terminal wizard; cosmic keeps the console tty fallback
-- [ ] Handoff test between terminal and graphical wizards
-- [ ] Adopt v256 ESP policy-credential for initrd unlock (removes
-      first-boot chicken-and-egg)
+The status of individual items (handoff tests, the v256 ESP policy
+credential) is tracked in the top-level `TODO`; see also
+`docs/testing-strategy.md` for what is covered by tests.

@@ -9,103 +9,59 @@ one assertion catches multiple classes of bug.
 
 ## Implementation approach
 
-users.rs needs a trait/process mock layer to become testable. Currently it
-calls `std::fs::read_dir` and `std::process::Command` directly. Extract
-these behind traits:
-
-```rust
-trait UserBackend {
-    fn home_dirs(&self) -> Result<Vec<String>>;
-    fn create_user(&self, username: &str, password: &str) -> Result<()>;
-}
-```
-
-Then write tests against mock implementations. Runtime just uses real
-filesystem and `sudo /usr/lib/operator/operator-provision create-user`.
+Wizard user-management code should be testable behind a small backend
+trait/process-mock layer so the pure logic (user-exists checks, sudo
+invocation) can be unit-tested without the real filesystem or `sudo`.
+The highest-value tests are the image-level smoke tests, which assert on a
+real first boot and catch whole classes of failure at once.
 
 ## Test catalog
 
-### users.rs — classic user management
+### Terminal wizard (`operator-firstboot`)
 
-- `users_exist` returns true when a real (uid in `[1000, 60000)`, non-wizard)
-  account exists via NSS — `nobody` and systemd dynamic users do not count
-- `users_exist` returns false when only wizard / system accounts exist
-- `users_exist` returns false on getent failure
-- `create_user` calls sudo with correct args and returns Ok on success
-- `create_user` returns error on non-zero exit
+Unit tests (in the crate) cover: the NSS real-user check (uid range,
+`nobody` and systemd dynamic users excluded, getent failure, homed users
+visible via nss-systemd), credential-driven non-interactive user creation
+from `firstboot.username` / `passwd.*`, SSH-key installation, settings
+credentials applying without prompting, the fullscreen TUI behaviour (no
+way to abort, case-insensitive filters, single account form with password
+policy and gated submit), username/password validation rules, skip-when-user-
+exists, and factory-symlink-aware settings writes.
 
-### app.rs — wizard state machine
+### COSMIC wizard (`operator-first-setup`)
 
-- Welcome + Exit -> Step::Account
-- Account + Exit (valid form) -> Step::Creating + spawns task
-- Account + Exit (password mismatch) -> error set, stays Account
-- Account + Exit (empty fields) -> error set, stays Account
-- AccountCreated -> Step::Done
-- CreateError -> Step::Account with error message
-- Done + Exit -> process exit (refactor into callback for testability)
-- can_proceed is true only when all three fields non-empty
-- UsernameChanged/PasswordChanged/ConfirmChanged mutate state
+Planned/partial: the app state machine (welcome/account/creating/done),
+`can_proceed` gating, and i18n key coverage (every `fl!()` call has a
+matching Fluent key, no orphan keys, file parses). This is the "wizard
+unit tests" gap tracked in docs/production-readiness.md.
 
-### fl!() key coverage
+### GNOME wizard (`operator-gnome-first-setup`)
 
-- Every `fl!("...")` call in app.rs has a matching key in
-  i18n/en/operator_first_setup.ftl
-- No orphan keys in .ftl that are never referenced
-- .ftl file parses without Fluent syntax errors
+Unit tests cover the user-exists/NSS logic and the engine invocation path
+(the sudoers-gated `operator-provision create-user` call).
 
-### operator-firstboot — terminal first-boot wizard
+### Greeter wrapper (`operator-greeter-wrapper`)
 
-- With no user in /home and `firstboot.username` credential present, a
-  user is created non-interactively from
-  `passwd.hashed-password.<user>` / `passwd.plaintext-password.<user>`
-- SSH keys from `ssh.authorized_keys.<user>` are installed to
-  `/home/<user>/.ssh/authorized_keys`, and `ssh.authorized_keys.root` to
-  `/root/.ssh/authorized_keys`
-- Locale/keymap/timezone/hostname credentials apply without prompting;
-  invalid values are ignored so the wizard prompts for them
-- With no user in /home and **no** credentials, shows the fullscreen TUI:
-  orange/black theme with solid orange bars top and bottom, centered
-  menu, no way to abort (Esc/Ctrl+C ignored); list filters are
-  case-insensitive; the admin user is a single form screen (username /
-  password / confirm) with live zxcvbn feedback and a submit button that
-  stays grayed out until everything validates
-- Username rules: format `^[a-z_][a-z0-9_-]*$`, must not be reserved
-  (`root`, `operator`), already in /etc/passwd, or an existing
-  /home directory
-- Password rules: at least 8 characters and zxcvbn score >= 3
-- Skips (exits 0) when a real user already exists
-- Setting /etc/locale.conf replaces the factory symlink into read-only
-  /usr rather than writing through it
-- `operator-firstboot.service` is enabled by the base preset and disabled
-  by `00-operator-cosmic.preset` / `00-operator-gnome.preset`; the whole
-  component is excluded from cosmic and gnome builds via
-  `[Match] Profile=!cosmic` `Profile=!gnome`
-
-### operator-greeter-wrapper — first-boot routing
-
-- /home has non-wizard dirs -> exec cosmic-greeter-start
-- /home has only wizard dir -> exec cosmic-comp + first-setup wizard
-- /home is empty -> exec wizard
+First-boot routing is determined by the real-user NSS check: no real users
+→ run the graphical wizard; users exist → start the greeter. Covered
+indirectly by the smoke suite and the wrapper's own logic; see
+docs/cosmic.md.
 
 ### System presets — service enablement
 
-- `systemd-homed.service` is disabled everywhere by `10-operator-core.preset`
-  (operator-core) and re-enabled only on desktop-family profiles by
-  `05-operator-desktop.preset` (operator-desktop). Verify a server build
-  has homed disabled and no home partition, and desktop/cosmic/gnome builds
-  have it active with a `home` partition.
-- `operator-firstboot.service` is enabled by
-  `20-operator-firstboot.preset` (firstboot component) and disabled by
-  `00-operator-cosmic.preset` / `00-operator-gnome.preset`
-  (lexicographically-earliest file wins, so the DE `disable` overrides
-  that `enable`)
+The preset files drive enablement on each profile. Key invariants worth
+verifying per profile: `systemd-homed` disabled on server and enabled with
+a `home` partition on desktop-family builds; `operator-firstboot` present
+and enabled on non-DE profiles and absent on cosmic/gnome (the component is
+gated off there); `gdm` / `operator-provision` /
+`operator-luks-recovery-enroll` enabled on the DE profiles. The smoke test
+boots one profile, so these are mostly build-level assertions.
 
 ### Image-level smoke test (highest-RoI single test)
 
-- Boot the image, run `journalctl --boot --priority=err`, assert zero
-  failures
-- Catches: missing etc.conf entries, broken PAM, wrong sudoers, bad
-  service enablement, broken tmpfiles rules — all simultaneously
+Boot the image, run `journalctl --boot --priority=err`, assert zero
+failures. Catches: missing etc.conf entries, broken PAM, wrong sudoers, bad
+service enablement, broken tmpfiles rules — all simultaneously.
 
 Implemented in `tests/` as pytest integration tests (`scripts/test`, or
 `uv run pytest --run-image`). The `machine` fixture boots the built image
@@ -114,12 +70,14 @@ credentials) and the whole suite shares that single boot:
 
 - `test_no_unexpected_error_priority_entries` — `journalctl -p err`
   filtered through an explicit allowlist of known-benign VM noise
-  (`tests/test_image.py::ALLOWLIST`)
 - `test_admin_user_created` — the wizard provisioned the `smoke` user
-  (`getent passwd smoke`)
+- `test_hostname_from_credential` — the firstboot hostname credential wins
+  over the baked-in default
 - `test_no_failed_units` — `systemctl --failed` is empty
-- `test_sysupdate_timer_enabled` — `systemd-sysupdate.timer` is enabled and
-  active (OTA poll side wired up; activation-on-reboot stays manual)
+- `test_sysupdate_timer_enabled` — the OTA poll timer is enabled and active
+- `test_extctl_*` — extctl present, `init` scaffolds against host
+  os-release, `build` packages, and the keygen→sign→install→ls→remove happy
+  path works
 
 The tests skip unless an image exists (`scripts/build` first) and unless
 `--run-image` is passed, so plain `pytest` stays fast during development.
@@ -127,43 +85,42 @@ The tests skip unless an image exists (`scripts/build` first) and unless
 **Shared-boot hygiene**: the session boots once, so tests that mutate
 system state must clean up after *and* defend against earlier tests. The
 extctl signing tests demonstrate the pattern: `extctl keygen` refuses to
-clobber `/etc/extctl`, and a stale signed extension in
-`/var/lib/extensions` fails verification against a regenerated trust
-store, blocking all later merges — so both signing tests remove stale
-installs (`extctl remove ...`) and old keys before regenerating.
+clobber an existing key, and a stale signed extension in `/var/lib/extensions`
+fails verification against a regenerated trust store, blocking all later
+merges — so both signing tests remove stale installs and old keys before
+regenerating.
 
 ### Live installer (end-to-end)
 
 `scripts/build-live` + `scripts/install-test` exercise the full install
 path in a two-disk VM: the live image boots on `vda` (autologin as `live`),
-`operator-install /dev/vdb` flashes the baked production `.raw` to the empty
-`vdb` (bootindex 0), and after reboot the VM boots the installed system into
-its own first boot (repart creates root/swap/home; the recovery-key prompt
-in a VM is the expected TPM behavior, not an install failure). See
+`operator-install /dev/vdb` flashes the baked production image to the empty
+`vdb`, and after reboot the VM boots the installed system into its own
+first boot (repart creates root/swap/home; the recovery-key prompt in a VM
+is the expected TPM behavior, not an install failure). See
 [docs/live-install.md](live-install.md).
 
 ### Boot counting
 
-- Verify UKI filename contains `+3-0` suffix after build
-- Verify `systemd-boot-check-no-failures.service` is enabled and active
-  after boot
+Verify the UKI filename carries the boot-counter suffix after a sysupdate
+install, and that `systemd-boot-check-no-failures.service` is enabled and
+active after boot. See docs/boot-counting.md.
 
 ### Postinst chroot
 
-- PAM: no `pam_shells.so` or `pam_securetty.so` in any PAM file
-- os-release: contains NAME="Operator", ID="operator", ID_LIKE="fedora"
-- userdb ssh drop-in exists on Fedora
+Build-time assertions on the produced tree: no obsolete PAM modules in any
+PAM file, the de-branded os-release fields, and the userdb ssh drop-in.
 
 ### Sudoers
 
-- cosmic-greeter can run `operator-provision` without password
-- wheel group can call timedate1/hostname1/locale1 without re-auth
+Assert the DE-profile sudoers rules let the greeter/initial-setup users run
+`operator-provision` without a password, and that the wheel group can call
+the time/hostname/locale D-Bus APIs without re-auth.
 
 ## Linting
 
-- shellcheck on all shell scripts (mkosi.finalize, mkosi.postinst.chroot,
-  operator-greeter-wrapper)
-- clippy + rustfmt on components/operator-core/provisioner/,
-  components/operator-cosmic/app/ and components/operator-firstboot/app/
-- Run all of the above with `scripts/lint` (rustfmt `--check`, clippy with
-  `-D warnings`, shellcheck via the `shellcheck-py` dev dependency).
+`scripts/lint` runs rustfmt + clippy on the Rust crates and shellcheck on
+the shell scripts (mkosi scripts, wrapper, live setup/install scripts).
+With `--no-gui`, clippy skips the desktop wizards (cosmic, gnome), which
+need the Fedora GUI toolchain to compile — used by CI on hosted runners;
+the self-hosted Fedora runner runs the full lint (docs/ci.md).

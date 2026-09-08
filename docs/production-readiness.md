@@ -58,11 +58,11 @@
   inside the terminal wizard on first boot (non-DE profiles); the cosmic and
   gnome profiles use `operator-luks-recovery-enroll.service` on the console.
   Either way the user sees the key and must save it.
-- Firstboot UX: `systemd-homed-firstboot.service` is disabled; base
-  desktop/server profiles provision via `operator-firstboot`, the cosmic
-  profile uses the DE wizard (COSMIC), and the gnome profile uses GDM's
-  initial-setup session running Operator's GTK wizard. All three desktop
-  profiles create **systemd-homed** users; there is no fallback account.
+- Firstboot UX: user creation happens exclusively through Operator's own
+  first-boot paths — `operator-firstboot` (base desktop/server), the COSMIC
+  wizard, or GDM's initial-setup session running the GNOME wizard. All
+  three desktop profiles create **systemd-homed** users; there is no
+  fallback account.
 - Terminal `operator-firstboot` already covers keyboard, hostname and
   timezone; the COSMIC DE wizard still only creates the user and could
   be extended to match
@@ -71,9 +71,10 @@
 - Only the `99-debug` UKI profile remains besides the default entry; it is
   a deliberate user-selectable entry (last sort key, never auto-selected)
 
-### systemd-boot config hardening
-- Consider: `editor no` to prevent kernel cmdline tampering at the boot menu
-  (only relevant once secure boot + PCR binding are fully in place)
+### systemd-boot config hardening (done)
+- Boot-menu cmdline editing is disabled (`editor no` in loader.conf) so
+  kernel cmdline tampering at the boot menu is not possible; see
+  docs/boot-counting.md
 
 ## P2: Security hardening
 
@@ -109,7 +110,8 @@
   consider top-N languages based on target audience
 
 ### Cleanup cruft
-- [x] ~~homed-prewarm.service shipped in cosmic profile but documented as obsolete~~
+- [x] ~~homed-prewarm.service shipped in cosmic profile but documented as
+  obsolete~~
 - [x] ~~systemd-homed removed — classic passwd users only~~
 - [x] ~~Multiple particleos-name leftovers in configs (10-particleos.preset,
   particleos-network-online-mask.conf, particleos-sway.conf)~~ (renamed to

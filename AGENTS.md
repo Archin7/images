@@ -9,6 +9,14 @@
 - When you change or remove anything (config, profile, feature, command),
   mirror it in the docs: update or delete the sections in `docs/` (and
   `TODO`) that describe it. Stale docs are a bug.
+- **Docs are a high-level description of the system, not a code/config
+  dump.** Write for a competent technical person who does not have the tree
+  open: describe what the system does and why, at the level of partitions,
+  units, profiles and behaviours — not the literal flags (`NoAuto=1`,
+  `Label=_empty`, …) or the full text of files. Never paste samples of code
+  or config except one-liners, and use even those very sparingly. If a doc
+  reads like a copy of a `.conf`, it is wrong. (The build recipes in
+  `scripts/` are not covered by this; `scripts` may show real commands.)
 - Human-facing Markdown files should be capped at 80 characters per line - agent-facing should not
 - Never do hard git resets unless explicitly asked
 - **Use plain POSIX tools** (grep, find, sed, awk, etc.). No ripgrep, no

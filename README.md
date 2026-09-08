@@ -88,16 +88,9 @@ UI).
 > features and bugs here, and know that new desktop work lands on the GNOME
 > profile first.
 
-To build with the COSMIC desktop, enable the `desktop` and `cosmic` profiles in
-`mkosi.local.conf` and add the COSMIC repository:
-
-```conf
-[Distribution]
-Repositories=cosmic-epoch
-
-[Config]
-Profiles=desktop,cosmic
-```
+To build with the COSMIC desktop, enable the `desktop` and `cosmic` profiles
+in `mkosi.local.conf` and add the `cosmic-epoch` repository (see
+[`mkosi.local.conf.example`](mkosi.local.conf.example)).
 
 All desktop-family profiles (desktop, cosmic, gnome) create
 **systemd-homed** users with per-user LUKS-encrypted homes on a dedicated
@@ -114,12 +107,8 @@ If you get stuck at "authenticating...", see `docs/known-issues.md`.
 > experimental — see the COSMIC section above.
 
 To build with the GNOME desktop, enable the `desktop` and `gnome` profiles
-in `mkosi.local.conf`:
-
-```conf
-[Config]
-Profiles=desktop,gnome
-```
+in `mkosi.local.conf` (see
+[`mkosi.local.conf.example`](mkosi.local.conf.example)).
 
 GDM runs the login screen, and on a machine with no accounts it boots into
 Operator's own GTK4/libadwaita first-setup wizard (via GDM's initial-setup
