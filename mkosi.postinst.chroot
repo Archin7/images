@@ -85,6 +85,14 @@ fi
 rm -rf /etc/dnf /usr/share/dnf5
 find /usr/share/fish/completions -maxdepth 1 -name 'dnf*.fish' -delete
 
+# Fedora ships newuidmap/newgidmap with file capabilities
+# (cap_setuid/cap_setgid+ep) rather than setuid, so rootless podman can
+# write the container's uid/gid maps. The security.capability xattr does not
+# survive the erofs /usr image build, but setuid mode bits do. Give the two
+# binaries the classic setuid bit so rootless containers work on every
+# profile (see docs/server.md).
+chmod u+s /usr/bin/newuidmap /usr/bin/newgidmap
+
 # The package manager is gone, so drop its repo configs and the flatpak
 # service that points at Fedora's OCI registry.
 rm -rf /etc/yum.repos.d
@@ -138,7 +146,9 @@ case " ${PROFILES:-} " in
     *" cosmic "*) VARIANT="cosmic" ;;
     *" gnome "*) VARIANT="gnome" ;;
     *" desktop "*) VARIANT="desktop-minimal" ;;
-    *) : ;;
+    # The live installer is a separate tool image, not a server variant.
+    *" live "*) : ;;
+    *) VARIANT="server" ;;
 esac
 
 cat >/usr/lib/os-release <<EOF

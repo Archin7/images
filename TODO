@@ -1,6 +1,18 @@
 posted:
 
 todo:
+• server: cockpit can't ship as a sysext (it provides systemd units, a
+  sysusers definition for cockpit-wsinstance, a PAM service in /etc, and a
+  setuid helper — exactly the resources system extensions can't provide);
+  baking it into the image as RPMs is the only viable path if it's wanted
+• server: file capabilities (security.capability xattr) don't survive the
+  erofs /usr image build — affects newuidmap/newgidmap (worked around via
+  postinst setuid), arping, mtr-packet, sssd helpers, gstreamer ptp-helper;
+  ideally fix the /usr copy step in the mkosi fork to preserve xattrs
+• server: intermittent `podman run` failure "hostname contains invalid
+  characters" on first container startup in a fresh VM — seen on 2 boots,
+  not reproducible since (8+ clean runs); upstream podman timing quirk,
+  worth pinning down before promising first-boot quadlet services
 • live: build-live is a two-stage build (production then live with payload);
   consider a single-pass live image that shares the production /usr via
   CopyBlocks instead of baking a full .raw payload (smaller live image)

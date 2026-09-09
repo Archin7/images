@@ -5,8 +5,9 @@
 Operator is a Fedora 44 image built with
 [mkosi](https://github.com/systemd/mkosi). It produces a bootable disk
 image with dm-verity signed `/usr`, LUKS-encrypted swap, a dedicated
-systemd-homed home partition on desktop-family profiles, and an optional
-COSMIC or GNOME desktop.
+systemd-homed home partition on desktop-family profiles, an optional
+COSMIC or GNOME desktop, and a server variant that is a container host
+(see docs/server.md).
 
 ## Build system
 
@@ -34,9 +35,10 @@ Profiles are selected in the untracked `mkosi.local.conf`
   supported desktop). |
 | `devel` | Dev builds: points the baked-in OTA transfers at the local dev
   update server instead of the production one. |
-| `server` | Currently an empty marker profile. Building with no
-  desktop-family profile produces the server variant: base image only, no
-  DE, no home partition, classic passwd users. |
+| `server` | The server variant: an image-based container host. Adds podman
+  (with docker-CLI compat), a firewall on by default (public zone: ssh, http,
+  https), and the `operator-server` component. Classic passwd users, no home
+  partition, systemd-networkd. See docs/server.md. |
 | `live` | The live installer image (`Operator-Live`): boots a live session
   (autologin `live` user) that flashes the baked production image to a disk
   via `operator-install`. Never enabled in production builds — see
@@ -68,6 +70,10 @@ always-on components; profile components are included by the profile's
   repart file, systemd-homed enablement, the NetworkManager hostname
   policy, and first-boot activation of the default Flatpak apps (the
   offline Epiphany bundles baked in by the postinst).
+- `operator-server` — server extras: the preset that turns firewalld on and
+  enables `podman.socket`, the firewalld default zone (opens http/https),
+  and the tmpfiles that create the writable subuid/subgid and
+  `/etc/containers` runtime state.
 - `operator-cosmic` — COSMIC first-setup wizard and the greetd/PAM/sudoers
   integration tree.
 - `operator-gnome` — GNOME integration: GDM plus a GTK4/libadwaita

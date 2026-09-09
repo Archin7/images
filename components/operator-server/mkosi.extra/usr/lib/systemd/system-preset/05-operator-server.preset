@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# The server profile is a container host: systemd-networkd (kept from the
+# base, unlike the desktop profiles which switch to NetworkManager), a
+# firewall on by default, and podman as the package manager for
+# applications. Preset files win by first match in lexical order, so these
+# enables (sorted before the core 10-operator-core.preset's disables) take
+# effect wherever the operator-server component is present. Desktop-family
+# profiles never include it, so they keep the core preset's default: no
+# firewalld.
+enable firewalld.service
+
+# The Docker-compatible API socket. docker / docker compose clients (via the
+# podman-docker package) talk to it; it only listens on demand.
+enable podman.socket

@@ -54,8 +54,12 @@ verifying per profile: `systemd-homed` disabled on server and enabled with
 a `home` partition on desktop-family builds; `operator-firstboot` present
 and enabled on non-DE profiles and absent on cosmic/gnome (the component is
 gated off there); `gdm` / `operator-provision` /
-`operator-luks-recovery-enroll` enabled on the DE profiles. The smoke test
-boots one profile, so these are mostly build-level assertions.
+`operator-luks-recovery-enroll` enabled on the DE profiles. On the server
+profile: `firewalld` enabled and active with the public zone open for ssh/
+http/https, `podman.socket` enabled, `newuidmap`/`newgidmap` setuid, rootless
+podman runnable by the admin user, and `VARIANT=server`. The smoke test
+boots one profile, so these are mostly build-level assertions; a server
+build is covered by `tests/test_server.py` (see below).
 
 ### Image-level smoke test (highest-RoI single test)
 
@@ -89,6 +93,16 @@ clobber an existing key, and a stale signed extension in `/var/lib/extensions`
 fails verification against a regenerated trust store, blocking all later
 merges — so both signing tests remove stale installs and old keys before
 regenerating.
+
+### Server profile smoke test
+
+`tests/test_server.py` boots the image with the server profile and asserts
+the container-host invariants: `VARIANT=server`, `systemd-homed` disabled,
+no home partition, `firewalld` active with ssh/http/https open in the public
+zone, `podman.socket` enabled, `newuidmap`/`newgidmap` setuid, and a rootless
+`podman run` succeeding for the admin user. It is skipped unless the built
+image is a server build (checked via os-release) and `--run-image` is
+passed. The CI server job builds with `Profiles=server` and runs it.
 
 ### Live installer (end-to-end)
 

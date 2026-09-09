@@ -80,3 +80,43 @@ jobs:
 
       - name: VM smoke tests
         run: scripts/test
+
+  # Server variant: pin Profiles=server (the base job builds whatever
+  # mkosi.local.conf the runner is pre-configured with) and run the same
+  # smoke suite, which includes tests/test_server.py. Serialized after the
+  # base job (`needs:`) because two mkosi builds cannot share the workspace,
+  # cache and output dirs in parallel.
+  build-and-smoke-server:
+    name: Build + VM smoke — server (self-hosted)
+    runs-on: [self-hosted, linux, x64, kvm, fedora]
+    needs: build-and-smoke
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+          submodules: false
+
+      - name: Fetch submodules over HTTPS
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          git submodule update --init --recursive
+
+      - name: Clear stale build history
+        run: rm -rf .mkosi-private
+
+      # Untracked, so the runner's pre-placed local config does not leak in.
+      - name: Pin the server profile
+        run: |
+          printf '[Config]\nProfiles=server\n\n[Runtime]\nEphemeral=no\n' > mkosi.local.conf
+          cat mkosi.local.conf
+
+      - name: Build wizard/engine binaries + extctl RPM
+        run: scripts/setup
+
+      - name: Build server image
+        run: scripts/build
+
+      - name: VM smoke tests (server)
+        run: scripts/test
