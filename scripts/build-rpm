@@ -2,14 +2,40 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Build the extctl RPM (via the components/extctl submodule) and stage it
 # into mkosi.packages/ for image install.
+#
+# The build is skipped when nothing that feeds into the RPM changed since the
+# last one: the fingerprint is the content of the crate (everything rpmbuild
+# packs as Source0) plus the spec. Submodule bumps, uncommitted edits, and
+# spec changes all alter it and force a rebuild; components/extctl/dist/ (the
+# fingerprint stamp + RPM) is cleared by scripts/distclean.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# The submodule builds the RPM and drops it into its own dist/.
-components/extctl/build-rpm
-
+EXT="components/extctl"
+DIST="$EXT/dist"
 STAGE="$(pwd)/mkosi.packages"
+
+fingerprint() {
+    {
+        # Same exclude set as the submodule's build-rpm when it tars Source0.
+        tar -C "$EXT/app" --exclude=target --exclude=rpmbuild -cf - .
+        cat "$EXT/extctl.spec"
+    } | sha256sum | cut -d' ' -f1
+}
+
+rpm="$(find "$DIST" -name 'extctl-*.rpm' ! -name 'extctl-debug*' -print -quit || true)"
+
+if [ -n "$rpm" ] \
+    && [ -f "$DIST/.rpm.stamp" ] \
+    && [ "$(cat "$DIST/.rpm.stamp")" = "$(fingerprint)" ]; then
+    echo "extctl inputs unchanged, reusing $(basename "$rpm")"
+else
+    # The submodule builds the RPM and drops it into its own dist/.
+    components/extctl/build-rpm
+    fingerprint > "$DIST/.rpm.stamp"
+    rpm="$(find "$DIST" -name 'extctl-*.rpm' ! -name 'extctl-debug*' -print -quit)"
+fi
+
 mkdir -p "$STAGE"
-RPM="$(find components/extctl/dist -name 'extctl-*.rpm' ! -name 'extctl-debug*' -print -quit)"
-install -Dm0644 "$RPM" "$STAGE/$(basename "$RPM")"
-echo "Staged $(basename "$RPM") into $STAGE/"
+install -Dm0644 "$rpm" "$STAGE/$(basename "$rpm")"
+echo "Staged $(basename "$rpm") into $STAGE/"
