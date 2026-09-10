@@ -107,11 +107,26 @@ sed --in-place '/flatpak-add-fedora-repos.service/d' /usr/lib/systemd/system-pre
 # (operator-default-flatpaks.service) activates them into /var/lib/flatpak
 # offline, so the browser is present before any network exists. flatpak
 # build-bundle only reads refs from refs/heads, so the remote refs are copied
-# over first. The per-build flathub download is the cost of shipping a default
-# browser; server builds (no flathub repo file) skip this entirely.
+# over first. Server builds (no flathub repo file) skip this entirely.
+#
+# The flathub download is the cost of shipping a default browser. To avoid
+# re-fetching it on every build, point the flatpak system store (a symlink, so
+# it can be dropped again below) at a cache directory in the project tree,
+# which mkosi bind-mounts into the build. OSTree is content-addressed, so a
+# later build only downloads refs that actually changed; when nothing did,
+# install and update are cheap no-ops. `rm -rf` of the symlink leaves the
+# cache on the host.
 if command -v flatpak >/dev/null 2>&1 && [[ -f /usr/share/flatpak/remotes.d/flathub.flatpakrepo ]]; then
+    flatpak_cache="${CHROOT_SRCDIR:-/work/src}/mkosi.cache/flatpak"
+    if [[ -d "${flatpak_cache%/*}" ]]; then
+        mkdir -p "$flatpak_cache"
+        rm -rf /var/lib/flatpak
+        ln --symbolic "$flatpak_cache" /var/lib/flatpak
+    fi
+
     flatpak remote-add --if-not-exists flathub /usr/share/flatpak/remotes.d/flathub.flatpakrepo
-    flatpak install --system --noninteractive --assumeyes flathub org.gnome.Epiphany
+    flatpak install --system --noninteractive --assumeyes --or-update flathub org.gnome.Epiphany
+    flatpak update --system --noninteractive --assumeyes
 
     # Derive the branch of each ref rather than hardcoding it, so the bundles
     # track whatever Flathub currently ships. `--columns=ref` prints short
