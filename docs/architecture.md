@@ -69,7 +69,8 @@ always-on components; profile components are included by the profile's
 - `operator-desktop` — desktop-family extras: the dedicated home partition
   repart file, systemd-homed enablement, the NetworkManager hostname
   policy, and first-boot activation of the default Flatpak apps (the
-  offline Epiphany bundles baked in by the postinst).
+  offline Epiphany bundles baked in by the postinst and cached on the
+  build host by upstream commit, so an unchanged Flathub is cheap).
 - `operator-server` — server extras: the preset that turns firewalld on and
   enables `podman.socket`, the firewalld default zone (opens http/https),
   and the tmpfiles that create the writable subuid/subgid and
@@ -144,7 +145,8 @@ for how the image is de-branded and why dnf/rpm are removed.
 | `mkosi.local.conf` | Local overrides (profiles) |
 | `mkosi.finalize` | Captures `/etc` into the factory |
 | `mkosi.postinst.chroot` | In-chroot post-install: authselect
-  (`with-systemd-homed`), PAM move, package-manager strip, branding |
+  (`with-systemd-homed`), PAM move, package-manager strip, branding,
+  default-flatpak bundle packing (cached on the build host) |
 | `components/operator-core/mkosi.extra/usr/lib/tmpfiles.d/etc.conf` | The
   factory→`/etc` symlink whitelist |
 | `components/operator-core/mkosi.extra/usr/lib/systemd/system-preset/10-operator-core.preset` | Base service enablement; disables systemd-homed

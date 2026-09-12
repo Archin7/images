@@ -118,29 +118,73 @@ sed --in-place '/flatpak-add-fedora-repos.service/d' /usr/lib/systemd/system-pre
 # cache on the host.
 if command -v flatpak >/dev/null 2>&1 && [[ -f /usr/share/flatpak/remotes.d/flathub.flatpakrepo ]]; then
     flatpak_cache="${CHROOT_SRCDIR:-/work/src}/mkosi.cache/flatpak"
+    bundle_cache=
     if [[ -d "${flatpak_cache%/*}" ]]; then
         mkdir -p "$flatpak_cache"
         rm -rf /var/lib/flatpak
         ln --symbolic "$flatpak_cache" /var/lib/flatpak
+        # Repacking the bundles is slow and silent (see below), so keep the
+        # finished bundles in a host-side cache keyed by upstream commit and
+        # reuse them when Flathub hasn't moved. Best-effort: if the cache dir
+        # can't be created, caching is simply disabled.
+        bundle_cache="${flatpak_cache%/*}/flatpak-bundles"
+        mkdir -p "$bundle_cache" 2>/dev/null || bundle_cache=
     fi
 
+    echo "operator-postinst: installing default flatpaks (Epiphany + runtimes) ..."
     flatpak remote-add --if-not-exists flathub /usr/share/flatpak/remotes.d/flathub.flatpakrepo
     flatpak install --system --noninteractive --assumeyes --or-update flathub org.gnome.Epiphany
+    echo "operator-postinst: updating installed flatpaks ..."
     flatpak update --system --noninteractive --assumeyes
 
-    # Derive the branch of each ref rather than hardcoding it, so the bundles
-    # track whatever Flathub currently ships. `--columns=ref` prints short
-    # refs (name/arch/branch); skip the GL `-extra` variant and the Locale
-    # extensions.
+    # Derive the branch and deployed commit of each ref rather than hardcoding
+    # them, so the bundles track whatever Flathub currently ships and the cache
+    # below can be keyed on content. `--columns=ref` prints short refs
+    # (name/arch/branch); skip the GL `-extra` variant and the Locale
+    # extensions. `flatpak list` has no `commit` field — only `active` (the
+    # deployed commit, printed as 12 hex chars, enough to key the cache) and
+    # `latest`. The lookup is best-effort: if it yields nothing the value is
+    # empty and that bundle is simply rebuilt.
     platform_branch=$(flatpak list --system --columns=ref --all | awk -F/ '/^org\.gnome\.Platform\// {print $NF; exit}')
     gl_branch=$(flatpak list --system --columns=ref --all | awk -F/ '/^org\.freedesktop\.Platform\.GL\.default\// && $NF !~ /-extra$/ {print $NF; exit}')
     app_branch=$(flatpak list --system --columns=ref --all | awk -F/ '/^org\.gnome\.Epiphany\// {print $NF; exit}')
+    platform_commit=$(flatpak list --system --columns=ref,active --all 2>/dev/null | awk '$1 ~ /^org\.gnome\.Platform\// {print $2; exit}')
+    gl_commit=$(flatpak list --system --columns=ref,active --all 2>/dev/null | awk '$1 ~ /^org\.freedesktop\.Platform\.GL\.default\// && $1 !~ /-extra$/ {print $2; exit}')
+    app_commit=$(flatpak list --system --columns=ref,active --all 2>/dev/null | awk '$1 ~ /^org\.gnome\.Epiphany\// {print $2; exit}')
 
     mkdir -p /usr/share/operator /var/lib/flatpak/repo/refs/heads
+    echo "operator-postinst: seeding local flatpak refs ..."
     cp -r /var/lib/flatpak/repo/refs/remotes/flathub/. /var/lib/flatpak/repo/refs/heads/
-    flatpak build-bundle --runtime /var/lib/flatpak/repo /usr/share/operator/org.gnome.Platform.flatpak org.gnome.Platform "$platform_branch"
-    flatpak build-bundle --runtime /var/lib/flatpak/repo /usr/share/operator/org.freedesktop.Platform.GL.default.flatpak org.freedesktop.Platform.GL.default "$gl_branch"
-    flatpak build-bundle /var/lib/flatpak/repo /usr/share/operator/org.gnome.Epiphany.flatpak org.gnome.Epiphany "$app_branch"
+
+    # build-bundle prints nothing and is single-threaded, so this phase can sit
+    # silent for minutes on the big runtimes. Announce each step, and reuse a
+    # cached bundle (same ref commit) instead of repacking it on every build.
+    pack_bundle() {
+        local out="/usr/share/operator/$1" name="$2" branch="$3" commit="$4" cached=
+        if [[ -n "$bundle_cache" && -n "$commit" ]]; then
+            cached="$bundle_cache/${1%.flatpak}-$commit.flatpak"
+            if [[ -f "$cached" ]] && cp --reflink=auto "$cached" "$out" 2>/dev/null; then
+                echo "operator-postinst: reusing cached bundle $1 ($commit)"
+                return
+            fi
+        fi
+        echo "operator-postinst: building bundle $1 (silent, can take minutes) ..."
+        rm -f "$out"
+        if [[ "$5" == --runtime ]]; then
+            flatpak build-bundle --runtime /var/lib/flatpak/repo "$out" "$name" "$branch"
+        else
+            flatpak build-bundle /var/lib/flatpak/repo "$out" "$name" "$branch"
+        fi
+        if [[ -n "$cached" ]]; then
+            cp --reflink=auto "$out" "$cached.tmp.$$" 2>/dev/null &&
+                mv "$cached.tmp.$$" "$cached" 2>/dev/null ||
+                rm -f "$cached.tmp.$$"
+        fi
+    }
+
+    pack_bundle org.gnome.Platform.flatpak org.gnome.Platform "$platform_branch" "$platform_commit" --runtime
+    pack_bundle org.freedesktop.Platform.GL.default.flatpak org.freedesktop.Platform.GL.default "$gl_branch" "$gl_commit" --runtime
+    pack_bundle org.gnome.Epiphany.flatpak org.gnome.Epiphany "$app_branch" "$app_commit"
     rm -rf /var/lib/flatpak
 fi
 
