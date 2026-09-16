@@ -57,7 +57,7 @@ gated off there); `gdm` / `operator-provision` /
 `operator-luks-recovery-enroll` enabled on the DE profiles. On the server
 profile: `firewalld` enabled and active with the public zone open for ssh/
 http/https, `podman.socket` enabled, `newuidmap`/`newgidmap` setuid, rootless
-podman runnable by the admin user, and `VARIANT=server`. The smoke test
+podman runnable by the admin user, and `VARIANT_ID=server`. The smoke test
 boots one profile, so these are mostly build-level assertions; a server
 build is covered by `tests/test_server.py` (see below).
 
@@ -97,7 +97,7 @@ regenerating.
 ### Server profile smoke test
 
 `tests/test_server.py` boots the image with the server profile and asserts
-the container-host invariants: `VARIANT=server`, `systemd-homed` disabled,
+the container-host invariants: `VARIANT_ID=server`, `systemd-homed` disabled,
 no home partition, `firewalld` active with ssh/http/https open in the public
 zone, `podman.socket` enabled, `newuidmap`/`newgidmap` setuid, and a rootless
 `podman run` succeeding for the admin user. It is skipped unless the built

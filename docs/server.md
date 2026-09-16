@@ -33,8 +33,9 @@ variant. On top of the base image it adds:
   read-only `/usr`, firewall rules are baked into the image: opening a port
   is a rebuild (or a sysext), not a runtime edit.
 - **qemu-guest-agent** for server VMs.
-- The `VARIANT=server` os-release tag. Building with *no* desktop-family
-  profile also yields the server variant; the tag makes it explicit.
+- The `VARIANT_ID=server` os-release tag (with the matching `VARIANT="Server"`
+  label). Building with *no* desktop-family profile also yields the server
+  variant; the tag makes it explicit.
 
 It keeps the base defaults: **classic passwd users** (no systemd-homed, no
 home partition), **systemd-networkd** for networking (with the stock DHCP

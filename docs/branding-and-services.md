@@ -17,16 +17,20 @@ with Fedora-derived tooling.
 `mkosi.postinst.chroot` rewrites `/usr/lib/os-release`. Everything
 user-visible becomes Operator:
 
-- `ID`/`NAME`/`PRETTY_NAME` are Operator
+- `ID`/`NAME` are Operator; `PRETTY_NAME` and `FANCY_NAME` read
+  `Operator <label> <version>`, where the label names the variant
 - `ID_LIKE=fedora` is kept so tools matching on the Fedora heritage still
   work
 - `VERSION`/`VERSION_ID` are the build version (a timestamp from the
   build's `mkosi.bump`), plus `SYSEXT_LEVEL=1`
 - `DEFAULT_HOSTNAME` uses the wildcard hostname pattern
 - `FANCY_NAME`/`ANSI_COLOR` use the Operator orange
-- A `VARIANT` field records the profile family built (`cosmic`, `gnome`,
-  `desktop-minimal`, or `server`). Any build with no desktop-family profile
-  tags itself `server` (the live installer is left untagged).
+- `VARIANT` carries a human-readable label for the profiles the build
+  enabled — `Server`, `Desktop Minimal`, `Desktop GNOME` or `Desktop
+  COSMIC` — with the matching machine-readable `VARIANT_ID` (`server`,
+  `desktop-minimal`, `gnome`, `cosmic`). A build with no desktop-family
+  profile is `Server`; the live installer is a separate tool image and
+  declares no variant at all.
 
 The initrd has its own os-release (the initrd is a separate mkosi build).
 There the polarity is reversed: `mkosi.postinst.initrd.chroot` keeps the
