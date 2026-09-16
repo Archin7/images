@@ -53,9 +53,10 @@ The live image is a distinct artifact (`Operator-Live_*.raw`).
 
 4. Run the installer on the target disk (e.g. `/dev/sda`):
    ```sh
-   sudo operator-install /dev/sda
+   operator-install /dev/sda
    ```
-   It confirms, optionally clears the TPM, then dd's
+   It escalates via sudo itself (the live user has NOPASSWD sudo), confirms,
+   optionally clears the TPM, then dd's
    `/usr/install/operator.raw` to the disk and reboots.
 
 5. Remove the USB. The disk boots normally through systemd-boot into the
@@ -70,7 +71,7 @@ boots the installed system.
 
 ```sh
 scripts/build-live
-scripts/install-test    # then, in the VM: sudo operator-install /dev/vdb
+scripts/install-test    # then, in the VM: operator-install /dev/vdb
 ```
 
 The installer is driven interactively on the serial console (or via

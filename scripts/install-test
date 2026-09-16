@@ -7,7 +7,7 @@
 #   vdb = empty target disk, 40G, persisted to .test-target-*.raw
 #
 # Inside the VM: log in (autologin as `live`), then run
-#     sudo operator-install /dev/vdb
+#     operator-install /dev/vdb
 # Confirm with YES; on reboot OVMF bootindex 0 picks the installed vdb.
 set -euo pipefail
 cd "$(dirname "$0")/.."

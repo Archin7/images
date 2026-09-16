@@ -11,6 +11,16 @@
 # mode, no installer).
 set -euo pipefail
 
+# Run as root by default: re-exec through sudo when not already root, so the
+# live user (`live`, NOPASSWD sudo) can just run `operator-install <disk>`.
+if [ "$(id -u)" -ne 0 ]; then
+    if ! command -v sudo >/dev/null 2>&1; then
+        echo "Error: operator-install must run as root (sudo not found)." >&2
+        exit 1
+    fi
+    exec sudo -- "$0" "$@"
+fi
+
 PAYLOAD="/usr/install/operator.raw"
 
 usage() {
