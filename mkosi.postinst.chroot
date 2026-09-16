@@ -200,29 +200,35 @@ rm -f /usr/share/dbus-1/system-services/org.freedesktop.problems.service
 
 VERSION="${IMAGE_VERSION:?}"
 
+# The OS presents itself as "Operator <label> <version>", where the label is
+# derived from the profiles the build enabled (VARIANT is the human-readable
+# label, VARIANT_ID its machine-readable counterpart). The live installer is a
+# separate tool image, not a variant, so it carries no label at all.
 VARIANT=
+VARIANT_ID=
 case " ${PROFILES:-} " in
-    *" cosmic "*) VARIANT="cosmic" ;;
-    *" gnome "*) VARIANT="gnome" ;;
-    *" desktop "*) VARIANT="desktop-minimal" ;;
-    # The live installer is a separate tool image, not a server variant.
+    *" cosmic "*) VARIANT="Desktop COSMIC"; VARIANT_ID="cosmic" ;;
+    *" gnome "*) VARIANT="Desktop GNOME"; VARIANT_ID="gnome" ;;
+    *" desktop "*) VARIANT="Desktop Minimal"; VARIANT_ID="desktop-minimal" ;;
     *" live "*) : ;;
-    *) VARIANT="server" ;;
+    *) VARIANT="Server"; VARIANT_ID="server" ;;
 esac
+
+PRETTY_NAME="Operator${VARIANT:+ $VARIANT} $VERSION"
 
 cat >/usr/lib/os-release <<EOF
 NAME="Operator"
 ID="operator"
 ID_LIKE="fedora"
-PRETTY_NAME="Operator"
-FANCY_NAME="\033[0;38:2:255:98:0;1;49m⸭\033[0;38:2:255:98:0;49m Operator $VERSION\033[0m"
+PRETTY_NAME="$PRETTY_NAME"
+FANCY_NAME="\033[0;38:2:255:98:0;49m$PRETTY_NAME\033[0m"
 VERSION="$VERSION"
 VERSION_ID="$VERSION"
 SYSEXT_LEVEL=1
 EOF
 
 if [[ -n "$VARIANT" ]]; then
-    printf 'VARIANT="%s"\n' "$VARIANT" >>/usr/lib/os-release
+    printf 'VARIANT="%s"\nVARIANT_ID="%s"\n' "$VARIANT" "$VARIANT_ID" >>/usr/lib/os-release
 fi
 
 cat >>/usr/lib/os-release <<EOF
@@ -241,7 +247,7 @@ cpe:/o:operator:operator-linux:$VERSION
 EOF
 
 cat >/usr/lib/issue <<EOF
-\e[0;38:2:255:98:0;1;49m▒\e[0m \e[0;38:2:255:98:0;1;49m⸭\e[0;38:2:255:98:0;49m Operator $VERSION\e[0m
+\e[0;38:2:255:98:0;1;49m▒\e[0m \e[0;38:2:255:98:0;49m$PRETTY_NAME\e[0m
 \e[0;38:2:255:98:0;1;49m▒\e[0m Kernel \r on an \m (\l)
 
 EOF

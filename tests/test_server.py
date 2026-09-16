@@ -3,7 +3,7 @@
 """Server-profile smoke tests.
 
 Skipped unless the built image is a server build (os-release
-VARIANT=server). They assert the container-host invariants of the server
+VARIANT_ID=server). They assert the container-host invariants of the server
 profile: firewall on by default, podman wired up (socket, setuid uidmap
 helpers, rootless runnable), classic-passwd users (no systemd-homed, no home
 partition). See docs/server.md.
@@ -21,9 +21,9 @@ pytestmark = pytest.mark.image
 @pytest.fixture(scope="module")
 def server(machine):
     """Skip everything in this module unless the image is a server build."""
-    result = machine.ssh("grep", "VARIANT=", "/etc/os-release")
-    if result.returncode != 0 or 'VARIANT="server"' not in result.stdout:
-        pytest.skip("built image is not a server build (VARIANT != server)")
+    result = machine.ssh("grep", "VARIANT_ID=", "/etc/os-release")
+    if result.returncode != 0 or 'VARIANT_ID="server"' not in result.stdout:
+        pytest.skip("built image is not a server build (VARIANT_ID != server)")
     return machine
 
 
