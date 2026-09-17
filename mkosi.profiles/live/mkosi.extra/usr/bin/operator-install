@@ -22,6 +22,7 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 PAYLOAD="/usr/install/operator.raw"
+PAYLOAD_SUMS="${PAYLOAD}.sha256"
 
 usage() {
     cat <<'EOF'
@@ -88,8 +89,20 @@ done
 echo
 echo "Installing Operator from $PAYLOAD to $DISK"
 echo "  Payload size: $(du -h "$PAYLOAD" | cut -f1) ($(stat -c %s "$PAYLOAD") bytes)"
-echo "  Payload sha256: $(sha256sum "$PAYLOAD" | cut -d' ' -f1)"
-echo "  (cross-check against the SHA256SUMS of the build that produced this live image)"
+
+# Verify the baked payload before touching the disk. scripts/build-live writes
+# the expected hash next to the image; a mismatch means a corrupt/truncated
+# live medium, and flashing it would produce a broken install.
+if [ -f "$PAYLOAD_SUMS" ]; then
+    echo "  Payload sha256: $(cut -d' ' -f1 < "$PAYLOAD_SUMS")"
+    echo
+    echo "==> Verifying payload against $(basename "$PAYLOAD_SUMS") ..."
+    ( cd "$(dirname "$PAYLOAD")" && sha256sum -c --status "$(basename "$PAYLOAD_SUMS")" ) \
+        || err "payload checksum mismatch — the live image is corrupt; refusing to flash."
+    echo "  => checksum OK"
+else
+    echo "  WARNING: no checksum file at $PAYLOAD_SUMS; skipping payload verification." >&2
+fi
 
 confirm
 

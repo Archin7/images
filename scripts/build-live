@@ -47,7 +47,11 @@ echo "  => payload is pristine (ESP + /usr + verity only)"
 PAYLOAD="mkosi.profiles/live/mkosi.extra/usr/install/operator.raw"
 mkdir -p "$(dirname "$PAYLOAD")"
 cp -f "$PROD_RAW" "$PAYLOAD"
+# Record the payload hash alongside it so operator-install can verify the
+# baked image before flashing (detects a corrupt/truncated live medium).
+( cd "$(dirname "$PAYLOAD")" && sha256sum "$(basename "$PAYLOAD")" > "$(basename "$PAYLOAD").sha256" )
 echo "  => staged payload: $PAYLOAD ($(du -h "$PAYLOAD" | cut -f1))"
+echo "  => payload sha256: $(cut -d' ' -f1 < "$PAYLOAD.sha256")"
 
 echo "==> Stage 2: building live image"
 uv run mkosi -B -f --profile= --profile=live "$@"

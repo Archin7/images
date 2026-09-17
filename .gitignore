@@ -28,3 +28,4 @@ components/operator-core/mkosi.extra/usr/share/pixmaps/operator-wordmark.bmp
 
 # Live image payload (staged by scripts/build-live, never committed)
 mkosi.profiles/live/mkosi.extra/usr/install/operator.raw
+mkosi.profiles/live/mkosi.extra/usr/install/operator.raw.sha256
