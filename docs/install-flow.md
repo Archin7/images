@@ -291,19 +291,23 @@ On Operator this appears twice:
 
 - **Build time**: no per-volume pcrlock policy is embedded in the UKI; the
   policy is generated on the target at first boot instead.
-- **First boot**: `operator-pcrlock-enroll.service` generates the policy,
-  then re-enrolls root/swap with the relevant PCRs plus the policy. A
-  security condition ensures it only runs when the system actually measured
-  the boot.
+- **First boot**: the component units (`systemd-pcrlock-firmware-code`,
+  `-secureboot-*`, `-file-system`, `-machine-id`) describe the measurements
+  they expect, `systemd-pcrlock-make-policy` combines them into the policy,
+  and `operator-pcrlock-enroll.service` re-binds root/swap to it. All of
+  these are gated on a measured Secure Boot boot.
 
-The chicken-and-egg this creates: repart creates the LUKS volume with a
-pcrlock-bound token, but the policy is only generated *after* the root
-filesystem is mounted (it lives in `/var`). On the very first boot there is
-no policy yet to unlock against. The workaround today is to run the policy
-maker and re-enroll at first boot (the enroll service pulls in the policy
-maker). Note that systemd v256+ also copies the policy to the ESP as a
-credential so the initrd can unlock root *before* `/var` is available —
-that is the cleaner long-term fix.
+The chicken-and-egg this creates: repart creates the LUKS volume before the
+policy exists (the policy lives in `/var`, which is only mounted *after*
+root unlocks). repart therefore leaves a plain TPM2-bound token with no PCR
+policy; the first boot generates the policy and re-binds the volumes to it.
+On later boots systemd v256+ copies the policy to the ESP as a credential,
+so the initrd can unlock root before `/var` is available.
+
+The policy currently covers the firmware (PCRs 0-3), Secure Boot policy
+(PCR 7) and system-extension/shim measurements (PCRs 13-14). It does *not*
+cover the kernel measurement (PCR 11): the UKI carries no pcrlock
+description, so Secure Boot's signature is what pins the kernel for now.
 
 ## Status / TODOs
 

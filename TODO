@@ -17,25 +17,28 @@ todo:
   consider a single-pass live image that shares the production /usr via
   CopyBlocks instead of baking a full .raw payload (smaller live image)
 • live: add a GUI installer (GTK) alongside the terminal operator-install
-• live: verify installed first boot on real hardware (proper TPM unseal,
-  no recovery-key prompt — the VM's transient swtpm always asks)
-• live: operator-install should verify the payload hash before flashing
+• live: verify installed first boot on real hardware (a real TPM unseal
+  with no recovery-key prompt; swtpm now exercises pcrlock end-to-end in the
+  VM, but real firmware/TPM quirks still need metal)
+• security: the pcrlock policy covers firmware/Secure Boot/filesystem PCRs
+  but not PCR 11 (kernel), because the UKI carries no pcrlock description;
+  consider embedding one (needs mkosi/ukify support) if we want the TPM
+  policy — not just the Secure Boot signature — to pin the kernel
 • firstboot: when asking for kbd mapping, preselect uefi firmware default
 • firstboot: when asking for hostname, preselect default hostname
-• gnome: verify gnome-software actually launches in a real user session
-  (Flatpak-only, no dnf5 daemon) — mechanism is standard, untested in VM
-• gnome: confirm the new GTK wizard's interactive flow end-to-end on real
-  display hardware (VNC input automation couldn't be driven headlessly —
-  the session, rendering, and the sudo→engine→homed create path are all
-  verified, the GUI click-through is not)
-• gnome: confirm GDM homed user listing + login + suspend secure-locking
-  on real display hardware (accountsservice homed support should handle it)
+• gnome: confirm suspend secure-locking on real display hardware
+  (systemd-homed should lock homes on suspend; the VM can't suspend under
+  secure boot, see docs/known-issues.md)
 • gnome: consider GDM logo/themability branding (custom.conf) once the
   rest is proven
 • gnome: a second/future setup wizard running in the first user session
   (post-account pages like locale/keyboard/timezone) — account-only today
 
 done:
+• gnome: real-display-hardware verification of the GTK wizard click-through
+  (full interactive flow), a real-session gnome-software launch
+  (Flatpak-only, no dnf5 daemon), and GDM homed user listing + login
+  [suspend secure-locking still open]
 • CI/CD: GitHub Actions added — lint (hosted) + image build + VM smoke suite
   (self-hosted Fedora/KVM runner) on every PR/push; manual release build
   workflow; scripts/setup-ci-runner + docs/ci.md. Release *signing* still
@@ -65,6 +68,14 @@ done:
   unit test added [regression: main's check always skipped first boot]
 • luks recovery key firstboot prompt [done: folded into operator-firstboot wizard; cosmic keeps operator-luks-recovery-enroll.service]
 • pcrlock (bind PCRs to LUKS volumes during install) [done: operator-pcrlock-enroll.service]
+• pcrlock actually binds now — the enrol service was passing the policy to
+  the signed-PCR `--tpm2-public-key=` option and copying a path that never
+  exists, so no LUKS token was ever bound to the policy; it now uses
+  `--tpm2-pcrlock=` against /var/lib/systemd/pcrlock.json and enables the
+  component `systemd-pcrlock-*` units [verified in VM: pcrlock-bound token
+  enrolled, root cold-boots with only that token]
+• live: operator-install verifies the baked payload against a sha256
+  recorded by build-live before flashing
 • sysupdate from http [activation verified end-to-end; timer now enabled via 40-operator-sysupdate.preset]
 • firstboot: valid_locale rejects every locale — fixed by shipping
   glibc-locale-source (mkosi.conf), so /usr/share/i18n/locales sources exist;

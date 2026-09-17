@@ -59,25 +59,34 @@ can't write host keys because the dir points to read-only `/usr`.
 (`/etc/ssh/ssh_config` etc.), leaving `/etc/ssh/` as a writable directory
 for host key generation.
 
-## Pcrlock boot chicken-and-egg (fixed)
+## Pcrlock enrollment silently bound nothing (fixed)
 
-`systemd-repart` with `Encrypt=tpm2` creates a LUKS token bound to a
-pcrlock policy regardless of the UKI signing setting. On the installed
-system's first boot, `systemd-cryptsetup` requires a pcrlock policy to
-unlock the volume, but the policy maker is `preset: disabled` and never
-runs. No policy -> no unlock -> emergency.
+**Symptom**: LUKS root/swap were only TPM-bound with an empty PCR mask
+(systemd's default for `Encrypt=tpm2` now that pcrlock is expected to
+supply the policy), so the disk would unlock on any boot with the same TPM
+regardless of firmware/kernel state. `operator-pcrlock-enroll.service`
+still reported success, so nothing flagged it.
+
+**Root cause**: the enrol service passed the pcrlock policy JSON to
+`systemd-cryptenroll --tpm2-public-key=`, which wants a PEM signed-PCR
+public key, and copied it from a path that does not exist
+(`/run/systemd/pcrlock/policy.json`; `systemd-pcrlock` writes
+`/var/lib/systemd/pcrlock.json`). `systemd-cryptenroll` therefore failed
+with `Failed to read TPM PCR public key`, but the script's trailing
+`rm -f` returned 0 and masked the failure — while also deleting the policy
+file. No token was ever bound to the policy.
 
 **Fix**:
-1. `operator-pcrlock-enroll.service`: enabled, and it pulls in
-   `systemd-pcrlock-make-policy` so the policy is generated on first boot.
-   The service re-enrolls the LUKS volumes against the policy, then cleans
-   up temporary policy files *after* enrollment (previously deleted them
-   before, breaking TPM2 auth).
-2. `SignExpectedPcr=no` in `mkosi.conf`: no per-volume pcrlock policy
-   embedded in the UKI at build time. The policy is generated dynamically
-   on first boot instead.
-3. The re-enrollment redirects stdin from `/dev/null` to avoid spurious
-   passphrase prompts if TPM2 auth fails.
+1. The service re-binds root/swap with
+   `systemd-cryptenroll --tpm2-pcrlock=/var/lib/systemd/pcrlock.json`
+   (the policy `systemd-pcrlock-make-policy` generates), and no longer
+   masks failures.
+2. The `systemd-pcrlock-firmware-code`, `-secureboot-authority`,
+   `-secureboot-policy`, `-file-system` and `-machine-id` component units
+   are enabled so the policy has measurements to predict; without them most
+   event-log records are unrecognised and dropped from the policy.
+3. `SignExpectedPcr=no` in `mkosi.conf` is unchanged: the policy is
+   generated on first boot rather than embedded in the UKI.
 
 ## `systemctl suspend` hangs the VM and won't wake
 

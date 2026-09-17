@@ -55,9 +55,10 @@ The live image is a distinct artifact (`Operator-Live_*.raw`).
    ```sh
    operator-install /dev/sda
    ```
-   It escalates via sudo itself (the live user has NOPASSWD sudo), confirms,
-   optionally clears the TPM, then dd's
-   `/usr/install/operator.raw` to the disk and reboots.
+   It escalates via sudo itself (the live user has NOPASSWD sudo), verifies
+   the payload against the sha256 recorded at build time, confirms, optionally
+   clears the TPM, then dd's `/usr/install/operator.raw` to the disk and
+   reboots.
 
 5. Remove the USB. The disk boots normally through systemd-boot into the
    first-boot wizard — a stock Operator install with no live content.
@@ -98,9 +99,11 @@ prompt) boots the installed disk.
   `scripts/build-live`, `scripts/vm` boots the live image. Running
   `scripts/build` again restores production history. `scripts/build` itself
   never reads history, so production images are always clean.
-- **TPM in VMs**: swtpm *can* unseal a freshly-created LUKS volume — the
-  smoke tests prove a pristine first boot unlocks root and boots to the
-  wizard. A recovery-key prompt indicates a pre-provisioned (used) image was
-  flashed, not that VM TPMs are fundamentally broken. The normal first boot
-  generates and shows its own recovery key via
-  `operator-luks-recovery-enroll.service`.
+- **TPM in VMs**: swtpm *can* unseal a freshly-created LUKS volume, and it
+  implements the `PolicyAuthorizeNV` command systemd-pcrlock needs, so the
+  VM exercises the full pcrlock bind-and-unlock path (see
+  install-flow.md#pcrlock). The smoke tests prove a pristine first boot
+  unlocks root and boots to the wizard. A recovery-key prompt indicates a
+  pre-provisioned (used) image was flashed, not that VM TPMs are
+  fundamentally broken. The normal first boot generates and shows its own
+  recovery key via `operator-luks-recovery-enroll.service`.
