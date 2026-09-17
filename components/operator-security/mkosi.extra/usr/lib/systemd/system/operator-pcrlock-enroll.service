@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 [Unit]
-Description=Re-bind LUKS volumes with TPM PCR policy
+Description=Re-bind LUKS volumes with TPM pcrlock policy
 Documentation=man:systemd-pcrlock(8)
 DefaultDependencies=no
 After=systemd-pcrlock-make-policy.service
@@ -13,20 +13,7 @@ ConditionFirstBoot=yes
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/bin/bash -c '\
-    cp /run/systemd/pcrlock/policy.json /tmp/pcrlock-policy.json 2>/dev/null; \
-    for part in Operator-root Operator-swap; do \
-        if cryptsetup isLuks "/dev/disk/by-partlabel/$part" 2>/dev/null; then \
-            echo "Re-enrolling $part with TPM PCR policy..."; \
-            /usr/sbin/systemd-cryptenroll \
-                --unlock-tpm2-device=auto \
-                --tpm2-device=auto --tpm2-pcrs=0+7+11 \
-                --tpm2-public-key=/tmp/pcrlock-policy.json \
-                "/dev/disk/by-partlabel/$part"; \
-        fi; \
-    done; \
-    rm -f /var/lib/systemd/pcrlock.json /run/systemd/pcrlock/*.json'
-ExecStart=touch /var/lib/.pcrlock-enrolled
+ExecStart=/usr/lib/operator/operator-pcrlock-enroll.sh
 
 [Install]
 WantedBy=sysinit.target

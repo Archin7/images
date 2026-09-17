@@ -31,9 +31,6 @@ ALLOWLIST = [
     # polkit-1/rules.d is a factory symlink into read-only /usr; tmpfiles'
     # chown on it fails harmlessly.
     re.compile(r"fchownat\(\) of /etc/polkit-1/rules\.d failed"),
-    # swtpm doesn't expose a TPM PCR public key; pcrlock enrollment is a
-    # no-op in the VM.
-    re.compile(r"Failed to read TPM PCR public key"),
     # sshd sessions opened by the test harness occasionally time out against
     # logind while first boot is busy.
     re.compile(r"pam_systemd\(sshd:session\): Failed to issue io\.systemd\.Login\.CreateSession"),
@@ -198,4 +195,21 @@ def test_extctl_ls_and_remove(machine) -> None:
     assert result.returncode == 0, (
         "extctl ls/remove/dry-run did not behave as expected:\n"
         f"{result.stdout}\n{result.stderr}"
+    )
+
+
+def test_pcrlock_policy_bound(machine) -> None:
+    """First boot re-binds root to the systemd-pcrlock policy.
+
+    Regression guard: the enrol service must consume the policy from
+    /var/lib/systemd/pcrlock.json (a wrong flag or path silently leaves the
+    value-based repart token as the only binding — see docs/install-flow.md).
+    """
+    enrolled = machine.ssh("test", "-f", "/var/lib/.pcrlock-enrolled")
+    assert enrolled.returncode == 0, "operator-pcrlock-enroll did not complete"
+
+    dump = machine.ssh("cryptsetup", "luksDump", "/dev/disk/by-partlabel/Operator-root")
+    assert dump.returncode == 0, f"luksDump failed: {dump.stderr}"
+    assert re.search(r"tpm2-pcrlock:\s+true", dump.stdout), (
+        "root has no pcrlock-bound token:\n" + dump.stdout
     )

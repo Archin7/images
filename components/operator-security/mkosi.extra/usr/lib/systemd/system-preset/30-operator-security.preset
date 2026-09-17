@@ -1,5 +1,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# TPM PCR locking — measure and lock PCRs, then bind LUKS to the policy
+# TPM PCR locking — measure and lock PCRs, then bind LUKS to the policy.
+#
+# The systemd-pcrlock-firmware-code / -secureboot-* / -file-system /
+# -machine-id units generate the component .pcrlock files that
+# systemd-pcrlock-make-policy needs to predict PCRs; without them most
+# event-log records are "unrecognized" and get dropped from the policy.
+# They are gated on ConditionSecurity=measured-uki, so they no-op whenever
+# the boot is not a measured Secure Boot UKI. firmware-config is
+# deliberately omitted: it locks PCRs 1/3, which some firmware measures
+# with unstable data (see systemd-pcrlock(8)).
+enable systemd-pcrlock-firmware-code.service
+enable systemd-pcrlock-secureboot-authority.service
+enable systemd-pcrlock-secureboot-policy.service
+enable systemd-pcrlock-file-system.service
+enable systemd-pcrlock-machine-id.service
 enable systemd-pcrlock-make-policy.service
 enable operator-pcrlock-enroll.service
