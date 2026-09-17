@@ -75,7 +75,8 @@ done:
   component `systemd-pcrlock-*` units [verified in VM: pcrlock-bound token
   enrolled, root cold-boots with only that token]
 • live: operator-install verifies the baked payload against a sha256
-  recorded by build-live before flashing
+  recorded by build-live before flashing [verified end-to-end in the
+  two-disk VM: the flashed target matches the payload byte-for-byte]
 • sysupdate from http [activation verified end-to-end; timer now enabled via 40-operator-sysupdate.preset]
 • firstboot: valid_locale rejects every locale — fixed by shipping
   glibc-locale-source (mkosi.conf), so /usr/share/i18n/locales sources exist;
