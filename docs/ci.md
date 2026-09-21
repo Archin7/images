@@ -6,8 +6,11 @@ Operator uses GitHub Actions. The workflows live in `.github/workflows/`.
 
 ### `ci.yml` — every PR and push to `main`
 
-Two jobs:
+Three jobs:
 
+- **gate** — runs on GitHub-hosted `ubuntu-24.04` and decides whether the
+  heavy jobs run at all. It reads the head commit message (for both pushes
+  and PRs) and enables them only when it contains the marker `[ci]`.
 - **lint** — runs on GitHub-hosted `ubuntu-24.04`, so it always runs and
   gives fast feedback. Runs `scripts/lint --no-gui`: `rustfmt` on every Rust
   app, `clippy` on the pure-Rust apps (provisioner, firstboot, extctl), and
@@ -15,20 +18,27 @@ Two jobs:
   gnome) because those need the Fedora GUI toolchain to compile
   (GTK4 >= 4.18, libadwaita >= 1.9, libcosmic) which hosted runners lack.
 - **build-and-smoke** — runs on the self-hosted Fedora runner (labels
-  `self-hosted,linux,x64,kvm,fedora`). Runs the full `scripts/lint`,
-  `scripts/setup`, `scripts/build`, then boots the image in a VM and runs the
-  pytest smoke suite (`scripts/test`, `docs/testing-strategy.md`).
+  `self-hosted,linux,x64,kvm,fedora`) **only when the gate passes**. Runs the
+  full `scripts/lint`, `scripts/setup`, `scripts/build`, then boots the image
+  in a VM and runs the pytest smoke suite (`scripts/test`,
+  `docs/testing-strategy.md`). A second job repeats this with the `server`
+  profile pinned.
 
-Fork PRs get the hosted lint but never run on the self-hosted runner
-(arbitrary code execution); the job is gated to same-repo PRs and
+So ordinary commits pay for the hosted lint only; add `[ci]` to the commit
+message to get the build and smoke tests.
+
+Fork PRs get the hosted jobs but never run on the self-hosted runner
+(arbitrary code execution); those jobs are gated to same-repo PRs and
 main-branch pushes.
 
-### `release.yml` — manual release build (`workflow_dispatch`)
+### `release.yml` — release build (`workflow_dispatch` or commit marker)
 
 Builds the production image and the live installer (`scripts/build-live`) on
-the self-hosted runner. Signing (update manifests, Secure Boot keys) is not
-wired up yet — it awaits the production key ceremony
-(`docs/production-readiness.md`, P0).
+the self-hosted runner. It runs on manual dispatch, or on a push to `main`
+whose commit message contains either `release:` or `[release]`; other pushes
+are ignored. Signing (update manifests, Secure Boot keys) is not wired up
+yet — it awaits the production key ceremony (`docs/production-readiness.md`,
+P0).
 
 ### Publishing (CD)
 

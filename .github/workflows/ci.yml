@@ -10,7 +10,9 @@
 #   the image and boots it in a VM for the pytest smoke suite.
 #
 # Fork PRs never run on the self-hosted runner (arbitrary code execution),
-# but always get the hosted lint.
+# but always get the hosted lint. The self-hosted build/smoke jobs are
+# opt-in: the gate job enables them only when the commit message contains
+# the marker [ci].
 
 name: CI
 
@@ -24,6 +26,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Opt-in gate: the heavy self-hosted jobs only run when the commit message
+  # carries an explicit [ci] marker, so ordinary commits get just the cheap
+  # hosted lint. It checks the real head commit for both pushes and PRs.
+  gate:
+    name: Gate (hosted)
+    runs-on: ubuntu-24.04
+    outputs:
+      smoke: ${{ steps.check.outputs.smoke }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - id: check
+        run: |
+          if git log -1 --pretty=%B | grep -qF '[ci]'; then
+            echo "smoke=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "smoke=false" >> "$GITHUB_OUTPUT"
+          fi
+
   lint:
     name: Lint (hosted)
     runs-on: ubuntu-24.04
@@ -48,9 +73,10 @@ jobs:
   build-and-smoke:
     name: Build + VM smoke (self-hosted)
     runs-on: [self-hosted, linux, x64, kvm, fedora]
-    # Fork PRs would execute arbitrary code on the self-hosted runner; only
-    # same-repo PRs and main-branch pushes get the heavy build/boot.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: gate
+    # Opt-in via [ci] (see gate), and never for fork PRs — they would
+    # execute arbitrary code on the self-hosted runner.
+    if: "needs.gate.outputs.smoke == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)"
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
@@ -89,8 +115,8 @@ jobs:
   build-and-smoke-server:
     name: Build + VM smoke — server (self-hosted)
     runs-on: [self-hosted, linux, x64, kvm, fedora]
-    needs: build-and-smoke
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: [gate, build-and-smoke]
+    if: "needs.gate.outputs.smoke == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)"
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
