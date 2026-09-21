@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Unit tests for the update-publisher helpers (updates/publish.py).
+"""Unit tests for the update-publisher/fetcher helpers.
 
 The network path is exercised manually against MinIO (scripts/minio,
 docs/update-server.md); these cover the pure helpers only.
@@ -17,6 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "updates"))
 
 import publish  # noqa: E402
+import s3util  # noqa: E402
+import sign  # noqa: E402
 
 
 @pytest.mark.parametrize(
@@ -40,19 +42,45 @@ def test_content_type(name: str, expected: str) -> None:
         ("updates", "edge", "updates/edge/"),
         ("/updates/", "edge", "updates/edge/"),
         ("", "", ""),
+        ("updates", "", "updates/"),
     ],
 )
-def test_channel_prefix(prefix: str, channel: str, expected: str) -> None:
-    assert publish.channel_prefix(prefix, channel) == expected
+def test_join_prefix(prefix: str, channel: str, expected: str) -> None:
+    assert s3util.join_prefix(prefix, channel) == expected
+
+
+def _make_artifacts(directory: Path) -> None:
+    (directory / "Operator_1_x86-64.efi").write_bytes(b"x")
+    (directory / "Operator_1_x86-64.usr-x86-64.raw").write_bytes(b"x")
+    (directory / "Operator_2_x86-64.efi").write_bytes(b"y")
+    (directory / "Operator_1_x86-64.raw").write_bytes(b"x")
+    (directory / "SHA256SUMS").write_text("not an artifact")
 
 
 def test_artifact_selection(tmp_path: Path) -> None:
-    (tmp_path / "Operator_1_x86-64.efi").write_bytes(b"x")
-    (tmp_path / "Operator_1_x86-64.usr-x86-64.raw").write_bytes(b"x")
-    (tmp_path / "Operator_1_x86-64.raw").write_bytes(b"x")
-    (tmp_path / "SHA256SUMS").write_text("not an artifact")
-    names = [p.name for p in publish.artifact_files(tmp_path)]
+    _make_artifacts(tmp_path)
+    names = [p.name for p in sign.artifact_files(tmp_path)]
+    assert names == [
+        "Operator_1_x86-64.efi",
+        "Operator_1_x86-64.usr-x86-64.raw",
+        "Operator_2_x86-64.efi",
+    ]
+
+
+def test_artifact_selection_by_version(tmp_path: Path) -> None:
+    _make_artifacts(tmp_path)
+    names = [p.name for p in sign.artifact_files(tmp_path, version="1")]
     assert names == [
         "Operator_1_x86-64.efi",
         "Operator_1_x86-64.usr-x86-64.raw",
     ]
+
+
+def test_write_manifest(tmp_path: Path) -> None:
+    _make_artifacts(tmp_path)
+    entries = sign.artifact_files(tmp_path, version="1")
+    manifest = sign.write_manifest(tmp_path, entries)
+    lines = manifest.read_text().splitlines()
+    assert len(lines) == 2
+    assert lines[0].endswith("*Operator_1_x86-64.efi")
+    assert len(lines[0].split()[0]) == 64

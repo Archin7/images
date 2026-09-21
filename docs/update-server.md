@@ -46,6 +46,25 @@ Secure Boot make fail without a signed image. The corollary is that a CI job
 holding both the key and bucket-write collapses the two into one authority;
 keep the signing key out of the publish path.
 
+## Release flow
+
+CI and the signing key live in different places, so a release is two steps:
+
+1. **Build & stage (CI).** A release build uploads its unsigned artifacts to
+   a *staging store*, under a per-version channel (`<version>/`). CI holds
+   write access to the staging store only — never the signing key, and never
+   write access to the release store.
+2. **Sign & publish (locally).** `scripts/release` pulls the newest staged
+   version, verifies the downloaded hashes, signs the manifest with the
+   local update key, and publishes the signed set to the *release store*,
+   where the always-on channel lives.
+
+The staging store cannot serve as an update source: its objects are
+unsigned, so an image would reject them. It exists purely to move a build
+from the CI host to the signing host, and keeps the signing key in exactly
+one place. `scripts/release` takes an optional version argument; with none it
+uses the newest staged version.
+
 ## Publish contract
 
 Publishing is ordered and cached so a client never observes a half-published
@@ -62,20 +81,23 @@ a publish is cheap and only refreshes the manifest.
 
 ## Configuration
 
-Everything is environment-driven, so moving to another provider is a config
-change and never a code change:
+Each store is configured by environment variables under a prefix, so the
+same tooling drives both stores and moving provider is a config change, not
+a code change:
 
-- `UPDATE_S3_BUCKET` — required.
-- `UPDATE_S3_ENDPOINT` — provider endpoint (omit for AWS proper).
-- `UPDATE_S3_REGION` — signing region (default `auto`, which suits R2).
-- `UPDATE_S3_PREFIX`, `UPDATE_S3_CHANNEL` — key prefix and optional channel
-  (no channel by default).
-- `UPDATE_S3_ADDRESSING_STYLE` — `auto`, `path` or `virtual`.
-- `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` — credentials.
+- `UPDATE_S3_*` — the release store (`scripts/publish-updates`,
+  `scripts/release`).
+- `PRERELEASE_S3_*` — the staging store (`scripts/publish-prerelease`, and
+  what `scripts/release` fetches from).
 
-Credentials must be scoped to writing the update bucket only. The tool can
-create the bucket and, for simple setups, apply a public-read policy; on a
-CDN-fronted bucket those are configured at the provider instead.
+Under each prefix the keys are the same: `BUCKET` (required), `ENDPOINT`
+(omit for AWS proper), `REGION` (default `auto`, which suits R2), `PREFIX`,
+`CHANNEL` and `ADDRESSING_STYLE` (`auto`, `path` or `virtual`). Credentials
+use the standard `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` names; one
+set is used for both stores, so scope each bucket's access at the provider.
+
+The tools can create the bucket and, for simple setups, apply a public-read
+policy; on a CDN-fronted bucket those are configured at the provider instead.
 
 ## Cloudflare R2
 
@@ -88,25 +110,26 @@ closes the "TLS on the update domain" gap — there is no server to run.
 
 ## Local testing
 
-`scripts/minio` runs a throwaway MinIO container, and `scripts/publish-updates`
-publishes to it exactly as it would to R2. The check is: build and sign
-artifacts, publish, then fetch the manifest and signature back and verify
-them with the key ring that ships in the `devel` image.
+`scripts/minio` runs a throwaway MinIO container. Point both store prefixes
+at it and the whole flow runs locally: `scripts/publish-prerelease` stages a
+version, then `scripts/release` pulls it, signs it, and publishes to the
+release store. The guest-side check is to fetch the manifest and signature
+back and verify them with the key ring that ships in the `devel` image.
 
 ## Signing
 
 The publisher is deliberately key-agnostic: it uploads whatever
-`SHA256SUMS.gpg` already exists and never sees a private key. Signing is a
-separate step (`scripts/sign-updates`, dev key today). The production signing
-key is the fleet's root of trust and must not live in CI. Until there is a
-hardware-backed signing path, only `edge` should be published automatically
-and `stable` should stay manual. See `docs/production-readiness.md`.
+`SHA256SUMS.gpg` exists and never sees a private key. The production signing
+key is the fleet's root of trust and never enters CI; `scripts/release` runs
+it on the signing host. Today that is the dev key
+(`scripts/gen-update-key`); the production key awaits the ceremony in
+`docs/production-readiness.md`.
 
 ## Known gaps
 
-- No CDN configuration is committed; R2/Cloudflare rules are set at the
-  provider.
-- No progressive rollout: sysupdate's `url-file` source has no cohort logic,
-  so staged rollout means separate channels, not per-machine percentages.
+- Scheduled publishing is not wired up: a release starts from a `release:`
+  commit marker (or manual dispatch) and is signed by hand.
+- No promotion or rollback automation, and no progressive rollout:
+  sysupdate's `url-file` source has no cohort logic, so staged rollout means
+  separate channels, not per-machine percentages.
 - No delta updates: every release re-downloads the changed `usr` + verity.
-- Scheduled publishing (and any channel promotion) is not wired up yet.

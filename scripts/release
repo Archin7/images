@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Sign a staged build and promote it to the release store.
+#
+#   scripts/release            # newest staged version
+#   scripts/release <version>
+#
+# Pulls the unsigned artifacts from the staging store (PRERELEASE_S3_*),
+# verifies their hashes, signs the manifest locally with the update-signing
+# key (which never enters CI), and publishes the signed set to the release
+# store (UPDATE_S3_*). See docs/update-server.md.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fetch() { uv run --group publish python updates/fetch.py "$@"; }
+
+# First non-flag argument is the version; anything else (e.g. --create-bucket,
+# --public-read) is forwarded to the release publish.
+version=""
+if [ "$#" -gt 0 ] && [ "${1#-}" = "$1" ]; then
+    version="$1"
+    shift
+fi
+if [ -z "$version" ]; then
+    version="$(fetch --latest --env-prefix PRERELEASE_S3_)"
+    echo "==> Newest staged version: $version"
+else
+    echo "==> Staged version: $version"
+fi
+
+workdir="$(mktemp -d)"
+trap 'rm -rf "$workdir"' EXIT
+
+echo "==> Fetching from the staging store"
+fetch --dir "$workdir" --channel "$version" --env-prefix PRERELEASE_S3_
+
+echo "==> Verifying downloaded artifacts"
+( cd "$workdir" && sha256sum -c SHA256SUMS )
+
+echo "==> Signing the manifest locally"
+uv run python updates/sign.py --dir "$workdir"
+
+echo "==> Publishing to the release store"
+scripts/publish-updates --dir "$workdir" "$@"
+
+echo
+echo "Released $version. Devices on the release channel pick it up on their"
+echo "next systemd-sysupdate timer tick."

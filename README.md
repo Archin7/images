@@ -154,7 +154,9 @@ Install with `uv sync`.
 | `scripts/ssh` | SSH into the running VM via vsock (mkosi ssh) |
 | `scripts/update` | Update installed system via `mkosi sysupdate` (host-side) |
 | `scripts/serve-updates` | Serve update artifacts over HTTP for dev OTA |
-| `scripts/publish-updates` | Publish a signed channel to any S3-compatible store (provider-agnostic; see `docs/update-server.md`) |
+| `scripts/publish-updates` | Publish a signed update set to any S3-compatible store (provider-agnostic; see `docs/update-server.md`) |
+| `scripts/publish-prerelease` | Stage unsigned artifacts in the prerelease store for local signing |
+| `scripts/release` | Fetch a staged build, sign it locally, publish to the release store |
 | `scripts/minio` | Run a throwaway local MinIO (S3-compatible) server for testing publishes |
 | `scripts/sign-updates` | Sign the update manifest (SHA256SUMS + .gpg) |
 | `scripts/gen-update-key` | Create/stage the dev update-signing key |

@@ -34,7 +34,8 @@ uv run shellcheck -S warning \
     scripts/build scripts/burn scripts/clean scripts/clean-setup scripts/distclean \
     scripts/build-live scripts/install-test \
     scripts/build-rpm scripts/gen-update-key scripts/genkey scripts/kill-vnc scripts/lint \
-    scripts/minio scripts/output scripts/publish-updates scripts/run \
+    scripts/minio scripts/output scripts/publish-prerelease \
+    scripts/publish-updates scripts/release scripts/run \
     scripts/serve-updates scripts/setup scripts/shell \
     scripts/sign-updates scripts/spice scripts/summary scripts/test scripts/update \
     scripts/vm scripts/vnc \

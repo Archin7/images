@@ -42,14 +42,23 @@ def secret_key_id() -> str:
     raise RuntimeError("no secret key found in updates/gnupg/ — run `scripts/gen-update-key`")
 
 
-def artifact_files(d: Path) -> list[Path]:
-    return sorted(
-        p
-        for p in d.iterdir()
-        if p.is_file()
-        and not p.name.startswith("SHA256SUMS")
-        and any(fnmatch.fnmatch(p.name, pat) for pat in ARTIFACT_PATTERNS)
-    )
+def artifact_files(d: Path, version: str | None = None) -> list[Path]:
+    def matches(p: Path) -> bool:
+        if not p.is_file() or p.name.startswith("SHA256SUMS"):
+            return False
+        if not any(fnmatch.fnmatch(p.name, pat) for pat in ARTIFACT_PATTERNS):
+            return False
+        return version is None or f"_{version}_" in p.name
+
+    return sorted(p for p in d.iterdir() if matches(p))
+
+
+def write_manifest(directory: Path, entries: list[Path]) -> Path:
+    manifest = directory / "SHA256SUMS"
+    with open(manifest, "w") as f:
+        for p in entries:
+            f.write(f"{sha256sum(p)} *{p.name}\n")
+    return manifest
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -75,10 +84,7 @@ def main(argv: list[str] | None = None) -> int:
     if not entries:
         sys.exit(f"error: no artifacts matching {ARTIFACT_PATTERNS} found in {d}")
 
-    manifest = d / "SHA256SUMS"
-    with open(manifest, "w") as f:
-        for p in entries:
-            f.write(f"{sha256sum(p)} *{p.name}\n")
+    manifest = write_manifest(d, entries)
     print(f"Wrote {manifest} for {len(entries)} artifacts")
 
     keyid = secret_key_id()

@@ -5,10 +5,13 @@
 # Triggered manually (workflow_dispatch) or by a push to main whose commit
 # message contains `release:` or `[release]`; other pushes are ignored.
 #
-# The automated *signing* pipeline (update manifests via scripts/sign-updates
-# and Secure Boot keys) is intentionally not wired up yet — it depends on the
-# production key ceremony from docs/production-readiness.md (P0). Wire it in
-# here once the ceremony exists.
+# The build is handed to the local signing step by uploading unsigned
+# artifacts to a staging store; `scripts/release` on the signing host pulls
+# them, signs locally, and publishes to the release store. CI never sees the
+# signing key. See docs/update-server.md.
+#
+# The automated *signing* pipeline itself remains unwired: production key
+# management depends on the key ceremony in docs/production-readiness.md (P0).
 
 name: Release build
 
@@ -47,8 +50,27 @@ jobs:
       - name: Show artifacts
         run: scripts/output
 
-      # TODO(release): once the production key ceremony exists
-      # (docs/production-readiness.md), sign here:
-      #   - update manifests: scripts/sign-updates (release signing key from
-      #     secrets, never the dev key)
-      #   - Secure Boot / UKI signing with the Operator project key
+      # Hand the build to the local signing step. CI only writes unsigned
+      # artifacts to the staging store: it never holds the signing key or
+      # write access to the release store. Skips until the store is
+      # configured (repo variables PRERELEASE_S3_*).
+      - name: Stage unsigned artifacts in the prerelease store
+        if: vars.PRERELEASE_S3_BUCKET != ''
+        env:
+          PRERELEASE_S3_BUCKET: ${{ vars.PRERELEASE_S3_BUCKET }}
+          PRERELEASE_S3_ENDPOINT: ${{ vars.PRERELEASE_S3_ENDPOINT }}
+          PRERELEASE_S3_REGION: ${{ vars.PRERELEASE_S3_REGION }}
+          PRERELEASE_S3_PREFIX: ${{ vars.PRERELEASE_S3_PREFIX }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.PRERELEASE_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.PRERELEASE_AWS_SECRET_ACCESS_KEY }}
+        run: |
+          version="$(find mkosi.output -maxdepth 1 -name 'Operator_[0-9]*_x86-64.raw' -printf '%f\n' \
+              | sed -E 's/^Operator_([0-9]+)_.*/\1/' | sort | tail -n1)"
+          echo "Staging version $version"
+          scripts/publish-prerelease --channel "$version" --version "$version"
+          echo "Now run 'scripts/release $version' locally to sign and release."
+
+      # Signing happens outside CI: scripts/release pulls the staged build and
+      # signs it locally (docs/update-server.md). Remaining work is the
+      # production key ceremony (docs/production-readiness.md, P0) and Secure
+      # Boot / UKI signing with the Operator project key.

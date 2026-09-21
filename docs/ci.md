@@ -36,17 +36,21 @@ main-branch pushes.
 Builds the production image and the live installer (`scripts/build-live`) on
 the self-hosted runner. It runs on manual dispatch, or on a push to `main`
 whose commit message contains either `release:` or `[release]`; other pushes
-are ignored. Signing (update manifests, Secure Boot keys) is not wired up
-yet — it awaits the production key ceremony (`docs/production-readiness.md`,
-P0).
+are ignored.
+
+After the build it stages the unsigned artifacts in the prerelease store
+(repo variables `PRERELEASE_S3_*`; the step is skipped until those are
+configured). CI never holds the signing key or write access to the release
+store.
 
 ### Publishing (CD)
 
-`scripts/publish-updates` uploads one signed channel to any S3-compatible
-object store (`docs/update-server.md`). It is not yet wired into a scheduled
-workflow: regular automated publishing, an optional promotion gate, and the
-production signing path are still to come. The manual `release.yml` build
-produces the artifacts a publish would consume.
+A release is two steps (`docs/update-server.md`): CI stages an unsigned build
+to the `PRERELEASE_S3_*` store, then `scripts/release` runs on the signing
+host to fetch it, sign the manifest locally, and publish to the
+`UPDATE_S3_*` release store. The production signing key awaits the key
+ceremony (`docs/production-readiness.md`, P0); today it uses the dev key.
+Scheduled publishing and promotion automation are not wired up yet.
 
 ## The self-hosted runner
 

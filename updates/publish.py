@@ -1,46 +1,41 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Publish signed OTA artifacts to any S3-compatible object store.
+# Publish OTA artifacts to any S3-compatible object store.
 #
 # Provider-agnostic: Cloudflare R2, MinIO, AWS S3, Backblaze B2, Wasabi and
 # anything else speaking the S3 API work through the same environment
-# variables. Nothing below is provider-specific.
-#
-#   UPDATE_S3_BUCKET           required
-#   UPDATE_S3_ENDPOINT         S3 endpoint URL (omit for AWS proper)
-#   UPDATE_S3_REGION           signing region (default: auto)
-#   UPDATE_S3_PREFIX           key prefix placed before the channel
-#   UPDATE_S3_CHANNEL          optional channel (files sit at the root by
-#                              default; a channel is only a path prefix)
-#   UPDATE_S3_ADDRESSING_STYLE auto | path | virtual (default: auto)
-#   AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY   credentials
+# variables (see updates/s3util.py). The store is selected with --env-prefix:
+# the release store uses UPDATE_S3_* (the default), the staging store uses
+# PRERELEASE_S3_*.
 #
 # Publish contract (see docs/update-server.md): artifacts are immutable and
 # go up first, then the detached signature, then SHA256SUMS *last* — clients
 # enumerate the channel from SHA256SUMS, so it must never appear before the
 # objects it describes. Artifacts already present are left untouched, so
 # re-running a publish is cheap and only refreshes the manifest.
+#
+# --unsigned is for the staging store: no signature is required and an
+# unsigned SHA256SUMS is (re)generated from the artifacts, so the local
+# signing step can verify what it downloaded.
 
 from __future__ import annotations
 
 import argparse
 import json
 import os
-import posixpath
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from sign import ARTIFACT_PATTERNS, artifact_files
+from s3util import env_config, join_prefix, make_client
+from sign import ARTIFACT_PATTERNS, artifact_files, write_manifest
 
 try:
-    import boto3
-    from botocore.config import Config
     from botocore.exceptions import ClientError
 except ImportError:
-    boto3 = None
+    ClientError = None
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -60,26 +55,6 @@ def content_type(name: str) -> str:
     if name == "SHA256SUMS":
         return "text/plain; charset=utf-8"
     return CONTENT_TYPES.get(Path(name).suffix, "application/octet-stream")
-
-
-def channel_prefix(prefix: str, channel: str) -> str:
-    base = posixpath.join(prefix, channel).strip("/")
-    return f"{base}/" if base else ""
-
-
-def make_client(endpoint: str | None, region: str, addressing_style: str):
-    if boto3 is None:
-        sys.exit("error: boto3 missing — run via scripts/publish-updates (uv run --group publish)")
-    config = Config(
-        retries={"max_attempts": 10, "mode": "standard"},
-        s3={"addressing_style": addressing_style},
-    )
-    return boto3.session.Session().client(
-        "s3",
-        endpoint_url=endpoint or None,
-        region_name=region,
-        config=config,
-    )
 
 
 def object_exists(client, bucket: str, key: str) -> bool:
@@ -153,15 +128,22 @@ def put(client, path: Path, bucket: str, key: str, cache_control: str) -> None:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dir", type=Path, default=ROOT / "mkosi.output")
-    ap.add_argument("--bucket", default=os.environ.get("UPDATE_S3_BUCKET"))
-    ap.add_argument("--endpoint", default=os.environ.get("UPDATE_S3_ENDPOINT"))
-    ap.add_argument("--region", default=os.environ.get("UPDATE_S3_REGION", "auto"))
-    ap.add_argument("--prefix", default=os.environ.get("UPDATE_S3_PREFIX", ""))
-    ap.add_argument("--channel", default=os.environ.get("UPDATE_S3_CHANNEL", ""))
     ap.add_argument(
-        "--addressing-style",
-        default=os.environ.get("UPDATE_S3_ADDRESSING_STYLE", "auto"),
-        choices=("auto", "path", "virtual"),
+        "--env-prefix",
+        default=os.environ.get("UPDATE_ENV_PREFIX", "UPDATE_S3_"),
+        help="environment prefix for store config (default: UPDATE_S3_)",
+    )
+    ap.add_argument("--bucket")
+    ap.add_argument("--endpoint")
+    ap.add_argument("--region")
+    ap.add_argument("--prefix")
+    ap.add_argument("--channel")
+    ap.add_argument("--addressing-style", choices=("auto", "path", "virtual"))
+    ap.add_argument("--version", help="only publish artifacts for this version")
+    ap.add_argument(
+        "--unsigned",
+        action="store_true",
+        help="no signature required; (re)generate and upload an unsigned manifest",
     )
     ap.add_argument("--create-bucket", action="store_true", help="create the bucket if absent")
     ap.add_argument(
@@ -173,50 +155,63 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
 
-    if not args.bucket:
-        sys.exit("error: no bucket set (UPDATE_S3_BUCKET or --bucket)")
+    config = env_config(args.env_prefix)
+    bucket = args.bucket or config["bucket"]
+    endpoint = args.endpoint or config["endpoint"]
+    region = args.region or config["region"]
+    prefix = args.prefix if args.prefix is not None else config["prefix"]
+    channel = args.channel if args.channel is not None else config["channel"]
+    addressing_style = args.addressing_style or config["addressing_style"]
+
+    if not bucket:
+        sys.exit(f"error: no bucket set ({args.env_prefix}BUCKET or --bucket)")
 
     directory = args.dir.resolve()
     if not directory.is_dir():
         sys.exit(f"error: {directory} is not a directory")
 
-    manifest = directory / "SHA256SUMS"
-    signature = directory / "SHA256SUMS.gpg"
-    if not manifest.exists() or not signature.exists():
-        sys.exit("error: SHA256SUMS(.gpg) missing — run scripts/sign-updates first")
-
-    artifacts = artifact_files(directory)
+    artifacts = artifact_files(directory, args.version)
     if not artifacts:
-        sys.exit(f"error: no artifacts matching {ARTIFACT_PATTERNS} in {directory}")
+        scope = f" matching {ARTIFACT_PATTERNS}" if not args.version else f" for version {args.version}"
+        sys.exit(f"error: no artifacts{scope} in {directory}")
 
-    base = channel_prefix(args.prefix, args.channel)
+    signature = directory / "SHA256SUMS.gpg"
+    if args.unsigned:
+        manifest = write_manifest(directory, artifacts)
+    else:
+        manifest = directory / "SHA256SUMS"
+        if not manifest.exists() or not signature.exists():
+            sys.exit("error: SHA256SUMS(.gpg) missing — run scripts/sign-updates first")
+
+    base = join_prefix(prefix, channel)
 
     if args.dry_run:
-        for path in [*artifacts, signature, manifest]:
-            print(f"would upload {path.name} -> s3://{args.bucket}/{base}{path.name}")
+        for path in [*artifacts, *([] if args.unsigned else [signature]), manifest]:
+            print(f"would upload {path.name} -> s3://{bucket}/{base}{path.name}")
         return 0
 
-    client = make_client(args.endpoint, args.region, args.addressing_style)
+    client = make_client(endpoint, region, addressing_style)
     if args.create_bucket:
-        ensure_bucket(client, args.bucket, args.region)
+        ensure_bucket(client, bucket, region)
     if args.public_read:
-        set_public_read(client, args.bucket)
+        set_public_read(client, bucket)
 
     uploaded = skipped = 0
     for path in artifacts:
         key = f"{base}{path.name}"
-        if not args.force and object_exists(client, args.bucket, key):
+        if not args.force and object_exists(client, bucket, key):
             skipped += 1
             print(f"  present  {key}")
             continue
-        put(client, path, args.bucket, key, CACHE_IMMUTABLE)
+        put(client, path, bucket, key, CACHE_IMMUTABLE)
         uploaded += 1
 
-    put(client, signature, args.bucket, f"{base}{signature.name}", CACHE_MANIFEST)
-    put(client, manifest, args.bucket, f"{base}{manifest.name}", CACHE_MANIFEST)
+    if not args.unsigned:
+        put(client, signature, bucket, f"{base}{signature.name}", CACHE_MANIFEST)
+    put(client, manifest, bucket, f"{base}{manifest.name}", CACHE_MANIFEST)
 
     print(
-        f"Published to s3://{args.bucket}/{base} "
+        f"Published to s3://{bucket}/{base} "
         f"({uploaded} uploaded, {skipped} already present)"
     )
     return 0
