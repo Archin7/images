@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Publish signed update artifacts to the S3-compatible update store
+# (docs/update-server.md). Configure with UPDATE_S3_* / AWS_* environment
+# variables. Publishes at the bucket root; pass --channel <name> to place a
+# release in an opt-in sub-prefix.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+uv run --group publish python updates/publish.py "$@"

@@ -126,7 +126,8 @@ See `docs/` for more: [architecture](docs/architecture.md),
 [first-boot](docs/install-flow.md), [server](docs/server.md),
 [live installer](docs/live-install.md),
 [boot counting](docs/boot-counting.md),
-[OTA updates](docs/ota-updates.md), [testing](docs/testing-strategy.md),
+[OTA updates](docs/ota-updates.md), [update server](docs/update-server.md),
+[testing](docs/testing-strategy.md),
 [GNOME](docs/gnome.md), [release pinning](docs/rawhide.md),
 [CI/CD](docs/ci.md).
 
@@ -153,6 +154,8 @@ Install with `uv sync`.
 | `scripts/ssh` | SSH into the running VM via vsock (mkosi ssh) |
 | `scripts/update` | Update installed system via `mkosi sysupdate` (host-side) |
 | `scripts/serve-updates` | Serve update artifacts over HTTP for dev OTA |
+| `scripts/publish-updates` | Publish a signed channel to any S3-compatible store (provider-agnostic; see `docs/update-server.md`) |
+| `scripts/minio` | Run a throwaway local MinIO (S3-compatible) server for testing publishes |
 | `scripts/sign-updates` | Sign the update manifest (SHA256SUMS + .gpg) |
 | `scripts/gen-update-key` | Create/stage the dev update-signing key |
 

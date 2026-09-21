@@ -13,6 +13,9 @@ dev = [
     "pytest",
     "shellcheck-py>=0.11.0.1",
 ]
+publish = [
+    "boto3",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

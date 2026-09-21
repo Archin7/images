@@ -8,9 +8,9 @@ configuration, and how to test the whole flow.
 
 ## Layout
 
-- `updates/` — host-side dev update-server tooling (one-time dev key
-  generation, manifest signing, a threaded HTTP server). The dev keyring
-  is gitignored (private).
+- `updates/` — host-side update tooling: one-time dev key generation,
+  manifest signing, a threaded HTTP dev server, and the provider-agnostic
+  publisher. The dev keyring is gitignored (private).
 - `components/operator-sysupdate/` — ALWAYS baked: the production OTA
   config (sysupdate transfers pointing at the production update server).
 - `mkosi.profiles/devel/` — the dev build profile (not in prod builds):
@@ -50,6 +50,8 @@ update inside the guest:
   public key into the devel profile
 - `scripts/build --profile=devel` (or add `devel` to `mkosi.local.conf`)
 - `scripts/serve-updates` — sign the manifest + serve on the dev port
+- alternatively `scripts/publish-updates` signs and uploads the same
+  artifacts to an S3-compatible object store (`docs/update-server.md`)
 - inside the guest: `systemd-sysupdate list`, then `systemd-sysupdate
   update`, then reboot to activate
 
@@ -98,9 +100,10 @@ the next reboot, and boot counting still provides rollback. See
   checks run on the upstream timer schedule; installs activate on next
   reboot. There is still no auto-reboot logic, so machines that never
   reboot keep running an old (but healthy) userspace until restarted.
-- **Prod bits**: TLS on the production update server, the production
-  signing key, and signed manifests from the build config (mkosi writes
-  them natively) replace the dev `updates/` scripts.
+- **Prod bits**: the provider's TLS (there is no server to run), the
+  production signing key, and a scheduled publish path replace the dev
+  flow. The storage side is provider-agnostic (`docs/update-server.md`);
+  the open piece is the production key.
 - **`glibc-locale-source`** was added to `mkosi.conf` so the first-boot
   wizard's locale validation can succeed; without it the wizard always
   prompts for a locale and blocks credentialed first boot.

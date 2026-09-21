@@ -40,8 +40,9 @@
   smoke suite on a self-hosted Fedora/KVM runner (see docs/ci.md)
 - Manual release build workflow: `.github/workflows/release.yml`
   (`scripts/build-live`)
-- Remaining: automated signing pipeline for releases (Secure Boot key
-  management) — awaits the production key ceremony below
+- Remaining: publishing (`scripts/publish-updates`) is provider-agnostic
+  but not scheduled yet; a promotion gate and the production signing path
+  await the key ceremony below
 
 ## P1: Needed for confident operation
 
@@ -52,8 +53,9 @@
   URLs (`http://10.0.2.2:8081`) for testing against `scripts/serve-updates`
 - GPG manifest verification is implemented end-to-end via
   `/usr/lib/systemd/import-pubring.pgp` (see docs/ota-updates.md)
-- Remaining: production signing key/key ceremony, TLS on the update
-  domain, PKCS7-signed verity (P2 below)
+- Remaining: the production signing key/key ceremony and PKCS7-signed
+  verity (P2 below). Storage is provider-agnostic and CDN-terminated TLS
+  (`docs/update-server.md`), so there is no server to secure.
 
 ### Firstboot UX polish (in progress)
 - Keyboard layout: preselect UEFI firmware default, don't ask blindly

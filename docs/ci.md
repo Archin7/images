@@ -30,6 +30,14 @@ the self-hosted runner. Signing (update manifests, Secure Boot keys) is not
 wired up yet — it awaits the production key ceremony
 (`docs/production-readiness.md`, P0).
 
+### Publishing (CD)
+
+`scripts/publish-updates` uploads one signed channel to any S3-compatible
+object store (`docs/update-server.md`). It is not yet wired into a scheduled
+workflow: regular automated publishing, an optional promotion gate, and the
+production signing path are still to come. The manual `release.yml` build
+produces the artifacts a publish would consume.
+
 ## The self-hosted runner
 
 The image build and the VM smoke tests need a Fedora machine that matches the
