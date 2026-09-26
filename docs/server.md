@@ -43,6 +43,11 @@ ethernet config; desktop-family profiles switch to NetworkManager instead),
 the **terminal first-boot wizard** (`operator-firstboot`) and full
 provisioning/OTA/pcrlock/recovery-key machinery.
 
+The base image carries the full kernel module tree and the common
+`linux-firmware` blobs, so the server boots on bare metal with working NIC
+and storage drivers. It deliberately carries **no graphics userspace**
+(no mesa) — the server is headless.
+
 ## First boot
 
 Identical to the base profile: `operator-firstboot` on the console (or

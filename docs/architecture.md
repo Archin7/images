@@ -25,8 +25,8 @@ Profiles are selected in the untracked `mkosi.local.conf`
 
 | Profile | Purpose |
 |---------|---------|
-| `desktop` | The base desktop profile: kernel/plymouth setup, GPU and firmware
-  packages, pipewire/bluez/portal plumbing, NetworkManager, the Flathub
+| `desktop` | The base desktop profile: kernel/plymouth setup, GPU userspace
+  (mesa), pipewire/bluez/portal plumbing, NetworkManager, the Flathub
   remote, and the `operator-desktop` component (home partition +
   systemd-homed). The DE profiles build on top of this one. |
 | `cosmic` | COSMIC DE packages and the COSMIC first-setup wizard
@@ -46,6 +46,12 @@ Profiles are selected in the untracked `mkosi.local.conf`
 
 Profiles are additive: enabling `desktop,gnome` merges both config trees.
 The `desktop` profile is a prerequisite for `cosmic` and `gnome`.
+
+The base image (every profile, including `server`) carries the full kernel
+module tree and the common `linux-firmware` blobs, so bare-metal installs
+get NIC/storage/firmware support out of the box. What the `desktop` profile
+adds on top is *graphics userspace* (mesa) and the vendor GPU/audio/WiFi
+firmware subpackages, which a headless server does not need.
 
 ## Components
 
