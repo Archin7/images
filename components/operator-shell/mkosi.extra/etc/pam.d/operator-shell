@@ -1,0 +1,23 @@
+#%PAM-1.0
+# Homed-aware PAM stack for the shell profile's greetd session (mirrors the
+# cosmic-greeter stack). The postinst moves this to /usr/lib/pam.d/ alongside
+# the rest of the PAM tree.
+#
+# Absorb the first homed activation failure (systemd#20619). Also sets
+# PAM_AUTHTOK to the empty string, which triggers stored-key activation in
+# the session phase — avoiding the fallback shell.
+auth       [default=ignore] pam_systemd_home.so
+auth       substack    system-auth
+auth       include     postlogin
+
+account    required    pam_permit.so
+
+password   include     system-auth
+
+session    required    pam_selinux.so close
+session    required    pam_loginuid.so
+session    required    pam_selinux.so open
+session    optional    pam_keyinit.so force revoke
+session    required    pam_namespace.so
+session    include     system-auth
+session    include     postlogin

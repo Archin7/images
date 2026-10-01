@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# greetd configuration for the experimental shell profile. tuigreet is the
+# greeter and the session is a Hyprland Wayland session.
+#
+# The `service` name selects the homed-aware PAM stack shipped as
+# /usr/lib/pam.d/operator-shell (see docs/auth.md and docs/shell.md). Without
+# it greetd would default to the stock `greetd` PAM service, which is not
+# homed-aware.
+
+[terminal]
+vt = 1
+
+[general]
+service = "operator-shell"
+
+[default_session]
+command = "tuigreet --time --asterisks --remember --cmd /usr/bin/start-hyprland"
+user = "greetd"

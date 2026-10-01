@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# greetd is the display manager on the shell profile; tuigreet is its greeter.
+# greetd.service carries Alias=display-manager.service, which graphical.target
+# pulls in, so enabling it is enough to start the login screen.
+enable greetd.service
+
+# Credential-driven provisioning is handled by the terminal operator-firstboot
+# wizard on this profile (it is not gated off the way cosmic/gnome are), so
+# operator-provision.service is intentionally not enabled here.
