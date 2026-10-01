@@ -96,13 +96,13 @@ To build with the COSMIC desktop, enable the `desktop` and `cosmic` profiles
 in `mkosi.local.conf` and add the `cosmic-epoch` repository (see
 [`mkosi.local.conf.example`](mkosi.local.conf.example)).
 
-All desktop-family profiles (desktop, cosmic, gnome) create
+All desktop-family profiles (desktop, cosmic, gnome, shell) create
 **systemd-homed** users with per-user LUKS-encrypted homes on a dedicated
 home partition; the server profile uses classic passwd users and runs
 podman for containers (see `docs/server.md`). First boot
-runs the terminal `operator-firstboot` wizard (base desktop/server) or a
-graphical wizard (cosmic, gnome). See `docs/install-flow.md` for the full
-first-boot flow.
+runs the terminal `operator-firstboot` wizard (base desktop/server, and
+shell) or a graphical wizard (cosmic, gnome). See `docs/install-flow.md`
+for the full first-boot flow.
 
 If you get stuck at "authenticating...", see `docs/known-issues.md`.
 
@@ -121,6 +121,17 @@ session), which creates a systemd-homed user. The same
 systemd credentials as the other profiles provision it unattended. See
 `docs/gnome.md`.
 
+### Hyprland shell
+
+> **Experimental, unsupported, not covered by CI.** This profile exists to
+> run a bare Wayland compositor session; the supported desktop is still
+> GNOME. See `docs/shell.md`.
+
+The `shell` profile (enable `desktop,shell`) replaces the desktop
+environment with greetd + tuigreet and a Hyprland session. Hyprland is not
+packaged by Fedora 43/44, so it is pulled from a third-party COPR at build
+time — read `docs/shell.md` before building.
+
 See `docs/` for more: [architecture](docs/architecture.md),
 [branding & services](docs/branding-and-services.md), [auth](docs/auth.md),
 [first-boot](docs/install-flow.md), [server](docs/server.md),
@@ -128,8 +139,8 @@ See `docs/` for more: [architecture](docs/architecture.md),
 [boot counting](docs/boot-counting.md),
 [OTA updates](docs/ota-updates.md), [update server](docs/update-server.md),
 [testing](docs/testing-strategy.md),
-[GNOME](docs/gnome.md), [release pinning](docs/rawhide.md),
-[CI/CD](docs/ci.md).
+[GNOME](docs/gnome.md), [Hyprland shell](docs/shell.md),
+[release pinning](docs/rawhide.md), [CI/CD](docs/ci.md).
 
 ## Dependencies
 

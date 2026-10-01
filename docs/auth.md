@@ -19,11 +19,13 @@ serves every profile. All first-boot consumers wrap it:
   / user / ssh-key subcommands.
 - `operator-provision.service` (cosmic and gnome) runs the engine during
   sysinit: when the machine was provisioned via systemd credentials, the
-  admin user is created before the display manager starts.
+  admin user is created before the display manager starts. The experimental
+  shell profile keeps the terminal wizard instead, so `operator-firstboot`
+  handles its credential-driven provisioning.
 
 ## systemd-homed users (desktop-family profiles)
 
-`desktop`, `cosmic` and `gnome` all include the `operator-desktop`
+`desktop`, `cosmic`, `gnome` and `shell` all include the `operator-desktop`
 component, which enables systemd-homed; the core preset disables it
 everywhere first, so **server** never runs it.
 
@@ -84,13 +86,16 @@ During build, `mkosi.postinst.chroot` moves the whole `/etc/pam.d/` tree to
 `/usr/lib/pam.d/`. At runtime PAM falls back from `/etc/pam.d/` to
 `/usr/lib/pam.d/`, so PAM is immutable. Our custom PAM config for the COSMIC
 greeter reaches `/usr/lib/pam.d/cosmic-greeter` this way (it is shipped in
-the cosmic component's `etc/pam.d/` overlay, which the postinst picks up).
-The stock greetd PAM service ships with the `greetd` package as usual.
+the cosmic component's `etc/pam.d/` overlay, which the postinst picks up);
+the experimental shell profile does the same with its
+`/usr/lib/pam.d/operator-shell` service. The stock greetd PAM service ships
+with the `greetd` package as usual.
 
 ## The COSMIC greeter PAM config
 
-Located in the cosmic component tree as `etc/pam.d/cosmic-greeter`. It
-differs from a stock greetd config in two homed-driven ways:
+Located in the cosmic component tree as `etc/pam.d/cosmic-greeter` (the
+shell profile ships an equivalent `operator-shell` service). It differs from
+a stock greetd config in two homed-driven ways:
 
 1. **Sacrificial auth call** (`pam_systemd_home.so` with a default-ignore
    rule): absorbs systemd#20619 (first PAM prompt drops the password). The
@@ -110,8 +115,9 @@ screen.
 ## greetd config requirement
 
 greetd reads the PAM service name to use for authentication from its
-config (`[general] service = "cosmic-greeter"` in the cosmic component's
-greetd TOML). Without it, greetd defaults to `greetd`.
+config (`[general] service` in the component's greetd TOML: `cosmic-greeter`
+for COSMIC, `operator-shell` for the shell profile). Without it, greetd
+defaults to `greetd`.
 
 ## greetd session-before-auth architecture
 

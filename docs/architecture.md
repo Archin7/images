@@ -33,6 +33,9 @@ Profiles are selected in the untracked `mkosi.local.conf`
   (experimental). |
 | `gnome` | GNOME DE packages and the GNOME first-setup wizard (the
   supported desktop). |
+| `shell` | Experimental Hyprland session (greetd + tuigreet, no full DE),
+  layered on `desktop`. Hyprland comes from a third-party COPR wired into
+  the build sandbox only — see docs/shell.md. |
 | `devel` | Dev builds: points the baked-in OTA transfers at the local dev
   update server instead of the production one. |
 | `server` | The server variant: an image-based container host. Adds podman
@@ -45,7 +48,7 @@ Profiles are selected in the untracked `mkosi.local.conf`
   docs/live-install.md |
 
 Profiles are additive: enabling `desktop,gnome` merges both config trees.
-The `desktop` profile is a prerequisite for `cosmic` and `gnome`.
+The `desktop` profile is a prerequisite for `cosmic`, `gnome` and `shell`.
 
 The base image (every profile, including `server`) carries the full kernel
 module tree and the common `linux-firmware` blobs, so bare-metal installs
@@ -86,6 +89,10 @@ always-on components; profile components are included by the profile's
 - `operator-gnome` — GNOME integration: GDM plus a GTK4/libadwaita
   first-setup wizard that GDM launches through its initial-setup session
   (creates systemd-homed users).
+- `operator-shell` — the experimental Hyprland session: the greetd/tuigreet
+  config, the homed-aware PAM service, the greeter preset, and the
+  `/etc/skel` Hyprland/waybar defaults. It carries no Rust crate — the
+  session is entirely packaged.
 - `operator-sysupdate` — the production OTA config (sysupdate transfers
   pointing at the production update server).
 
