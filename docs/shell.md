@@ -59,8 +59,9 @@ is deliberately not enabled here.
 
 New users receive a small set of defaults from `/etc/skel`, which
 systemd-homed copies into each home at creation: a Hyprland configuration
-(keybindings plus autostart for the bar, notifications, idle daemon and
-polkit agent) and a matching waybar layout. This is a starting point, not a
+(`hyprland.lua` — Lua, since Hyprland 0.55 dropped hyprlang), with
+keybindings plus autostart for the bar, notifications, idle daemon and
+polkit agent, and a matching waybar layout. This is a starting point, not a
 curated rice — users own their dotfiles and can replace or delete them
 freely.
 
