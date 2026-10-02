@@ -74,6 +74,10 @@ hl.config({
     misc = {
         disable_hyprland_logo   = true,
         force_default_wallpaper = 0,
+        -- Operator does not ship hyprland-guiutils, upstream's optional GUI
+        -- dialog helper (screen-share/permission dialogs). Silence the
+        -- startup warning; see docs/shell.md.
+        disable_hyprland_guiutils_check = true,
     },
 })
 

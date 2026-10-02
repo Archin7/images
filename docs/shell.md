@@ -65,6 +65,14 @@ polkit agent, and a matching waybar layout. This is a starting point, not a
 curated rice — users own their dotfiles and can replace or delete them
 freely.
 
+Hyprland warns at startup when `hyprland-guiutils` is missing. That package
+is upstream's optional GUI dialog helper (screen-share and permission
+prompts); Fedora does not package it and adding it here would mean a second
+third-party COPR whose system Hyprland libraries clash with the vendored ones
+this profile already installs. The default config instead sets
+`misc.disable_hyprland_guiutils_check`, and the dialogs it provides are not
+part of this profile.
+
 ## Building and booting
 
 Enable `desktop,shell` in `mkosi.local.conf` (see
