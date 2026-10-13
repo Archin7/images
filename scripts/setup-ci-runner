@@ -11,11 +11,14 @@
 #   scripts/setup-ci-runner [--repo owner/name] [--slots N] \
 #        [--token-file FILE] [--repo-dir DIR] [--skip-image] [--enable]
 #
-# --token-file is the runner-management token (fine-grained, "Self-hosted
-# runners: write"). It is stored root:operator-ci mode 0640 and never
-# reaches a builder VM. --enable installs and starts the pool service.
+# The CI host checkout is cloned from the running checkout (--from, default
+# ".", no network auth needed); pass --remote URL to clone from a URL
+# instead. --token-file is the runner-management token (fine-grained,
+# "Self-hosted runners: write"). It is stored root:operator-ci mode 0640 and
+# never reaches a builder VM. --enable installs and starts the pool service.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source_repo="$(pwd)"
 
 default_repo_dir=/opt/operator-ci/repo
 repo_dir="$default_repo_dir"
@@ -27,7 +30,8 @@ image=""
 enable=false
 skip_image=false
 check=false
-remote="$(git remote get-url origin 2>/dev/null || true)"
+from="$source_repo"
+remote=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -38,10 +42,11 @@ while [ $# -gt 0 ]; do
         --token-file) token_file="$2"; shift 2 ;;
         --repo-dir) repo_dir="$2"; shift 2 ;;
         --image) image="$2"; shift 2 ;;
+        --from) from="$2"; shift 2 ;;
         --remote) remote="$2"; shift 2 ;;
         --skip-image) skip_image=true; shift ;;
         --enable) enable=true; shift ;;
-        -h | --help) sed -n '3,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h | --help) sed -n '3,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown argument: $1" >&2; exit 1 ;;
     esac
 done
@@ -92,10 +97,19 @@ checkout_repo() {
         echo "==> Repo already present at $repo_dir"
         return
     fi
-    [ -n "$remote" ] || { echo "error: no --remote and no origin remote" >&2; exit 1; }
-    echo "==> Cloning $remote -> $repo_dir"
     install -d -m 0755 "$(dirname "$repo_dir")"
-    git clone --recursive "$remote" "$repo_dir"
+    if [ -n "$remote" ]; then
+        echo "==> Cloning $remote -> $repo_dir"
+        git clone "$remote" "$repo_dir"
+    else
+        echo "==> Cloning local checkout $from -> $repo_dir"
+        [ -d "$from/.git" ] || { echo "error: no checkout at '$from'" >&2; exit 1; }
+        git clone --no-hardlinks --local "$from" "$repo_dir"
+    fi
+    # The submodules are public, so fetch them over HTTPS: no key is needed
+    # on the host, even though the main repo is private.
+    git -C "$repo_dir" config url."https://github.com/".insteadOf "git@github.com:"
+    git -C "$repo_dir" submodule update --init --recursive
     chown -R operator-ci:operator-ci "$repo_dir"
 }
 
