@@ -111,16 +111,21 @@ checkout_repo() {
         echo "==> Repo already present at $repo_dir"
     fi
 
+    # Hand the tree to operator-ci, then do all git work as that user: on a
+    # re-run the tree is already theirs, and git refuses to operate on a repo
+    # owned by another user ("dubious ownership").
+    chown -R operator-ci:operator-ci "$repo_dir"
+
     # The submodules are public, so fetch them over HTTPS: no key is needed
     # on the host, even though the main repo is private. The rewrite is
     # passed with -c (exported to child git processes): the superproject's
     # local config is not consulted for the submodule clone.
     echo "==> Ensuring submodules (public HTTPS)"
-    git -C "$repo_dir" submodule sync --recursive >/dev/null
-    git -C "$repo_dir" -c 'url.https://github.com/.insteadOf=git@github.com:' \
+    runuser -u operator-ci -- env HOME=/home/operator-ci PATH=/usr/local/bin:/usr/bin:/bin \
+        git -C "$repo_dir" submodule sync --recursive
+    runuser -u operator-ci -- env HOME=/home/operator-ci PATH=/usr/local/bin:/usr/bin:/bin \
+        git -C "$repo_dir" -c 'url.https://github.com/.insteadOf=git@github.com:' \
         submodule update --init --recursive
-
-    chown -R operator-ci:operator-ci "$repo_dir"
 }
 
 build_image() {
