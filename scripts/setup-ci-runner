@@ -1,164 +1,169 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Provision a Fedora machine as the self-hosted GitHub Actions runner for
-# Operator CI (docs/ci.md).
+# Provision a host to run Operator CI as *ephemeral builder VMs*.
+#
+# Unlike the old host-runner model, the host only needs qemu (+ jq/curl/git):
+# the whole build toolchain lives inside the disposable builder VM, so the
+# host never executes build or PR code. See docs/ci.md.
 #
 # Usage:
-#   scripts/setup-ci-runner               # install deps + /dev/kvm access only
-#   scripts/setup-ci-runner --check       # verify prerequisites, change nothing
-#   scripts/setup-ci-runner --register <github-url> <runner-token>
-#                                        # ...plus download + register the
-#                                        # actions-runner as a systemd service
-#                                        # under a dedicated `operator-ci` user
+#   scripts/setup-ci-runner --check                 # verify prerequisites
+#   scripts/setup-ci-runner [--repo owner/name] [--slots N] \
+#        [--token-file FILE] [--repo-dir DIR] [--skip-image] [--enable]
 #
-# The runner registers with the labels `self-hosted,linux,x64,kvm,fedora`,
-# which is what .github/workflows/ci.yml targets.
+# --token-file is the runner-management token (fine-grained, "Self-hosted
+# runners: write"). It is stored root:operator-ci mode 0640 and never
+# reaches a builder VM. --enable installs and starts the pool service.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-REGISTER=""
-URL=""
-TOKEN=""
-for arg in "$@"; do
-    case "$arg" in
-        --check) CHECK=true ;;
-        --register) REGISTER=true ;;
-        *) if [ -z "$URL" ]; then URL="$arg"; elif [ -z "$TOKEN" ]; then TOKEN="$arg"; fi ;;
+default_repo_dir=/opt/operator-ci/repo
+repo_dir="$default_repo_dir"
+repo=""
+org=""
+slots=""
+token_file=""
+image=""
+enable=false
+skip_image=false
+check=false
+remote="$(git remote get-url origin 2>/dev/null || true)"
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --check) check=true; shift ;;
+        --repo) repo="$2"; shift 2 ;;
+        --org) org="$2"; shift 2 ;;
+        --slots) slots="$2"; shift 2 ;;
+        --token-file) token_file="$2"; shift 2 ;;
+        --repo-dir) repo_dir="$2"; shift 2 ;;
+        --image) image="$2"; shift 2 ;;
+        --remote) remote="$2"; shift 2 ;;
+        --skip-image) skip_image=true; shift ;;
+        --enable) enable=true; shift ;;
+        -h | --help) sed -n '3,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "unknown argument: $1" >&2; exit 1 ;;
     esac
 done
 
-if [ "$REGISTER" = true ] && { [ -z "$URL" ] || [ -z "$TOKEN" ]; }; then
-    echo "Error: --register needs <github-url> <runner-token>" >&2
-    exit 1
-fi
-
-# Dependencies needed to build the image and run the VM smoke tests.
-PACKAGES=(
-    # build toolchain
-    rust cargo gcc make git
-    # Fedora GUI wizard build deps (GTK4 >= 4.18, libadwaita >= 1.9,
-    # libcosmic's wayland/xkbcommon)
-    gtk4-devel libadwaita-devel wayland-devel libxkbcommon-devel
-    # extctl RPM build
-    rpm-build
-    # mkosi (unprivileged image build: nspawn/bwrap sandbox, loop devices)
-    systemd systemd-container bubblewrap util-linux coreutils
-    # VM boot for the smoke tests (KVM + swtpm + OVMF)
-    qemu-system-x86-core swtpm edk2-ovmf
-    # python3 + Pillow for scripts/gen-splash-bmp.py
-    python3 python3-pillow
-)
+# Host prerequisites. Deliberately tiny: no GUI/Rust/build toolchain, that
+# all lives in the builder image.
+PACKAGES=(qemu-kvm qemu-system-x86-core edk2-ovmf swtpm jq curl git)
 
 check() {
     echo "==> Verifying prerequisites"
+    local rc=0
     for pkg in "${PACKAGES[@]}"; do
         if rpm -q "$pkg" >/dev/null 2>&1; then
-            echo "  OK  $pkg"
+            echo "  OK       $pkg"
         else
             echo "  MISSING  $pkg"
+            rc=1
         fi
     done
-
-    if [ -e /dev/kvm ]; then
-        echo "  OK  /dev/kvm present"
-    else
-        echo "  MISSING  /dev/kvm (is nested virtualization enabled on this host?)"
+    [ -e /dev/kvm ] && echo "  OK       /dev/kvm present" \
+        || { echo "  MISSING  /dev/kvm (enable nested virtualization)"; rc=1; }
+    if [ -r /sys/module/kvm_intel/parameters/nested ] || [ -r /sys/module/kvm_amd/parameters/nested ]; then
+        echo "  OK       nested virtualization exposed"
     fi
-
-    # The knob was removed on newer kernels (userns is enabled by default
-    # there); only warn when it exists and is explicitly disabled.
-    if [ -r /proc/sys/kernel/unprivileged_userns_clone ]; then
-        userns="$(cat /proc/sys/kernel/unprivileged_userns_clone)"
-        echo "  $([ "$userns" = 1 ] && echo OK || echo MISSING)  unprivileged user namespaces (kernel.unprivileged_userns_clone=$userns)"
-    fi
-
-    if [ -x /usr/local/bin/uv ] || [ -x "$HOME/.local/bin/uv" ]; then
-        echo "  OK  uv"
-    else
-        echo "  MISSING  uv (install via https://astral.sh/uv/install.sh)"
-    fi
+    command -v uv >/dev/null 2>&1 && echo "  OK       uv" \
+        || echo "  MISSING  uv (needed to build the builder image)"
+    return "$rc"
 }
 
-install_deps() {
-    echo "==> Installing build/test dependencies"
+install_home() {
+    echo "==> Installing host packages"
     dnf install -y "${PACKAGES[@]}"
 
-    echo "==> Granting the runner access to /dev/kvm"
-    # The self-hosted runner runs unprivileged; mkosi's own CI uses the same
-    # world-accessible /dev/kvm approach.
-    cat > /etc/udev/rules.d/99-operator-ci-kvm.rules <<'EOF'
-KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"
-KERNEL=="vhost-vsock", GROUP="kvm", MODE="0666", OPTIONS+="static_node=vhost-vsock"
-KERNEL=="vhost-net", GROUP="kvm", MODE="0666", OPTIONS+="static_node=vhost-net"
-EOF
-    udevadm control --reload-rules
-    udevadm trigger --name-match=kvm 2>/dev/null || true
-    udevadm trigger --name-match=vhost-vsock 2>/dev/null || true
-    udevadm trigger --name-match=vhost-net 2>/dev/null || true
+    command -v uv >/dev/null 2>&1 || {
+        echo "==> Installing uv"
+        curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
+    }
 
-    if [ ! -e /dev/kvm ]; then
-        echo "Warning: /dev/kvm still absent — enable nested virtualization on this host." >&2
+    if ! id operator-ci >/dev/null 2>&1; then
+        echo "==> Creating operator-ci user"
+        useradd --system --create-home --groups kvm --shell /sbin/nologin operator-ci
+    fi
+    install -d -m 0755 /etc/operator-ci
+}
+
+checkout_repo() {
+    if [ -d "$repo_dir/.git" ]; then
+        echo "==> Repo already present at $repo_dir"
+        return
+    fi
+    [ -n "$remote" ] || { echo "error: no --remote and no origin remote" >&2; exit 1; }
+    echo "==> Cloning $remote -> $repo_dir"
+    install -d -m 0755 "$(dirname "$repo_dir")"
+    git clone --recursive "$remote" "$repo_dir"
+    chown -R operator-ci:operator-ci "$repo_dir"
+}
+
+build_image() {
+    $skip_image && { echo "==> Skipping builder image build"; return; }
+    echo "==> Building builder image (this is the slow step)"
+    # Build as operator-ci, never as root: the repo tree is owned by
+    # operator-ci, and an unprivileged mkosi runs in a user namespace where
+    # only the invoking uid is mapped -- root could not write that tree.
+    runuser -u operator-ci -- env HOME=/home/operator-ci \
+        PATH=/usr/local/bin:/usr/bin:/bin \
+        uv run --project "$repo_dir" mkosi -C "$repo_dir/ci/builder" -f build
+    image="$(find "$repo_dir/ci/output" -maxdepth 1 -name 'Operator-CI_*.raw' \
+        -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-)"
+    echo "==> Builder image: $image"
+}
+
+install_token() {
+    [ -n "$token_file" ] || { echo "==> No --token-file; skipping token install"; return; }
+    [ -s "$token_file" ] || { echo "error: token file '$token_file' is missing/empty" >&2; exit 1; }
+    echo "==> Installing runner token (root:operator-ci, 0640)"
+    install -m 0640 -o root -g operator-ci "$token_file" /etc/operator-ci/token
+}
+
+install_service() {
+    echo "==> Installing pool.env and systemd unit"
+    if [ ! -f /etc/operator-ci/pool.env ]; then
+        install -m 0644 ci/pool.env.example /etc/operator-ci/pool.env
+    fi
+    # Fill in the target from flags without clobbering other local edits.
+    if [ -n "$repo" ]; then
+        sed -i "s|^#\? *OPERATOR_CI_REPO=.*|OPERATOR_CI_REPO=$repo|" /etc/operator-ci/pool.env
+    fi
+    if [ -n "$org" ]; then
+        sed -i "s|^#\? *OPERATOR_CI_ORG=.*|OPERATOR_CI_ORG=$org|" /etc/operator-ci/pool.env
+    fi
+    if [ -n "$slots" ]; then
+        sed -i "s|^#\? *OPERATOR_CI_SLOTS=.*|OPERATOR_CI_SLOTS=$slots|" /etc/operator-ci/pool.env
+    fi
+    if [ -n "$image" ]; then
+        sed -i "s|^#\? *OPERATOR_CI_IMAGE=.*|OPERATOR_CI_IMAGE=$image|" /etc/operator-ci/pool.env
+    fi
+
+    sed "s|@REPO@|$repo_dir|g" ci/operator-ci-pool.service \
+        >/etc/systemd/system/operator-ci-pool.service
+    systemctl daemon-reload
+
+    if $enable; then
+        echo "==> Enabling and starting operator-ci-pool.service"
+        systemctl enable --now operator-ci-pool.service
     else
-        chmod 666 /dev/kvm 2>/dev/null || true
-    fi
-
-    if [ -r /proc/sys/kernel/unprivileged_userns_clone ]; then
-        userns="$(cat /proc/sys/kernel/unprivileged_userns_clone)"
-        if [ "$userns" != 1 ]; then
-            echo "==> Enabling unprivileged user namespaces (needed for mkosi's sandbox)"
-            sysctl -w kernel.unprivileged_userns_clone=1
-        fi
+        echo "==> Installed. Start with: systemctl enable --now operator-ci-pool.service"
     fi
 }
 
-register_runner() {
-    local user=operator-ci
-    if ! id "$user" >/dev/null 2>&1; then
-        echo "==> Creating $user user"
-        useradd -m -G kvm -s /bin/bash "$user"
-    fi
-
-    echo "==> Installing uv for $user"
-    su - "$user" -c 'curl -LsSf https://astral.sh/uv/install.sh | sh'
-    ln -sf "/home/$user/.local/bin/uv" /usr/local/bin/uv
-
-    echo "==> Downloading actions-runner"
-    local version
-    version="$(curl -LsS https://api.github.com/repos/actions/runner/releases/latest \
-        | sed -n 's/.*"tag_name": *"\(v[^"]*\)".*/\1/p' | head -1)"
-    local dir=/opt/actions-runner
-    rm -rf "$dir"
-    mkdir -p "$dir"
-    curl -LsS -o /tmp/actions-runner.tar.gz \
-        "https://github.com/actions/runner/releases/download/${version}/actions-runner-linux-x64-${version#v}.tar.gz"
-    tar -C "$dir" -xzf /tmp/actions-runner.tar.gz
-    rm -f /tmp/actions-runner.tar.gz
-    chown -R "$user:$user" "$dir"
-
-    echo "==> Registering runner ($URL) with labels self-hosted,linux,x64,kvm,fedora"
-    su - "$user" -c "cd $dir && ./config.sh \
-        --url '$URL' --token '$TOKEN' \
-        --name '$(hostname)' \
-        --labels 'self-hosted,linux,x64,kvm,fedora' \
-        --unattended --replace"
-
-    echo "==> Installing the runner as a systemd service"
-    "$dir/svc.sh" install "$user"
-    "$dir/svc.sh" start
-    echo "Runner registered and started."
-}
-
-if [ "${CHECK:-}" = true ]; then
+if $check; then
     check
-    exit 0
+    exit $?
 fi
 
-install_deps
-if [ "$REGISTER" = true ]; then
-    register_runner
-else
-    echo
-    echo "Dependencies installed. To register the runner:"
-    echo "  scripts/setup-ci-runner --register <github-url> <runner-token>"
-    echo "See docs/ci.md for details."
+if [ "$(id -u)" -ne 0 ]; then
+    echo "error: run as root (dnf/systemd/useradd)" >&2
+    exit 1
 fi
+
+install_home
+install_token
+checkout_repo
+build_image
+install_service
+echo "==> Done. See docs/ci.md."
