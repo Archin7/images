@@ -22,10 +22,12 @@ reach the host or persist**, and that the blast radius is one throwaway VM.
 
 The design targets these attackers:
 
-- A malicious or compromised pull request (especially from a fork).
 - A poisoned dependency: an RPM, a Flatpak, a third-party COPR, a Rust
   crate or a submodule.
 - A compromised action or tool in the build path.
+
+Pull requests are **never** built on the self-hosted runner (see Workflows
+below), so an untrusted contributor's code never reaches it at all.
 
 What a job can and cannot touch:
 
@@ -102,7 +104,8 @@ GUI toolchain, which now lives in the builder image.
 scripts/setup-ci-runner --check
 
 # 2. Install host deps, create the operator-ci user, install the token,
-#    clone the repo, and build the builder image (the slow step):
+#    clone the CI checkout from this working copy, and build the builder
+#    image (the slow step). Run this from inside a checkout of the repo:
 sudo scripts/setup-ci-runner --repo OperatorProject/images \
      --token-file /root/runner-token --enable
 
@@ -135,14 +138,30 @@ GitHub secret on the host.
   and shellcheck (`scripts/lint --no-gui`). The GUI wizards need the Fedora
   toolchain, so their clippy runs in the builder VM instead.
 - **build-and-smoke** and **build-and-smoke-server** (self-hosted `ci-vm`)
-  run only when the gate passes and only for same-repo PRs and `main`
-  pushes: they build the image and run the VM smoke suite. Fork PRs get the
-  hosted lint but never a self-hosted runner.
+  run **only on pushes to `main`**, and only when the gate passes: they
+  build the image and run the VM smoke suite. Pull requests never run on
+  the self-hosted runner — they get the hosted lint and nothing else.
 
 Workflows are hardened: top-level `permissions: contents: read`,
 `persist-credentials: false` on checkout, and every third-party action
 pinned to a commit SHA. The `ci-vm` label is required so a job can never
 land on a non-isolated runner.
+
+## Private repositories
+
+The repo is private, but CI needs no deploy key:
+
+- **Job checkout** uses the `GITHUB_TOKEN` GitHub injects into every run,
+  scoped to that run — `actions/checkout` fetches the private repo with it.
+- **Submodules** (`vendor/mkosi`, `components/extctl`) are public, so they
+  fetch over HTTPS with no credentials (the workflows rewrite the
+  `git@github.com:` URLs to HTTPS).
+- **The CI host** clones its own checkout from the one you run
+  `scripts/setup-ci-runner` in (`--from`, the default), so no key is needed
+  either. Pass `--remote URL` to clone from a URL instead.
+
+The only GitHub credential is the runner-management token described above;
+it is never baked into a builder VM.
 
 ### `release.yml` — release build (`workflow_dispatch` or `release:`)
 
