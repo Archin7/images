@@ -10,9 +10,10 @@
 #   scripts/ci-pool, so build/PR code never executes on the CI host
 #   (see docs/ci.md).
 #
-# Fork PRs never run on a self-hosted runner (arbitrary code execution), but
-# always get the hosted lint. The self-hosted build/smoke jobs are opt-in:
-# the gate job enables them only when the commit message contains [ci].
+# The self-hosted build/smoke jobs run **only on pushes to main** (and only
+# when the commit message carries the [ci] marker) — never on pull requests.
+# PRs get the hosted lint and nothing else; no PR code ever reaches the
+# self-hosted builder VMs.
 
 name: CI
 
@@ -78,10 +79,9 @@ jobs:
     name: Build + VM smoke (self-hosted VM)
     runs-on: [self-hosted, linux, x64, kvm, fedora, ci-vm]
     needs: gate
-    # Opt-in via [ci] (see gate), and never for fork PRs — they would
-    # execute arbitrary code on a self-hosted runner. The runner itself is a
-    # disposable VM (docs/ci.md).
-    if: "needs.gate.outputs.smoke == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)"
+    # Pushes to main only (never PRs), and opt-in via [ci] (see gate). The
+    # runner is a disposable VM (docs/ci.md).
+    if: "github.event_name == 'push' && needs.gate.outputs.smoke == 'true'"
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -122,7 +122,7 @@ jobs:
     name: Build + VM smoke — server (self-hosted VM)
     runs-on: [self-hosted, linux, x64, kvm, fedora, ci-vm]
     needs: [gate, build-and-smoke]
-    if: "needs.gate.outputs.smoke == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)"
+    if: "github.event_name == 'push' && needs.gate.outputs.smoke == 'true'"
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
