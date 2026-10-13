@@ -1,0 +1,25 @@
+[Unit]
+Description=Operator ephemeral CI runner pool
+Documentation=https://github.com/OperatorProject/images/blob/main/docs/ci.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=operator-ci
+Group=operator-ci
+SupplementaryGroups=kvm
+WorkingDirectory=@REPO@
+EnvironmentFile=/etc/operator-ci/pool.env
+ExecStart=@REPO@/scripts/ci-pool
+Restart=always
+RestartSec=15
+# The pool only needs the repo's ci/ tree, the token file and /dev/kvm.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full
+ReadWritePaths=@REPO@/ci
+
+[Install]
+WantedBy=multi-user.target
