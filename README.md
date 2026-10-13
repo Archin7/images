@@ -2,7 +2,8 @@
 
 Operator is a pragmatic, high-stability Linux® based operating system.
 
-Operator comes with a desktop (Operator D) and server variant (Operator S). It
+Operator comes with a desktop (Operator D) and server variant (Operator S). The
+default desktop is a **Hyprland** session (see the Hyprland section below). It
 is designed to be infinitely hackable while retaining all security and stability
 guarantees.
 
@@ -85,31 +86,32 @@ automatically on first boot. If your firmware is not in setup mode, enroll the
 certificate manually (`mokutil --import`, or your firmware's key-management
 UI).
 
+### Hyprland (default desktop)
+
+> Hyprland is Operator's default desktop and the profile new desktop work
+> lands on. See `docs/shell.md`.
+
+The `shell` profile (enable `desktop,shell`) provides greetd + tuigreet and a
+Hyprland session. Hyprland is not packaged by Fedora 43/44, so it is pulled
+from a third-party COPR at build time — read `docs/shell.md` before building.
+
 ### COSMIC desktop
 
 > **Experimental.** COSMIC is not yet fully supported. It builds and boots,
-> but the supported desktop is **GNOME** for now — expect rough edges, missing
-> features and bugs here, and know that new desktop work lands on the GNOME
-> profile first.
+> but the default desktop is **Hyprland** for now — expect rough edges,
+> missing features and bugs here, and know that new desktop work lands on the
+> Hyprland profile first.
 
 To build with the COSMIC desktop, enable the `desktop` and `cosmic` profiles
 in `mkosi.local.conf` and add the `cosmic-epoch` repository (see
 [`mkosi.local.conf.example`](mkosi.local.conf.example)).
 
-All desktop-family profiles (desktop, cosmic, gnome, shell) create
-**systemd-homed** users with per-user LUKS-encrypted homes on a dedicated
-home partition; the server profile uses classic passwd users and runs
-podman for containers (see `docs/server.md`). First boot
-runs the terminal `operator-firstboot` wizard (base desktop/server, and
-shell) or a graphical wizard (cosmic, gnome). See `docs/install-flow.md`
-for the full first-boot flow.
-
-If you get stuck at "authenticating...", see `docs/known-issues.md`.
-
 ### GNOME desktop
 
-> GNOME is Operator's fully-supported desktop. The COSMIC profile builds but is
-> experimental — see the COSMIC section above.
+> **Supported, but not fully.** GNOME is a supported alternative to the default
+> Hyprland desktop, but it does not receive the same level of testing and
+> polish — some features may be missing or rough around the edges. New desktop
+> work lands on the Hyprland profile first.
 
 To build with the GNOME desktop, enable the `desktop` and `gnome` profiles
 in `mkosi.local.conf` (see
@@ -121,16 +123,15 @@ session), which creates a systemd-homed user. The same
 systemd credentials as the other profiles provision it unattended. See
 `docs/gnome.md`.
 
-### Hyprland shell
+All desktop-family profiles (desktop, cosmic, gnome, shell) create
+**systemd-homed** users with per-user LUKS-encrypted homes on a dedicated
+home partition; the server profile uses classic passwd users and runs
+podman for containers (see `docs/server.md`). First boot
+runs the terminal `operator-firstboot` wizard (base desktop/server, and
+shell) or a graphical wizard (cosmic, gnome). See `docs/install-flow.md`
+for the full first-boot flow.
 
-> **Experimental, unsupported, not covered by CI.** This profile exists to
-> run a bare Wayland compositor session; the supported desktop is still
-> GNOME. See `docs/shell.md`.
-
-The `shell` profile (enable `desktop,shell`) replaces the desktop
-environment with greetd + tuigreet and a Hyprland session. Hyprland is not
-packaged by Fedora 43/44, so it is pulled from a third-party COPR at build
-time — read `docs/shell.md` before building.
+If you get stuck at "authenticating...", see `docs/known-issues.md`.
 
 See `docs/` for more: [architecture](docs/architecture.md),
 [branding & services](docs/branding-and-services.md), [auth](docs/auth.md),
@@ -158,7 +159,11 @@ Install with `uv sync`.
 | `scripts/build` | Build the image (`uv run mkosi -B -f`) |
 | `scripts/build-live` | Build the production image + the live installer image (`Operator-Live`) |
 | `scripts/install-test` | Boot the live image in a two-disk VM (vda=live, vdb=target) to test `operator-install` |
-| `scripts/setup-ci-runner` | Provision a Fedora host as the self-hosted CI runner (build deps + /dev/kvm access + optional runner registration; see `docs/ci.md`) |
+| `scripts/setup-ci-runner` | Provision a CI host to run ephemeral builder VMs (qemu + /dev/kvm) and install the runner pool service (see `docs/ci.md`) |
+| `scripts/ci-image` | Build the disposable CI builder VM image with mkosi (`ci/builder/`) |
+| `scripts/ci-jit` | Mint a single-use GitHub Actions JIT runner config for one job |
+| `scripts/ci-boot` | Boot one throwaway builder VM for one job and tear it down |
+| `scripts/ci-pool` | Keep N ephemeral builder VMs fed with single-use jobs |
 | `scripts/distclean` | Clean everything (`uv run mkosi -f clean && rm -rf mkosi.cache/`) |
 | `scripts/vm` | Boot via serial console |
 | `scripts/vnc` | Boot with VNC on `:0` (`-vga virtio`) |
