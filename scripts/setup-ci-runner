@@ -93,27 +93,33 @@ install_home() {
 }
 
 checkout_repo() {
-    if [ -d "$repo_dir/.git" ]; then
-        echo "==> Repo already present at $repo_dir"
-        return
-    fi
-    if [ -e "$repo_dir" ]; then
-        echo "error: $repo_dir exists but is not a git checkout; remove it and re-run" >&2
-        exit 1
-    fi
-    install -d -m 0755 "$(dirname "$repo_dir")"
-    if [ -n "$remote" ]; then
-        echo "==> Cloning $remote -> $repo_dir"
-        git clone "$remote" "$repo_dir"
+    if [ ! -d "$repo_dir/.git" ]; then
+        if [ -e "$repo_dir" ]; then
+            echo "error: $repo_dir exists but is not a git checkout; remove it" >&2
+            exit 1
+        fi
+        install -d -m 0755 "$(dirname "$repo_dir")"
+        if [ -n "$remote" ]; then
+            echo "==> Cloning $remote -> $repo_dir"
+            git clone "$remote" "$repo_dir"
+        else
+            echo "==> Cloning local checkout $from -> $repo_dir"
+            [ -d "$from/.git" ] || { echo "error: no checkout at '$from'" >&2; exit 1; }
+            git clone --no-hardlinks --local "$from" "$repo_dir"
+        fi
     else
-        echo "==> Cloning local checkout $from -> $repo_dir"
-        [ -d "$from/.git" ] || { echo "error: no checkout at '$from'" >&2; exit 1; }
-        git clone --no-hardlinks --local "$from" "$repo_dir"
+        echo "==> Repo already present at $repo_dir"
     fi
+
     # The submodules are public, so fetch them over HTTPS: no key is needed
-    # on the host, even though the main repo is private.
-    git -C "$repo_dir" config url."https://github.com/".insteadOf "git@github.com:"
-    git -C "$repo_dir" submodule update --init --recursive
+    # on the host, even though the main repo is private. The rewrite is
+    # passed with -c (exported to child git processes): the superproject's
+    # local config is not consulted for the submodule clone.
+    echo "==> Ensuring submodules (public HTTPS)"
+    git -C "$repo_dir" submodule sync --recursive >/dev/null
+    git -C "$repo_dir" -c 'url.https://github.com/.insteadOf=git@github.com:' \
+        submodule update --init --recursive
+
     chown -R operator-ci:operator-ci "$repo_dir"
 }
 
