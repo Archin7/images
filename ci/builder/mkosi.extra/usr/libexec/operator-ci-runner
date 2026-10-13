@@ -1,0 +1,42 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The one job this VM exists to run. Reads the JIT config injected by the
+# host as a system credential, runs at most one ephemeral job as the
+# unprivileged ci-runner user, then exits (the unit's ExecStopPost powers
+# the VM off). No GitHub token or registration secret is ever present: the
+# JIT config is single-use and the VM is destroyed right after.
+set -euo pipefail
+
+# Everything (including the runner's own output) goes to the serial console,
+# which is what the host keeps as the per-job log.
+exec >>/dev/console 2>&1
+
+runner_dir=/opt/actions-runner
+runner_user=ci-runner
+
+cred="${CREDENTIALS_DIRECTORY:?systemd did not provide a credentials directory}/ci.jitconfig"
+if [ ! -s "$cred" ]; then
+    echo "operator-ci: no ci.jitconfig credential was injected" >&2
+    exit 1
+fi
+
+export HOME="$runner_dir"
+
+# The runner user is created on boot (sysusers); make sure it can write its
+# agent tree before we drop privileges.
+chown -R "$runner_user:$runner_user" "$runner_dir"
+
+# Fail fast and loudly if DNS/egress to GitHub is broken; a job that cannot
+# register is otherwise an opaque timeout.
+if curl -fsS --max-time 20 -o /dev/null https://api.github.com/; then
+    echo "operator-ci: network OK (api.github.com reachable)"
+else
+    echo "operator-ci: WARNING network check failed (api.github.com unreachable)"
+fi
+
+echo "operator-ci: starting ephemeral runner"
+# `run.sh --jitconfig` configures the runner from the single-use JIT config
+# and processes at most one job before exiting (it is ephemeral by design).
+runuser -u "$runner_user" -- "$runner_dir/run.sh" --jitconfig "$(cat "$cred")"
+
+echo "operator-ci: runner exited; powering off"

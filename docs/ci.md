@@ -1,103 +1,190 @@
 # CI/CD
 
-Operator uses GitHub Actions. The workflows live in `.github/workflows/`.
+Operator uses GitHub Actions. Workflows live in `.github/workflows/`.
+
+The system deliberately runs at **two trust levels**:
+
+- **Hosted jobs** run on GitHub's `ubuntu-24.04` runners. They do the fast,
+  cheap lint and never touch our infrastructure.
+- **Self-hosted jobs** build the OS image and boot it for the smoke suite.
+  These execute *untrusted code* — a PR, a dependency, a COPR, a Flatpak —
+  so they must not run on our own machine. They run inside **disposable
+  builder VMs**.
+
+This document covers the self-hosted half, which is the security-sensitive
+part. See `docs/update-server.md` for publishing.
+
+## Threat model
+
+A self-hosted runner is a remote-code-execution engine: whatever a job
+contains, the runner runs. The goal is that a compromised job **cannot
+reach the host or persist**, and that the blast radius is one throwaway VM.
+
+The design targets these attackers:
+
+- A poisoned dependency: an RPM, a Flatpak, a third-party COPR, a Rust
+  crate or a submodule.
+- A compromised action or tool in the build path.
+
+Pull requests are **never** built on the self-hosted runner (see Workflows
+below), so an untrusted contributor's code never reaches it at all.
+
+What a job can and cannot touch:
+
+| Capability | Inside a builder VM |
+|------------|---------------------|
+| Host filesystem / home / secrets | Never mounted, not visible |
+| Host network services | None exposed to the VM |
+| Runner-management token | Never present (only a single-use JIT config) |
+| `GITHUB_TOKEN` of the job | Present, as normal — scoped to that workflow run |
+| Persistence between jobs | None: the VM is destroyed after one job |
+| Remote code execution | Only *inside* the VM itself |
+
+The residual attack surface is the hypervisor: a guest escape via KVM,
+QEMU, or the virtio devices would reach the host. This is the same boundary
+every public cloud relies on; keep the host patched and minimal. The
+other residual risk is network egress: the VM uses user-mode networking, so
+a job can still reach whatever the host can reach, **including the local
+LAN**. Run the CI host on an isolated network, or add egress filtering
+(tracked in `TODO`).
+
+## Architecture
+
+```
+GitHub  ──job──▶  ci-pool (host)  ──mint JIT──▶  GitHub API
+                      │
+                      ├─ boot fresh VM ─▶ builder image (read-only)
+                      │                     + throwaway qcow2 overlay
+                      │                     + JIT config as a system credential
+                      │
+                      └─ job runs ─▶ VM powers off ─▶ overlay deleted
+```
+
+The pieces:
+
+- **Builder image** (`ci/builder/`) — a minimal Fedora 44 image with the
+  full build/test toolchain (Rust, the GUI wizard deps, mkosi's runtime,
+  qemu + swtpm for the nested smoke VM), the Actions runner agent, and a
+  one-shot `operator-ci-runner.service`. It is built with the *repo's own*
+  mkosi (`scripts/ci-image`), so the CI tool is dogfooded like the product.
+  It is not an Operator OS image.
+
+- **Pool** (`scripts/ci-pool`) — keeps N slots busy. Each slot, forever:
+  mint a single-use JIT config, boot a VM that runs exactly one job, let it
+  power off, repeat. Multiple slots are independent VMs, so jobs cannot see
+  each other.
+
+- **Boot** (`scripts/ci-boot`) — boots one VM. The golden image is opened
+  as the backing file of a fresh qcow2 overlay, so the image stays pristine
+  and every boot starts clean; the overlay is deleted on exit. KVM with
+  `-cpu host` exposes nested virtualization so the smoke suite can boot the
+  Operator image inside the builder.
+
+The runner never gets a long-lived secret. The host holds one
+runner-management token; for each job it calls GitHub's
+`generate-jitconfig` API and gets back a **single-use** config that can run
+at most one job and cannot manage runners. That config is injected as a
+systemd *system credential* through qemu `fw_cfg` — not a disk, not an
+environment variable, not a file the job can read after boot. The guest
+service imports it, runs `run.sh --jitconfig`, and the VM powers off. When
+it comes back up it is a different VM with nothing carried over.
+
+Because nothing is shared between jobs, there is no cross-job cache to
+poison — but that also means no warm mkosi cache, so each job re-downloads
+packages. Hermeticity is chosen over speed; a signature-verified, shared,
+read-mostly cache is the main performance follow-up in `TODO`.
+
+## Operator runbook
+
+The CI host needs only qemu, KVM and a handful of tools — *not* the Rust or
+GUI toolchain, which now lives in the builder image.
+
+```sh
+# 1. Verify the host can do this at all.
+scripts/setup-ci-runner --check
+
+# 2. Install host deps, create the operator-ci user, install the token,
+#    clone the CI checkout from this working copy, and build the builder
+#    image (the slow step). Run this from inside a checkout of the repo:
+sudo scripts/setup-ci-runner --repo OperatorProject/images \
+     --token-file /root/runner-token --enable
+
+# 3. Or drive it by hand, once:
+scripts/ci-image                                  # build the builder image
+scripts/ci-jit --repo OperatorProject/images \
+    --name dev-1 --out /tmp/jit
+scripts/ci-boot --jit /tmp/jit                    # one job, then tears down
+```
+
+The pool runs as `operator-ci-pool.service`; watch it with
+`journalctl -fu operator-ci-pool`. Per-job serial consoles are kept under
+`ci/run/<job>/console.log` for post-mortems (the VM itself is gone); the
+pool prunes entries older than a week. The runner also does a fail-fast
+`api.github.com` check on boot so a broken network is obvious in the log
+instead of an opaque job timeout.
+
+The runner token must be able to manage self-hosted runners: a classic PAT
+with `repo` on the target, or a fine-grained token with *Self-hosted
+runners: write*. It is stored root:operator-ci, mode 0640, and is the only
+GitHub secret on the host.
 
 ## Workflows
 
 ### `ci.yml` — every PR and push to `main`
 
-Three jobs:
+- **gate** (hosted) decides whether the heavy jobs run: it reads the head
+  commit message and requires the marker `[ci]`.
+- **lint** (hosted) always runs: `rustfmt`, clippy on the pure-Rust apps,
+  and shellcheck (`scripts/lint --no-gui`). The GUI wizards need the Fedora
+  toolchain, so their clippy runs in the builder VM instead.
+- **build-and-smoke** and **build-and-smoke-server** (self-hosted `ci-vm`)
+  run **only on pushes to `main`**, and only when the gate passes: they
+  build the image and run the VM smoke suite. Pull requests never run on
+  the self-hosted runner — they get the hosted lint and nothing else.
 
-- **gate** — runs on GitHub-hosted `ubuntu-24.04` and decides whether the
-  heavy jobs run at all. It reads the head commit message (for both pushes
-  and PRs) and enables them only when it contains the marker `[ci]`.
-- **lint** — runs on GitHub-hosted `ubuntu-24.04`, so it always runs and
-  gives fast feedback. Runs `scripts/lint --no-gui`: `rustfmt` on every Rust
-  app, `clippy` on the pure-Rust apps (provisioner, firstboot, extctl), and
-  `shellcheck`. It deliberately skips clippy on the desktop wizards (cosmic,
-  gnome) because those need the Fedora GUI toolchain to compile
-  (GTK4 >= 4.18, libadwaita >= 1.9, libcosmic) which hosted runners lack.
-- **build-and-smoke** — runs on the self-hosted Fedora runner (labels
-  `self-hosted,linux,x64,kvm,fedora`) **only when the gate passes**. Runs the
-  full `scripts/lint`, `scripts/setup`, `scripts/build`, then boots the image
-  in a VM and runs the pytest smoke suite (`scripts/test`,
-  `docs/testing-strategy.md`). A second job repeats this with the `server`
-  profile pinned.
+Workflows are hardened: top-level `permissions: contents: read`,
+`persist-credentials: false` on checkout, and every third-party action
+pinned to a commit SHA. The `ci-vm` label is required so a job can never
+land on a non-isolated runner.
 
-So ordinary commits pay for the hosted lint only; add `[ci]` to the commit
-message to get the build and smoke tests.
+## Private repositories
 
-Fork PRs get the hosted jobs but never run on the self-hosted runner
-(arbitrary code execution); those jobs are gated to same-repo PRs and
-main-branch pushes.
+The repo is private, but CI needs no deploy key:
 
-### `release.yml` — release build (`workflow_dispatch` or commit marker)
+- **Job checkout** uses the `GITHUB_TOKEN` GitHub injects into every run,
+  scoped to that run — `actions/checkout` fetches the private repo with it.
+- **Submodules** (`vendor/mkosi`, `components/extctl`) are public, so they
+  fetch over HTTPS with no credentials (the workflows rewrite the
+  `git@github.com:` URLs to HTTPS).
+- **The CI host** clones its own checkout from the one you run
+  `scripts/setup-ci-runner` in (`--from`, the default), so no key is needed
+  either. Pass `--remote URL` to clone from a URL instead.
+
+The only GitHub credential is the runner-management token described above;
+it is never baked into a builder VM.
+
+### `release.yml` — release build (`workflow_dispatch` or `release:`)
 
 Builds the production image and the live installer (`scripts/build-live`) on
-the self-hosted runner. It runs on manual dispatch, or on a push to `main`
-whose commit message contains either `release:` or `[release]`; other pushes
-are ignored.
+a `ci-vm` runner, then stages the *unsigned* artifacts in the prerelease
+store. The signing key and release-store write access stay off CI:
+`scripts/release` on the signing host pulls the staged build, signs it
+locally, and publishes (`docs/update-server.md`). Scheduled publishing and
+promotion automation are not wired up yet.
 
-After the build it stages the unsigned artifacts in the prerelease store
-(repo variables `PRERELEASE_S3_*`; the step is skipped until those are
-configured). CI never holds the signing key or write access to the release
-store.
+## Testing the CI scripts
 
-### Publishing (CD)
+`scripts/lint` shellchecks the CI scripts, and `tests/test_ci.py` exercises
+their argument handling and the generated commands via `--dry-run` (it
+boots nothing). The real boot path is covered by the image smoke suite.
 
-A release is two steps (`docs/update-server.md`): CI stages an unsigned build
-to the `PRERELEASE_S3_*` store, then `scripts/release` runs on the signing
-host to fetch it, sign the manifest locally, and publish to the
-`UPDATE_S3_*` release store. The production signing key awaits the key
-ceremony (`docs/production-readiness.md`, P0); today it uses the dev key.
-Scheduled publishing and promotion automation are not wired up yet.
+## Remaining work
 
-## The self-hosted runner
-
-The image build and the VM smoke tests need a Fedora machine that matches the
-build toolchain **and** has `/dev/kvm` (GitHub-hosted runners have neither
-the Fedora GUI deps nor, reliably, KVM).
-
-### Requirements
-
-- Fedora 44 (same release as the image)
-- x86-64 with nested virtualization enabled (`/dev/kvm`)
-- ~60 GB free disk (mkosi cache + output + Rust target dirs)
-- The packages in `scripts/setup-ci-runner`
-
-### Provisioning
-
-```sh
-scripts/setup-ci-runner                        # install deps + /dev/kvm access
-scripts/setup-ci-runner --check                # verify prerequisites
-```
-
-Then register the runner (requires a runner token from
-Settings → Actions → Runners → New self-hosted runner):
-
-```sh
-scripts/setup-ci-runner --register \
-    https://github.com/OperatorProject/images <runner-token>
-```
-
-This downloads the actions-runner, registers it with the labels
-`self-hosted,linux,x64,kvm,fedora` under a dedicated `operator-ci` user, and
-installs it as a systemd service.
-
-Alternatively register manually per GitHub's instructions, as long as the
-runner carries the four labels above and has `uv` on `PATH` (install via
-`https://astral.sh/uv/install.sh`).
-
-### Notes for the runner host
-
-- The smoke tests share one ephemeral VM boot per job and rely on
-  `mkosi vm`'s build history. The workflow clears `.mkosi-private` before
-  building so a job always boots exactly the image it built. `mkosi.cache`
-  and `mkosi.output` are kept so incremental builds stay fast.
-- Jobs are serialized per-workflow via `concurrency`; the runner itself
-  queues additional jobs.
-- Submodules (`vendor/mkosi`, `components/extctl`) are public and are fetched
-  over HTTPS (`git config url."https://github.com/".insteadOf
-  "git@github.com:"`).
-- If the runner goes offline, `build-and-smoke` stays queued (a required
-  status check will block PRs until a runner picks the job up).
+- **Egress filtering.** User-mode networking still reaches the LAN. Add an
+  nftables allowlist (Fedora mirrors, GitHub, ghcr, CORP, Flatpak) keyed on
+  the qemu uid, or run the host on an isolated network.
+- **Warm, verified cache.** Share a read-mostly mkosi cache so jobs are not
+  fully cold, without reopening cross-job poisoning (RPM signatures are
+  already verified; the tools tree and Flatpak caches need thought).
+- **Host hardening.** Minimal image / SELinux policy for the pool, and
+  periodic golden-image rebuilds so the toolchain tracks Fedora.

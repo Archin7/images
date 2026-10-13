@@ -38,6 +38,12 @@ todo:
   release store) but nothing schedules it — releases are kicked by a
   `release:` commit marker plus a manual signing step; promotion/rollback
   automation and the production signing key still await the ceremony
+• CI: the self-hosted build now runs in disposable builder VMs — ephemeral,
+  single-use JIT runners, no host secrets, no persistence (scripts/ci-*,
+  docs/ci.md) — remaining: egress filtering for the VM's user-mode network
+  (a job can still reach the LAN), a signature-verified read-mostly mkosi
+  cache shared across jobs (every job is cold today, so builds are slow),
+  and minimal/SELinux hardening for the pool host
 
 done:
 • gnome: real-display-hardware verification of the GTK wizard click-through

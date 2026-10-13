@@ -37,7 +37,8 @@
 ### CI/CD pipeline (in place; release signing remains)
 - GitHub Actions: `.github/workflows/ci.yml` runs on every PR and push to
   main — `scripts/lint` on GitHub-hosted runners, then `scripts/build` + VM
-  smoke suite on a self-hosted Fedora/KVM runner (see docs/ci.md)
+  smoke suite on self-hosted **disposable builder VMs** (ephemeral JIT
+  runners; see docs/ci.md). Build/PR code never runs on the host.
 - Manual release build workflow: `.github/workflows/release.yml`
   (`scripts/build-live`)
 - Remaining: publishing (`scripts/publish-updates`) is provider-agnostic

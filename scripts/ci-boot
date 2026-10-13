@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Boot one ephemeral builder VM for exactly one CI job.
+#
+# The golden builder image is treated as read-only: each boot runs on a
+# throwaway qcow2 overlay that is deleted afterwards, so nothing a job does
+# can persist. The single-use JIT config is injected as a systemd system
+# credential via qemu fw_cfg; the guest's operator-ci-runner.service reads
+# it, runs one job, and powers the VM off. See docs/ci.md.
+#
+# Usage:
+#   scripts/ci-boot --jit FILE [--image IMG] [--name NAME]
+#                   [--mem 4G] [--cpus 4] [--timeout SECS] [--keep] [--dry-run]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+image=""
+jit=""
+name="ci-$RANDOM"
+mem="4G"
+cpus="4"
+timeout_s="7200"
+runbase="ci/run"
+keep=false
+dry_run=false
+firmware=""
+follow=false
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --image) image="$2"; shift 2 ;;
+        --jit) jit="$2"; shift 2 ;;
+        --name) name="$2"; shift 2 ;;
+        --mem) mem="$2"; shift 2 ;;
+        --cpus) cpus="$2"; shift 2 ;;
+        --timeout) timeout_s="$2"; shift 2 ;;
+        --runbase) runbase="$2"; shift 2 ;;
+        --firmware) firmware="$2"; shift 2 ;;
+        --keep) keep=true; shift ;;
+        --follow) follow=true; shift ;;
+        --dry-run) dry_run=true; shift ;;
+        -h | --help) sed -n '3,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "unknown argument: $1" >&2; exit 1 ;;
+    esac
+done
+
+[ -n "$jit" ] || { echo "error: --jit FILE is required" >&2; exit 1; }
+
+if [ -z "$image" ]; then
+    image="$(find ci/output -maxdepth 1 -name 'Operator-CI_*.raw' -printf '%T@ %p\n' 2>/dev/null \
+        | sort -n | tail -1 | cut -d' ' -f2- || true)"
+fi
+[ -n "$image" ] && [ -f "$image" ] || {
+    echo "error: builder image not found; run scripts/ci-image first" >&2
+    exit 1
+}
+# qemu resolves a relative backing path against the overlay's directory, so
+# make the backing file absolute before qemu-img sees it.
+image="$(realpath "$image")"
+
+# Locate the OVMF firmware (code + a private copy of the variable store).
+if [ -z "$firmware" ]; then
+    for f in /usr/share/edk2/ovmf/OVMF_CODE.fd \
+             /usr/share/OVMF/OVMF_CODE.fd \
+             /usr/share/edk2/x64/OVMF_CODE.fd; do
+        [ -f "$f" ] && { firmware="$f"; break; }
+    done
+fi
+[ -n "$firmware" ] && [ -f "$firmware" ] || {
+    echo "error: OVMF firmware not found (install edk2-ovmf)" >&2
+    exit 1
+}
+vars_src="$(dirname "$firmware")/OVMF_VARS.fd"
+[ -f "$vars_src" ] || { echo "error: OVMF_VARS.fd not found next to $firmware" >&2; exit 1; }
+
+run="$runbase/$name"
+disk="$run/disk.qcow2"
+vars="$run/OVMF_VARS.fd"
+console="$run/console.log"
+
+case "$image" in
+    *.qcow2) backing=qcow2 ;;
+    *) backing=raw ;;
+esac
+
+# shellcheck disable=SC2054  # qemu options legitimately contain commas
+qemu_args=(
+    -name "$name"
+    -enable-kvm -cpu host
+    -m "$mem" -smp "$cpus"
+    -machine q35
+    -drive if=pflash,format=raw,readonly=on,file="$firmware"
+    -drive if=pflash,format=raw,file="$vars"
+    -drive "file=$disk,format=qcow2,if=virtio"
+    # The single-use JIT config reaches the guest as a systemd credential.
+    -fw_cfg "name=opt/io.systemd.credentials/ci.jitconfig,file=$jit"
+    -nic user,model=virtio-net-pci
+    -nographic
+)
+
+if $dry_run; then
+    echo "qemu-img create -f qcow2 -b $image -F $backing $disk"
+    printf 'qemu-system-x86_64'
+    printf ' %q' "${qemu_args[@]}"
+    echo
+    exit 0
+fi
+
+mkdir -p "$run"
+cleanup() {
+    if ! $keep; then
+        rm -f "$disk" "$vars"
+    fi
+}
+trap cleanup EXIT
+
+qemu-img create -f qcow2 -b "$image" -F "$backing" "$disk" >/dev/null
+cp -f "$vars_src" "$vars"
+
+echo "operator-ci: booting '$name' from $image (mem=$mem cpus=$cpus)" >&2
+set +e
+if $follow; then
+    timeout --signal=TERM "$timeout_s" qemu-system-x86_64 "${qemu_args[@]}" 2>&1 | tee -a "$console"
+    rc="${PIPESTATUS[0]}"
+else
+    timeout --signal=TERM "$timeout_s" qemu-system-x86_64 "${qemu_args[@]}" >>"$console" 2>&1
+    rc=$?
+fi
+set -e
+
+if [ "$rc" -ne 0 ]; then
+    echo "operator-ci: '$name' exited rc=$rc; last console lines:" >&2
+    tail -n 100 "$console" >&2 || true
+else
+    echo "operator-ci: '$name' completed" >&2
+fi
+echo "$console"
+exit "$rc"

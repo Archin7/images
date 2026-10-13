@@ -137,4 +137,4 @@ the time/hostname/locale D-Bus APIs without re-auth.
 the shell scripts (mkosi scripts, wrapper, live setup/install scripts).
 With `--no-gui`, clippy skips the desktop wizards (cosmic, gnome), which
 need the Fedora GUI toolchain to compile — used by CI on hosted runners;
-the self-hosted Fedora runner runs the full lint (docs/ci.md).
+the self-hosted builder VM runs the full lint (docs/ci.md).
