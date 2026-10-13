@@ -97,6 +97,10 @@ checkout_repo() {
         echo "==> Repo already present at $repo_dir"
         return
     fi
+    if [ -e "$repo_dir" ]; then
+        echo "error: $repo_dir exists but is not a git checkout; remove it and re-run" >&2
+        exit 1
+    fi
     install -d -m 0755 "$(dirname "$repo_dir")"
     if [ -n "$remote" ]; then
         echo "==> Cloning $remote -> $repo_dir"
