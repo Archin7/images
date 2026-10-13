@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Release build: production image + live installer image on the self-hosted
-# Fedora/KVM runner.
+# Release build: production image + live installer image on a disposable
+# self-hosted builder VM (`ci-vm`; docs/ci.md).
 #
 # Triggered manually (workflow_dispatch) or by a push to main whose commit
 # message contains `release:` or `[release]`; other pushes are ignored.
@@ -8,7 +8,7 @@
 # The build is handed to the local signing step by uploading unsigned
 # artifacts to a staging store; `scripts/release` on the signing host pulls
 # them, signs locally, and publishes to the release store. CI never sees the
-# signing key. See docs/update-server.md.
+# signing key (docs/update-server.md).
 #
 # The automated *signing* pipeline itself remains unwired: production key
 # management depends on the key ceremony in docs/production-readiness.md (P0).
@@ -20,6 +20,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: true
@@ -27,13 +30,13 @@ concurrency:
 jobs:
   release:
     name: Build production + live images
-    runs-on: [self-hosted, linux, x64, kvm, fedora]
+    runs-on: [self-hosted, linux, x64, kvm, fedora, ci-vm]
     if: "github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'release:') || contains(github.event.head_commit.message, '[release]')"
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          persist-credentials: true
+          persist-credentials: false
           submodules: false
 
       - name: Fetch submodules over HTTPS

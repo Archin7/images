@@ -5,14 +5,14 @@
 #   rustfmt on all Rust apps, clippy on the pure-Rust apps, shellcheck.
 #   Clippy on the desktop wizards (cosmic, gnome) needs the Fedora GUI
 #   toolchain, so it runs on the self-hosted runner instead.
-# - build-and-smoke needs a self-hosted runner with /dev/kvm and the Fedora
-#   build toolchain (see scripts/setup-ci-runner and docs/ci.md). It builds
-#   the image and boots it in a VM for the pytest smoke suite.
+# - build-and-smoke needs KVM and the Fedora build toolchain. It runs on the
+#   `ci-vm` runners: disposable builder VMs orchestrated by
+#   scripts/ci-pool, so build/PR code never executes on the CI host
+#   (see docs/ci.md).
 #
-# Fork PRs never run on the self-hosted runner (arbitrary code execution),
-# but always get the hosted lint. The self-hosted build/smoke jobs are
-# opt-in: the gate job enables them only when the commit message contains
-# the marker [ci].
+# Fork PRs never run on a self-hosted runner (arbitrary code execution), but
+# always get the hosted lint. The self-hosted build/smoke jobs are opt-in:
+# the gate job enables them only when the commit message contains [ci].
 
 name: CI
 
@@ -20,6 +20,10 @@ on:
   pull_request:
   push:
     branches: [main]
+
+# Least privilege: nothing here needs to write to the repo.
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -35,7 +39,7 @@ jobs:
     outputs:
       smoke: ${{ steps.check.outputs.smoke }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 1
@@ -53,16 +57,16 @@ jobs:
     name: Lint (hosted)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           submodules: recursive
-          persist-credentials: true
+          persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
         with:
           components: rustfmt, clippy
 
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
 
       - name: Install Python tooling
         run: uv sync
@@ -71,17 +75,18 @@ jobs:
         run: scripts/lint --no-gui
 
   build-and-smoke:
-    name: Build + VM smoke (self-hosted)
-    runs-on: [self-hosted, linux, x64, kvm, fedora]
+    name: Build + VM smoke (self-hosted VM)
+    runs-on: [self-hosted, linux, x64, kvm, fedora, ci-vm]
     needs: gate
     # Opt-in via [ci] (see gate), and never for fork PRs — they would
-    # execute arbitrary code on the self-hosted runner.
+    # execute arbitrary code on a self-hosted runner. The runner itself is a
+    # disposable VM (docs/ci.md).
     if: "needs.gate.outputs.smoke == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)"
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          persist-credentials: true
+          persist-credentials: false
           submodules: false
 
       - name: Fetch submodules over HTTPS
@@ -111,17 +116,18 @@ jobs:
   # mkosi.local.conf the runner is pre-configured with) and run the same
   # smoke suite, which includes tests/test_server.py. Serialized after the
   # base job (`needs:`) because two mkosi builds cannot share the workspace,
-  # cache and output dirs in parallel.
+  # cache and output dirs in parallel. Each is its own VM, so the builds
+  # cannot interfere across jobs either.
   build-and-smoke-server:
-    name: Build + VM smoke — server (self-hosted)
-    runs-on: [self-hosted, linux, x64, kvm, fedora]
+    name: Build + VM smoke — server (self-hosted VM)
+    runs-on: [self-hosted, linux, x64, kvm, fedora, ci-vm]
     needs: [gate, build-and-smoke]
     if: "needs.gate.outputs.smoke == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)"
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          persist-credentials: true
+          persist-credentials: false
           submodules: false
 
       - name: Fetch submodules over HTTPS
