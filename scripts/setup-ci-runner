@@ -126,12 +126,12 @@ checkout_repo() {
 build_image() {
     $skip_image && { echo "==> Skipping builder image build"; return; }
     echo "==> Building builder image (this is the slow step)"
-    # Build as operator-ci, never as root: the repo tree is owned by
-    # operator-ci, and an unprivileged mkosi runs in a user namespace where
-    # only the invoking uid is mapped -- root could not write that tree.
+    # Run as operator-ci and, crucially, with its cwd inside the clone: the
+    # invoking directory may not even be readable by operator-ci, and mkosi
+    # resolves the config's relative cache/output paths against the cwd.
     runuser -u operator-ci -- env HOME=/home/operator-ci \
         PATH=/usr/local/bin:/usr/bin:/bin \
-        uv run --project "$repo_dir" mkosi -C "$repo_dir/ci/builder" -f build
+        bash -c 'cd "$1" && exec uv run mkosi -C ci/builder -f build' _ "$repo_dir"
     image="$(find "$repo_dir/ci/output" -maxdepth 1 -name 'Operator-CI_*.raw' \
         -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-)"
     echo "==> Builder image: $image"
