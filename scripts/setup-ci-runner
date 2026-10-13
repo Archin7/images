@@ -134,7 +134,11 @@ build_image() {
     # Run as operator-ci and, crucially, with its cwd inside the clone: the
     # invoking directory may not even be readable by operator-ci, and mkosi
     # resolves the config's relative cache/output paths against the cwd.
+    # XDG_CACHE_HOME matters too: operator-ci is a *system* user (uid < 1000),
+    # for whom mkosi would otherwise default its package cache to the
+    # unwritable /var/cache/mkosi.
     runuser -u operator-ci -- env HOME=/home/operator-ci \
+        XDG_CACHE_HOME="$repo_dir/ci/cache" \
         PATH=/usr/local/bin:/usr/bin:/bin \
         bash -c 'cd "$1" && exec uv run mkosi -C ci/builder -f build' _ "$repo_dir"
     image="$(find "$repo_dir/ci/output" -maxdepth 1 -name 'Operator-CI_*.raw' \
