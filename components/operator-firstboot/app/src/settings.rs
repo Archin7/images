@@ -88,10 +88,11 @@ pub fn valid_username(username: &str) -> bool {
         Some(c) if c.is_ascii_lowercase() || c == '_' => {}
         _ => return false,
     }
-    username
-        .chars()
-        .skip(1)
-        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+    // The 32-char cap mirrors the engine and the GUI wizards; without it the
+    // wizard marks an over-long name available and the engine rejects it
+    // only after settings have already been applied.
+    username.len() <= 32
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
 }
 
 /// Usernames that must never be assigned to the admin account, even though
@@ -251,6 +252,8 @@ mod tests {
         assert!(!valid_username("1st"));
         assert!(!valid_username(""));
         assert!(!valid_username("with space"));
+        assert!(!valid_username("a".repeat(33).as_str()));
+        assert!(valid_username("a".repeat(32).as_str()));
     }
 
     #[test]

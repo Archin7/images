@@ -169,7 +169,7 @@ impl cosmic::Application for AppModel {
                 self.error = None;
                 if !users::valid_username(&self.username) {
                     self.error = Some(fl!("account-error-username"));
-                } else if self.password.len() < 8 {
+                } else if self.password.chars().count() < 8 {
                     self.error = Some(fl!("account-error-password-short"));
                 } else if self.password != self.confirm {
                     self.error = Some(fl!("account-error-mismatch"));

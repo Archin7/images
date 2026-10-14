@@ -2,7 +2,8 @@
 
 //! User detection and creation for the GNOME first-setup wizard.
 
-use std::process::Command;
+use std::io::Write;
+use std::process::{Command, Stdio};
 
 /// Does the machine already have a real user? Mirrors the cosmic wizard and
 /// operator-firstboot: any account with a uid in [1000, 60000) counts.
@@ -33,14 +34,27 @@ pub fn users_exist() -> bool {
 /// `gnome-initial-setup` user invoke it without a password. The engine
 /// creates a systemd-homed user (it detects homed at runtime).
 pub fn create_user(username: &str, password: &str) -> Result<(), String> {
-    let output = Command::new("sudo")
+    // The password is piped on stdin so it never appears in the process
+    // table (the engine reads it from there).
+    let mut child = Command::new("sudo")
         .args([
             "/usr/lib/operator/operator-provision",
             "create-user",
             username,
-            password,
         ])
-        .output()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Failed to run operator-provision: {e}"))?;
+    child
+        .stdin
+        .take()
+        .ok_or_else(|| "failed to open operator-provision stdin".to_string())?
+        .write_all(password.as_bytes())
+        .map_err(|e| format!("Failed to send password: {e}"))?;
+    let output = child
+        .wait_with_output()
         .map_err(|e| format!("Failed to run operator-provision: {e}"))?;
 
     if !output.status.success() {
