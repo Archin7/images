@@ -89,10 +89,34 @@ environment variable, not a file the job can read after boot. The guest
 service imports it, runs `run.sh --jitconfig`, and the VM powers off. When
 it comes back up it is a different VM with nothing carried over.
 
-Because nothing is shared between jobs, there is no cross-job cache to
-poison — but that also means no warm mkosi cache, so each job re-downloads
-packages. Hermeticity is chosen over speed; a signature-verified, shared,
-read-mostly cache is the main performance follow-up in `TODO`.
+Nothing *unpacked* is shared between jobs, so a compromised job cannot
+poison the toolchain it or the next job runs. The one exception is the
+**package cache** (below), which is safe to share precisely because its
+contents are signature-verified.
+
+## Shared package cache
+
+A cold job re-downloads every RPM, which is the bulk of a build's network
+cost. So the pool shares one directory across VMs, exposed to the guest as
+9p and used as mkosi's package cache.
+
+The trust reasoning — this is the whole point of sharing only *one* thing:
+
+- The **package cache** holds downloaded RPMs and repository metadata. dnf
+  verifies every RPM's GPG signature and every repo's metadata signature
+  before use, against a keyring that lives in the (read-only) image, not
+  the cache. A job that corrupts a cached RPM is therefore caught at
+  install time, not trusted.
+- Everything **unpacked** stays ephemeral: the tools tree, mkosi's
+  incremental images, the build workspace and the output all live in the
+  VM's throwaway overlay. Those are just files on disk with no signatures,
+  so sharing them would be the actual risk — and we don't.
+
+Net effect: a compromised job can waste cache space (a disk-fill nuisance)
+but cannot get a poisoned package installed, and cannot affect another
+job's toolchain. Set `OPERATOR_CI_CACHE` to a path to place it, or leave it
+unset to disable sharing (jobs then build cold). Keep `OPERATOR_CI_SLOTS=1`
+while sharing: concurrent writers to one 9p export are not lock-safe.
 
 ## Operator runbook
 
@@ -183,8 +207,9 @@ boots nothing). The real boot path is covered by the image smoke suite.
 - **Egress filtering.** User-mode networking still reaches the LAN. Add an
   nftables allowlist (Fedora mirrors, GitHub, ghcr, CORP, Flatpak) keyed on
   the qemu uid, or run the host on an isolated network.
-- **Warm, verified cache.** Share a read-mostly mkosi cache so jobs are not
-  fully cold, without reopening cross-job poisoning (RPM signatures are
-  already verified; the tools tree and Flatpak caches need thought).
+- **Warm tools tree / incremental cache.** Only the package cache is shared
+  today; the tools tree is still rebuilt per job. Sharing it safely needs a
+  verified/immutable representation or a read-only lower + ephemeral upper
+  overlay, since an unpacked tree has no signature to check.
 - **Host hardening.** Minimal image / SELinux policy for the pool, and
   periodic golden-image rebuilds so the toolchain tracks Fedora.
