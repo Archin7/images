@@ -125,6 +125,11 @@ it on the signing host. Today that is the dev key
 (`scripts/gen-update-key`); the production key awaits the ceremony in
 `docs/production-readiness.md`.
 
+This is separate from the *image* signature (Secure Boot / dm-verity): CI
+builds the image unsigned, and `scripts/sign-image` signs the UKI and the
+verity root hash on the signing host before the manifest is signed. See
+`docs/ci.md`.
+
 ## Known gaps
 
 - Scheduled publishing is not wired up: a release starts from a `release:`

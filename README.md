@@ -158,6 +158,7 @@ Install with `uv sync`.
 |---------|-------------|
 | `scripts/build` | Build the image (`uv run mkosi -B -f`) |
 | `scripts/build-live` | Build the production image + the live installer image (`Operator-Live`) |
+| `scripts/sign-image` | Sign a built `unsigned` image (UKI + verity signature) on the signing host (see `docs/ci.md`) |
 | `scripts/install-test` | Boot the live image in a two-disk VM (vda=live, vdb=target) to test `operator-install` |
 | `scripts/setup-ci-runner` | Provision a CI host to run ephemeral builder VMs (qemu + /dev/kvm) and install the runner pool service (see `docs/ci.md`) |
 | `scripts/ci-image` | Build the disposable CI builder VM image with mkosi (`ci/builder/`) |

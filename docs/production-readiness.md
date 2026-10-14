@@ -36,18 +36,20 @@
 
 ### CI/CD pipeline (in place; release signing remains)
 - GitHub Actions: `.github/workflows/ci.yml` runs `scripts/lint` on
-  GitHub-hosted runners for every PR; the heavy `scripts/build` + VM smoke
-  suite runs only on `main` pushes (with the `[ci]` marker) on disposable
-  builder VMs — ephemeral, single-use JIT runners, a shared
-  signature-verified package cache, no host secrets (docs/ci.md). No PR code
-  ever reaches the self-hosted runner.
+  GitHub-hosted runners for every PR; on `main` pushes (with the `[ci]`
+  marker) it builds the image **unsigned** on disposable builder VMs —
+  ephemeral, single-use JIT runners, a shared signature-verified package
+  cache, no host secrets (docs/ci.md). No PR code reaches the self-hosted
+  runner.
+- Image smoke tests are **manual** now — an unsigned image can't boot under
+  `usr=signed`; run `scripts/build`, `scripts/vm`, `scripts/test` by hand.
 - Manual release build workflow: `.github/workflows/release.yml`
-  (`scripts/build-live`), which stages *unsigned* artifacts for local signing
+  (`scripts/build-live`) stages unsigned artifacts; on the signing host
+  `scripts/sign-image` signs the image and `scripts/release` signs the
+  manifest and publishes.
 - Remaining: publishing (`scripts/publish-updates`) is provider-agnostic
   but not scheduled; the production signing keys (Secure Boot + update) and
-  the promotion gate await the key ceremony below. A CI build also needs the
-  dev `mkosi.key`/`mkosi.crt` handed to it (the checkout does not carry the
-  gitignored keys), which is not wired up yet.
+  the promotion gate await the key ceremony below.
 
 ## P1: Needed for confident operation
 

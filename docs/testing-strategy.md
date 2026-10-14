@@ -102,7 +102,8 @@ no home partition, `firewalld` active with ssh/http/https open in the public
 zone, `podman.socket` enabled, `newuidmap`/`newgidmap` setuid, and a rootless
 `podman run` succeeding for the admin user. It is skipped unless the built
 image is a server build (checked via os-release) and `--run-image` is
-passed. The CI server job builds with `Profiles=server` and runs it.
+passed. Run it manually with a `Profiles=server` build; it is no longer part
+of CI (docs/ci.md).
 
 ### Live installer (end-to-end)
 

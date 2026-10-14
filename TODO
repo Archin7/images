@@ -33,19 +33,20 @@ todo:
   rest is proven
 • gnome: a second/future setup wizard running in the first user session
   (post-account pages like locale/keyboard/timezone) — account-only today
-• CD: the release flow is wired (CI stages unsigned artifacts to the
-  prerelease store, scripts/release signs locally and publishes to the
-  release store) but nothing schedules it — releases are kicked by a
-  `release:` commit marker plus a manual signing step; promotion/rollback
-  automation and the production signing key still await the ceremony. A CI
-  image build also needs the dev mkosi.key/mkosi.crt injected (they are
-  gitignored, so absent from the builder checkout) before it can run at all
+• CD: the release flow is wired (CI builds the image **unsigned** and stages
+  it to the prerelease store; scripts/sign-image signs the UKI + verity
+  signature on the signing host, then scripts/release signs the manifest and
+  publishes) but nothing schedules it — releases are kicked by a `release:`
+  commit marker plus a manual signing step; promotion/rollback automation and
+  the production signing key still await the ceremony. Image smoke tests are
+  manual now (an unsigned image can't boot under usr=signed)
 • CI: the self-hosted build now runs in disposable builder VMs — ephemeral,
   single-use JIT runners, no host secrets, no persistence (scripts/ci-*,
   docs/ci.md); the signature-verified package cache is shared across jobs
-  (tools tree/incremental stay ephemeral) — remaining: egress filtering for
-  the VM's user-mode network (a job can still reach the LAN), a warm tools
-  tree, and minimal/SELinux hardening for the pool host
+  (tools tree/incremental stay ephemeral); the build is **unsigned** (no keys
+  in the builder) and smoke tests moved out of CI — remaining: egress
+  filtering for the VM's user-mode network (a job can still reach the LAN), a
+  warm tools tree, and minimal/SELinux hardening for the pool host
 
 done:
 • gnome: real-display-hardware verification of the GTK wizard click-through
