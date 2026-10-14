@@ -98,10 +98,17 @@ checkout_repo() {
         # Refresh in place so the host picks up repo changes; untracked build
         # state (ci/cache, ci/output) is left alone. Run as root with an
         # explicit safe.directory since the tree belongs to operator-ci.
+        # Reset to the source checkout's exact HEAD, not FETCH_HEAD (which is
+        # ambiguous when the source has several branches).
         echo "==> Refreshing $repo_dir from $url"
+        target="$(git -C "$from" rev-parse HEAD 2>/dev/null || true)"
         git -C "$repo_dir" -c "safe.directory=$repo_dir" remote set-url origin "$url"
         git -C "$repo_dir" -c "safe.directory=$repo_dir" fetch --prune origin
-        git -C "$repo_dir" -c "safe.directory=$repo_dir" reset --hard FETCH_HEAD
+        if [ -n "$target" ]; then
+            git -C "$repo_dir" -c "safe.directory=$repo_dir" checkout --detach "$target"
+        else
+            git -C "$repo_dir" -c "safe.directory=$repo_dir" reset --hard FETCH_HEAD
+        fi
     else
         if [ -e "$repo_dir" ]; then
             echo "error: $repo_dir exists but is not a git checkout; remove it" >&2
