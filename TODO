@@ -33,13 +33,13 @@ todo:
   rest is proven
 • gnome: a second/future setup wizard running in the first user session
   (post-account pages like locale/keyboard/timezone) — account-only today
-• CD: the release flow is wired (CI builds the image **unsigned** and stages
-  it to the prerelease store; scripts/sign-image signs the UKI + verity
-  signature on the signing host, then scripts/release signs the manifest and
-  publishes) but nothing schedules it — releases are kicked by a `release:`
-  commit marker plus a manual signing step; promotion/rollback automation and
-  the production signing key still await the ceremony. Image smoke tests are
-  manual now (an unsigned image can't boot under usr=signed)
+• CD: the release flow is wired but entirely manual (build the image
+  **unsigned**, stage it to the prerelease store with scripts/publish-prerelease;
+  scripts/sign-image signs the UKI + verity signature on the signing host,
+  then scripts/release signs the manifest and publishes) and nothing schedules
+  it — promotion/rollback automation and the production signing key still
+  await the ceremony. Image smoke tests are manual too (an unsigned image
+  can't boot under usr=signed)
 • CD: `scripts/build-live` bakes the production `.raw` as its payload; now
   that the image is built unsigned and signed afterwards, the release must
   order it build-prod → sign-prod → build-live → sign-live, which the

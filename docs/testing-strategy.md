@@ -40,12 +40,12 @@ unit tests" gap tracked in docs/production-readiness.md.
 Unit tests cover the user-exists/NSS logic and the engine invocation path
 (the sudoers-gated `operator-provision create-user` call).
 
-### Greeter wrapper (`operator-greeter-wrapper`)
+### Greeter wrapper (`operator-greeter-wrapper`) — not automated
 
 First-boot routing is determined by the real-user NSS check: no real users
-→ run the graphical wizard; users exist → start the greeter. Covered
-indirectly by the smoke suite and the wrapper's own logic; see
-docs/cosmic.md.
+→ run the graphical wizard; users exist → start the greeter. The wrapper
+itself is a short shell script; its NSS check mirrors the one unit-tested in
+the wizards. There is no dedicated test yet; see docs/cosmic.md.
 
 ### System presets — service enablement
 
@@ -114,22 +114,23 @@ first boot (repart creates root/swap/home; the recovery-key prompt in a VM
 is the expected TPM behavior, not an install failure). See
 [docs/live-install.md](live-install.md).
 
-### Boot counting
+### Boot counting — planned, not automated
 
-Verify the UKI filename carries the boot-counter suffix after a sysupdate
-install, and that `systemd-boot-check-no-failures.service` is enabled and
-active after boot. See docs/boot-counting.md.
+The boot-counter suffix and `systemd-boot-check-no-failures.service` are not
+asserted by a test yet (the VM never counts the entry). Verify by hand as
+described in docs/boot-counting.md.
 
-### Postinst chroot
+### Postinst chroot — planned, not automated
 
-Build-time assertions on the produced tree: no obsolete PAM modules in any
-PAM file, the de-branded os-release fields, and the userdb ssh drop-in.
+Build-time assertions on the produced tree (no obsolete PAM modules in any
+PAM file, the de-branded os-release fields, the userdb ssh drop-in) are
+described but not implemented as tests yet.
 
-### Sudoers
+### Sudoers — planned, not automated
 
-Assert the DE-profile sudoers rules let the greeter/initial-setup users run
-`operator-provision` without a password, and that the wheel group can call
-the time/hostname/locale D-Bus APIs without re-auth.
+The DE-profile sudoers rules (greeter/initial-setup may run
+`operator-provision` without a password; wheel may call the
+time/hostname/locale D-Bus APIs) are not asserted by a test yet.
 
 ## Linting
 

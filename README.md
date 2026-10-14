@@ -103,7 +103,7 @@ from a third-party COPR at build time — read `docs/shell.md` before building.
 > Hyprland profile first.
 
 To build with the COSMIC desktop, enable the `desktop` and `cosmic` profiles
-in `mkosi.local.conf` and add the `cosmic-epoch` repository (see
+in `mkosi.local.conf` (see
 [`mkosi.local.conf.example`](mkosi.local.conf.example)).
 
 ### GNOME desktop

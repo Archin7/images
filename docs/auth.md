@@ -19,9 +19,9 @@ serves every profile. All first-boot consumers wrap it:
   / user / ssh-key subcommands.
 - `operator-provision.service` (cosmic and gnome) runs the engine during
   sysinit: when the machine was provisioned via systemd credentials, the
-  admin user is created before the display manager starts. The experimental
-  shell profile keeps the terminal wizard instead, so `operator-firstboot`
-  handles its credential-driven provisioning.
+  admin user is created before the display manager starts. The shell
+  profile (the default desktop) keeps the terminal wizard instead, so
+  `operator-firstboot` handles its credential-driven provisioning.
 
 ## systemd-homed users (desktop-family profiles)
 
@@ -33,11 +33,12 @@ everywhere first, so **server** never runs it.
   dedicated home partition. The partition itself is unencrypted; the
   per-user LUKS volumes are the encryption layer.
 - **Creation**: the engine calls homed's D-Bus `CreateHome` with a JSON
-  user record — admin groups (`wheel` + journal), plaintext password plus a
-  sha512 hash (via `openssl passwd -6`). The record is built with `jq` (so
-  passwords can't break escaping) and the D-Bus call goes through
-  `busctl` — both are present in the image, keeping the engine
-  dependency-free beyond libc.
+  user record — admin groups (`sudo`, `wheel` and journal), plaintext
+  password plus a sha512 hash (via `openssl passwd -6`). The record is built
+  with `jq` (so passwords can't break escaping) and the D-Bus call goes
+  through `busctl` — both are present in the image, keeping the engine
+  dependency-free beyond libc. The password is fed to `jq`/`openssl` on
+  stdin, never as an argument.
 - **Activation**: `CreateHome` activates then deactivates the home to store
   the LUKS key token. The engine re-activates with the plaintext password
   right after (when the caller passed plaintext) so SSH keys can be written
@@ -87,7 +88,7 @@ During build, `mkosi.postinst.chroot` moves the whole `/etc/pam.d/` tree to
 `/usr/lib/pam.d/`, so PAM is immutable. Our custom PAM config for the COSMIC
 greeter reaches `/usr/lib/pam.d/cosmic-greeter` this way (it is shipped in
 the cosmic component's `etc/pam.d/` overlay, which the postinst picks up);
-the experimental shell profile does the same with its
+the shell (default desktop) profile does the same with its
 `/usr/lib/pam.d/operator-shell` service. The stock greetd PAM service ships
 with the `greetd` package as usual.
 

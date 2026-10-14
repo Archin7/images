@@ -56,7 +56,7 @@ makes `dd`-ing the image to arbitrary hardware safe — nothing in the
 image is bound to the build machine.
 
 Root carries `/var` as a subvolume. The `home` partition exists only on
-desktop-family profiles (desktop, cosmic, gnome — it rides on the
+desktop-family profiles (desktop, shell, cosmic, gnome — it rides on the
 `operator-desktop` component) and is auto-mounted at `/home` by
 systemd-gpt-auto-generator; server has no home partition and keeps a plain
 `/home` directory on root. `/usr` stays read-only and verity-protected.
@@ -87,7 +87,7 @@ cosmic routes its greeter wrapper to the wizard when no real user exists;
 gnome lets GDM launch its initial-setup session (Operator's GTK wizard)
 when no accounts exist.
 
-The non-DE profiles (desktop, server) run `operator-firstboot` on the
+The non-DE profiles (desktop, shell, server) run `operator-firstboot` on the
 console — a fullscreen wizard in the Operator orange-and-black theme that
 handles locale, keymap, timezone, hostname, recovery-key enrollment and
 admin-user creation, and can be provisioned non-interactively. The wizard

@@ -1,9 +1,11 @@
 # Shell profile (Hyprland)
 
-> **Status: experimental.** The shell profile builds and boots a Hyprland
-> Wayland session, but it is not supported and is not covered by CI.
-> Operator's supported desktop is GNOME (see `docs/gnome.md`). Expect rough
-> edges.
+> **Operator's default desktop.** The `shell` profile is the desktop new work
+> lands on. It builds a Hyprland Wayland session (greetd + tuigreet, no full
+> desktop environment). It is the profile most likely to have rough edges
+> because it depends on a third-party COPR for Hyprland (see below), but it is
+> the default, not an experiment. GNOME (see `docs/gnome.md`) and COSMIC (see
+> `docs/cosmic.md`) are the alternatives.
 
 ## What it is
 
@@ -32,9 +34,9 @@ That repository is wired into the mkosi **build sandbox** only (as a sandbox
 tree under `mkosi.profiles/shell/`); it is not added to the installed
 system's package configuration. The compositor is nevertheless baked into the
 signed image like any other package, so the COPR's contents become part of
-the trusted system. This supply-chain dependency is the main reason the
-profile remains experimental, and it is the first thing to revisit if
-Hyprland returns to Fedora.
+the trusted system. This supply-chain dependency is the main caveat of the
+default desktop, and the first thing to revisit if Hyprland returns to
+Fedora.
 
 Everything else — greetd, tuigreet, the XWayland server, the portal backend,
 seat/audio plumbing, and the default bar/terminal/launcher tools — comes from
@@ -81,6 +83,7 @@ access to the COPR. Boot the result with the usual `scripts/vm` / `scripts/vnc`.
 
 ## Not covered yet
 
-- No CI job builds or boots this profile (see `docs/testing-strategy.md`).
+- No automated job builds or boots this profile — builds and smoke tests are
+  manual (see `docs/testing-strategy.md`).
 - Only x86-64 is exercised; the COPR only publishes x86-64.
 - XWayland apps, screen sharing, and suspend/locking behaviour are untested.

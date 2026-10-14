@@ -42,28 +42,39 @@ two authorities should be kept apart:
 
 On a machine with physical access the same split appears as the signing key
 *and* the ability to write the disk — which is exactly what dm-verity and
-Secure Boot make fail without a signed image. The corollary is that a CI job
-holding both the key and bucket-write collapses the two into one authority;
-keep the signing key out of the publish path.
+Secure Boot make fail without a signed image. The corollary is that any one
+party holding both the key and bucket-write collapses the two into one
+authority; keep the signing key out of the publish path.
 
 ## Release flow
 
-CI and the signing key live in different places, so a release is two steps:
+There is deliberately no CI/CD: builds and signing are manual steps (see
+`docs/releases.md`). The signing key lives on the signing host, apart from
+whatever produces the build, so a release is two steps:
 
-1. **Build & stage (CI).** A release build uploads its unsigned artifacts to
-   a *staging store*, under a per-version channel (`<version>/`). CI holds
-   write access to the staging store only — never the signing key, and never
-   write access to the release store.
-2. **Sign & publish (locally).** `scripts/release` pulls the newest staged
-   version, verifies the downloaded hashes, signs the manifest with the
-   local update key, and publishes the signed set to the *release store*,
-   where the always-on channel lives.
+1. **Build & stage.** Build the image unsigned and upload its artifacts to a
+   *staging store* under a per-version channel (`<version>/`) — for example
+   with `scripts/publish-prerelease`. The build host holds write access to
+   the staging store only, never the signing key and never write access to
+   the release store.
+2. **Sign & publish (on the signing host).** `scripts/release` pulls the
+   newest staged version, verifies the downloaded hashes, signs the manifest
+   with the local update key, and publishes the signed set to the *release
+   store*, where the always-on channel lives.
 
-The staging store cannot serve as an update source: its objects are
+The staging store cannot serve as an update source directly: its objects are
 unsigned, so an image would reject them. It exists purely to move a build
-from the CI host to the signing host, and keeps the signing key in exactly
+from the build host to the signing host, and keeps the signing key in exactly
 one place. `scripts/release` takes an optional version argument; with none it
 uses the newest staged version.
+
+**Trust note.** The signing host signs whatever it downloads from the
+staging store. The `sha256sum -c` check in `scripts/release` verifies
+transport integrity, not provenance: the manifest it checks against comes
+from the same store. A staging-store writer can therefore get arbitrary
+content signed, so the staging store must be trusted to the same degree as
+the signing key — the split is preserved by keeping the two on *different
+hosts*, not by the hash check.
 
 ## Publish contract
 
@@ -118,22 +129,23 @@ back and verify them with the key ring that ships in the `devel` image.
 
 ## Signing
 
-The publisher is deliberately key-agnostic: it uploads whatever
-`SHA256SUMS.gpg` exists and never sees a private key. The production signing
-key is the fleet's root of trust and never enters CI; `scripts/release` runs
-it on the signing host. Today that is the dev key
+The publisher never sees a private key, but it does verify: before uploading
+it checks `SHA256SUMS.gpg` against `SHA256SUMS` with `gpgv` (override the
+trusted keyring with `--keyring`) and refuses to publish a mismatched pair.
+The production signing key is the fleet's root of trust and never leaves the
+signing host; `scripts/release` runs it there. Today that is the dev key
 (`scripts/gen-update-key`); the production key awaits the ceremony in
 `docs/production-readiness.md`.
 
-This is separate from the *image* signature (Secure Boot / dm-verity): CI
-builds the image unsigned, and `scripts/sign-image` signs the UKI and the
+This is separate from the *image* signature (Secure Boot / dm-verity): the
+image is built unsigned, and `scripts/sign-image` signs the UKI and the
 verity root hash on the signing host before the manifest is signed. See
 `docs/releases.md`.
 
 ## Known gaps
 
-- Scheduled publishing is not wired up: a release starts from a `release:`
-  commit marker (or manual dispatch) and is signed by hand.
+- Scheduled publishing is not wired up: a release is a manual
+  `scripts/release` run, signed by hand.
 - No promotion or rollback automation, and no progressive rollout:
   sysupdate's `url-file` source has no cohort logic, so staged rollout means
   separate channels, not per-machine percentages.

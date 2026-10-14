@@ -31,11 +31,11 @@ Profiles are selected in the untracked `mkosi.local.conf`
   systemd-homed). The DE profiles build on top of this one. |
 | `cosmic` | COSMIC DE packages and the COSMIC first-setup wizard
   (experimental). |
-| `gnome` | GNOME DE packages and the GNOME first-setup wizard (the
-  supported desktop). |
-| `shell` | Experimental Hyprland session (greetd + tuigreet, no full DE),
-  layered on `desktop`. Hyprland comes from a third-party COPR wired into
-  the build sandbox only — see docs/shell.md. |
+| `gnome` | GNOME DE packages and the GNOME first-setup wizard (an
+  alternative to the default desktop). |
+| `shell` | Hyprland session — **the default desktop** (greetd + tuigreet,
+  no full DE), layered on `desktop`. Hyprland comes from a third-party COPR
+  wired into the build sandbox only — see docs/shell.md. |
 | `devel` | Dev builds: points the baked-in OTA transfers at the local dev
   update server instead of the production one. |
 | `server` | The server variant: an image-based container host. Adds podman
@@ -89,7 +89,7 @@ always-on components; profile components are included by the profile's
 - `operator-gnome` — GNOME integration: GDM plus a GTK4/libadwaita
   first-setup wizard that GDM launches through its initial-setup session
   (creates systemd-homed users).
-- `operator-shell` — the experimental Hyprland session: the greetd/tuigreet
+- `operator-shell` — the default Hyprland session: the greetd/tuigreet
   config, the homed-aware PAM service, the greeter preset, and the
   `/etc/skel` Hyprland/waybar defaults. It carries no Rust crate — the
   session is entirely packaged.

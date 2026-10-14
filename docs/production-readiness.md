@@ -118,7 +118,6 @@
 ### Cleanup cruft
 - [x] ~~homed-prewarm.service shipped in cosmic profile but documented as
   obsolete~~
-- [x] ~~systemd-homed removed — classic passwd users only~~
 - [x] ~~Multiple particleos-name leftovers in configs (10-particleos.preset,
   particleos-network-online-mask.conf, particleos-sway.conf)~~ (renamed to
   operator equivalents in the components refactor; particleos-sway.conf
@@ -134,14 +133,13 @@
 - Production images need a pinned revision for reproducibility
 
 ### Python version pin
-- `.python-version` says 3.13 — fine for now but should track Fedora's
+- `.python-version` says 3.14 — fine for now but should track Fedora's
   default Python at build time to avoid mismatch between host (uv) and image
 
 ### Secure Boot key management
 - Current: dev keys generated with `scripts/genkey` (mkosi.key, mkosi.crt);
-  mkosi fails without them, so every build host — including a CI builder VM
-  — must be given them (the keys are gitignored, so a fresh checkout lacks
-  them)
+  mkosi fails without them, so every build host must be given them (the keys
+  are gitignored, so a fresh checkout lacks them)
 - Production: Operator signs with project key, shipped to users as a
   pre-enrolled MOK or Microsoft-signed shim
 - Need: key ceremony docs, off-HSM key storage, revocation plan
