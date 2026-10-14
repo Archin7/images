@@ -215,6 +215,11 @@ fn create_homed_user(username: &str, secret: &str, hashed: bool) -> io::Result<(
     }
     let record = String::from_utf8_lossy(&json.stdout).trim().to_string();
 
+    // busctl has no way to read a method argument from a file, so the JSON
+    // record (which embeds the plaintext password) is still passed as an
+    // argument here. This hop runs as root at first boot, before any human
+    // user exists; a proper fix would speak D-Bus directly (sd-bus) instead
+    // of shelling out.
     run_ok(
         "busctl",
         &[
