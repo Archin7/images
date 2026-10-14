@@ -40,6 +40,11 @@ todo:
   commit marker plus a manual signing step; promotion/rollback automation and
   the production signing key still await the ceremony. Image smoke tests are
   manual now (an unsigned image can't boot under usr=signed)
+• CD: `scripts/build-live` bakes the production `.raw` as its payload; now
+  that the image is built unsigned and signed afterwards, the release must
+  order it build-prod → sign-prod → build-live → sign-live, which the
+  single-pass workflow does not do — as written the live payload ships
+  unsigned (needs a follow-up)
 • CI: the self-hosted build now runs in disposable builder VMs — ephemeral,
   single-use JIT runners, no host secrets, no persistence (scripts/ci-*,
   docs/ci.md); the signature-verified package cache is shared across jobs
