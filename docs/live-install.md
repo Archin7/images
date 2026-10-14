@@ -31,6 +31,10 @@ The live image is a distinct artifact (`Operator-Live_*.raw`).
   cmdline marker; never runs on an installed system).
 - `systemd-repart`, the first-boot wizard, provisioning, pcrlock and
   sysupdate are masked — none of the normal first-boot machinery runs.
+- SSH is masked (`sshd.socket`/`ssh.socket` et al.). The live session is
+  console-only: the `live` account is autologin on the tty and has NOPASSWD
+  sudo, so leaving SSH up would expose root-equivalent access on whatever
+  network the live medium joins.
 - Ships the production image as the payload at
   `/usr/install/operator.raw`.
 
