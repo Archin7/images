@@ -127,6 +127,8 @@ def test_ci_boot_dry_run_injects_jit_as_credential(tmp_path: Path) -> None:
     assert "-enable-kvm" in result.stdout
     assert "name=opt/io.systemd.credentials/ci.jitconfig" in result.stdout
     assert str(jit) in result.stdout
+    # The shared package cache is exposed to the guest as a 9p share.
+    assert "mount_tag=operator-ci-cache" in result.stdout
 
 
 def test_ci_boot_requires_jit() -> None:

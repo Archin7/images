@@ -93,35 +93,60 @@ install_home() {
 }
 
 checkout_repo() {
+    if [ -n "$remote" ]; then url="$remote"; else url="$from"; fi
     if [ -d "$repo_dir/.git" ]; then
-        echo "==> Repo already present at $repo_dir"
-        return
-    fi
-    install -d -m 0755 "$(dirname "$repo_dir")"
-    if [ -n "$remote" ]; then
-        echo "==> Cloning $remote -> $repo_dir"
-        git clone "$remote" "$repo_dir"
+        # Refresh in place so the host picks up repo changes; untracked build
+        # state (ci/cache, ci/output) is left alone. Run as root with an
+        # explicit safe.directory since the tree belongs to operator-ci.
+        echo "==> Refreshing $repo_dir from $url"
+        git -C "$repo_dir" -c "safe.directory=$repo_dir" remote set-url origin "$url"
+        git -C "$repo_dir" -c "safe.directory=$repo_dir" fetch --prune origin
+        git -C "$repo_dir" -c "safe.directory=$repo_dir" reset --hard FETCH_HEAD
     else
-        echo "==> Cloning local checkout $from -> $repo_dir"
-        [ -d "$from/.git" ] || { echo "error: no checkout at '$from'" >&2; exit 1; }
-        git clone --no-hardlinks --local "$from" "$repo_dir"
+        if [ -e "$repo_dir" ]; then
+            echo "error: $repo_dir exists but is not a git checkout; remove it" >&2
+            exit 1
+        fi
+        install -d -m 0755 "$(dirname "$repo_dir")"
+        echo "==> Cloning $url -> $repo_dir"
+        if [ -n "$remote" ]; then
+            git clone "$remote" "$repo_dir"
+        else
+            [ -d "$from/.git" ] || { echo "error: no checkout at '$from'" >&2; exit 1; }
+            git clone --no-hardlinks --local "$from" "$repo_dir"
+        fi
     fi
-    # The submodules are public, so fetch them over HTTPS: no key is needed
-    # on the host, even though the main repo is private.
-    git -C "$repo_dir" config url."https://github.com/".insteadOf "git@github.com:"
-    git -C "$repo_dir" submodule update --init --recursive
+
+    # Hand the tree to operator-ci, then do all git work as that user: on a
+    # re-run the tree is already theirs, and git refuses to operate on a repo
+    # owned by another user ("dubious ownership").
     chown -R operator-ci:operator-ci "$repo_dir"
+
+    # The submodules are public, so fetch them over HTTPS: no key is needed
+    # on the host, even though the main repo is private. The rewrite is
+    # passed with -c (exported to child git processes): the superproject's
+    # local config is not consulted for the submodule clone.
+    echo "==> Ensuring submodules (public HTTPS)"
+    runuser -u operator-ci -- env HOME=/home/operator-ci PATH=/usr/local/bin:/usr/bin:/bin \
+        git -C "$repo_dir" submodule sync --recursive
+    runuser -u operator-ci -- env HOME=/home/operator-ci PATH=/usr/local/bin:/usr/bin:/bin \
+        git -C "$repo_dir" -c 'url.https://github.com/.insteadOf=git@github.com:' \
+        submodule update --init --recursive
 }
 
 build_image() {
     $skip_image && { echo "==> Skipping builder image build"; return; }
     echo "==> Building builder image (this is the slow step)"
-    # Build as operator-ci, never as root: the repo tree is owned by
-    # operator-ci, and an unprivileged mkosi runs in a user namespace where
-    # only the invoking uid is mapped -- root could not write that tree.
+    # Run as operator-ci and, crucially, with its cwd inside the clone: the
+    # invoking directory may not even be readable by operator-ci, and mkosi
+    # resolves the config's relative cache/output paths against the cwd.
+    # XDG_CACHE_HOME matters too: operator-ci is a *system* user (uid < 1000),
+    # for whom mkosi would otherwise default its package cache to the
+    # unwritable /var/cache/mkosi.
     runuser -u operator-ci -- env HOME=/home/operator-ci \
+        XDG_CACHE_HOME="$repo_dir/ci/cache" \
         PATH=/usr/local/bin:/usr/bin:/bin \
-        uv run --project "$repo_dir" mkosi -C "$repo_dir/ci/builder" -f build
+        bash -c 'cd "$1" && exec uv run mkosi -C ci/builder -f build' _ "$repo_dir"
     image="$(find "$repo_dir/ci/output" -maxdepth 1 -name 'Operator-CI_*.raw' \
         -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-)"
     echo "==> Builder image: $image"

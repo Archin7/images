@@ -26,6 +26,22 @@ export HOME="$runner_dir"
 # agent tree before we drop privileges.
 chown -R "$runner_user:$runner_user" "$runner_dir"
 
+# Shared package cache. Only mkosi's *package* cache (downloaded RPMs and
+# repo metadata, both GPG-verified by dnf) is shared across jobs; the tools
+# tree, incremental cache and workspace stay in this VM's throwaway overlay
+# (see docs/ci.md). If the share is absent, jobs just build cold.
+if mkdir -p /var/cache/operator-ci && \
+        mount -t 9p -o trans=virtio,version=9p2000.L,msize=1048576,access=any \
+        operator-ci-cache /var/cache/operator-ci 2>/dev/null; then
+    chmod 1777 /var/cache/operator-ci 2>/dev/null || true
+    export OPERATOR_MKOSI_PACKAGE_CACHE=/var/cache/operator-ci/mkosi
+    echo "operator-ci: shared package cache at $OPERATOR_MKOSI_PACKAGE_CACHE"
+    printf '%s %s\n' "$(date -u +%FT%TZ)" "$(cat /etc/hostname 2>/dev/null)" \
+        >/var/cache/operator-ci/.last-vm 2>/dev/null || true
+else
+    echo "operator-ci: no shared package cache; building cold"
+fi
+
 # Fail fast and loudly if DNS/egress to GitHub is broken; a job that cannot
 # register is otherwise an opaque timeout.
 if curl -fsS --max-time 20 -o /dev/null https://api.github.com/; then

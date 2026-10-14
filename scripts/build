@@ -16,4 +16,11 @@ else
     echo "Run 'scripts/genkey' first."
 fi
 
-uv run mkosi -B -f "$@"
+mkosi_args=()
+# Shared, signature-verified package cache (CI builder VMs); see docs/ci.md.
+# Only RPMs/metadata are shared, never the tools tree or incremental trees.
+if [ -n "${OPERATOR_MKOSI_PACKAGE_CACHE:-}" ]; then
+    mkosi_args+=(--package-cache-directory "$OPERATOR_MKOSI_PACKAGE_CACHE")
+fi
+
+uv run mkosi -B -f "${mkosi_args[@]}" "$@"

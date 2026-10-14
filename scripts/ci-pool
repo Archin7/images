@@ -24,6 +24,7 @@ slots="${OPERATOR_CI_SLOTS:-1}"
 labels="${OPERATOR_CI_LABELS:-self-hosted,linux,x64,kvm,fedora,ci-vm}"
 image="${OPERATOR_CI_IMAGE:-}"
 runbase="${OPERATOR_CI_RUNBASE:-ci/run}"
+cache="${OPERATOR_CI_CACHE:-}"
 token_file="${GH_TOKEN_FILE:-/etc/operator-ci/token}"
 # Test seam: replace the JIT-minting command (scripts/ci-jit) with a stub.
 jit_cmd="${OPERATOR_CI_JIT_CMD:-scripts/ci-jit}"
@@ -37,6 +38,7 @@ while [ $# -gt 0 ]; do
         --labels) labels="$2"; shift 2 ;;
         --image) image="$2"; shift 2 ;;
         --runbase) runbase="$2"; shift 2 ;;
+        --cache) cache="$2"; shift 2 ;;
         --token-file) token_file="$2"; shift 2 ;;
         --once) once=true; shift ;;
         -h | --help) sed -n '3,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -81,8 +83,10 @@ run_slot() {
         fi
         local image_args=()
         if [ -n "$image" ]; then image_args=(--image "$image"); fi
+        local cache_args=()
+        if [ -n "$cache" ]; then cache_args=(--cache "$cache"); fi
         scripts/ci-boot --jit "$jitfile" --name "$tag" \
-            "${image_args[@]}" --runbase "$runbase" || true
+            "${image_args[@]}" "${cache_args[@]}" --runbase "$runbase" || true
         rm -f "$jitfile"
         # Keep a bounded amount of per-job console logs.
         find "$runbase" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + 2>/dev/null || true

@@ -54,7 +54,12 @@ echo "  => staged payload: $PAYLOAD ($(du -h "$PAYLOAD" | cut -f1))"
 echo "  => payload sha256: $(cut -d' ' -f1 < "$PAYLOAD.sha256")"
 
 echo "==> Stage 2: building live image"
-uv run mkosi -B -f --profile= --profile=live "$@"
+live_mkosi_args=(--profile= --profile=live)
+# Shared, signature-verified package cache (CI builder VMs); see docs/ci.md.
+if [ -n "${OPERATOR_MKOSI_PACKAGE_CACHE:-}" ]; then
+    live_mkosi_args+=(--package-cache-directory "$OPERATOR_MKOSI_PACKAGE_CACHE")
+fi
+uv run mkosi -B -f "${live_mkosi_args[@]}" "$@"
 
 echo
 echo "Live image: mkosi.output/Operator-Live_*.raw"
