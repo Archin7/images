@@ -3,7 +3,8 @@
 #
 # Dev OTA update server: serves the built update artifacts over HTTP so a VM
 # can pull them. The guest (devel profile) reaches this host at
-# http://10.0.2.2:8080/ (mkosi vm uses qemu user-mode networking).
+# http://10.0.2.2:8081/ (mkosi vm uses qemu user-mode networking; 10.0.2.2
+# maps to the host's loopback, so binding 127.0.0.1 is enough).
 
 import argparse
 import sys
@@ -23,7 +24,11 @@ def main(argv: list[str] | None = None) -> int:
         help="directory of artifacts to serve (default: mkosi.output)",
     )
     ap.add_argument("--port", type=int, default=8081)
-    ap.add_argument("--bind", default="0.0.0.0", help="address to bind (default: 0.0.0.0)")
+    ap.add_argument(
+        "--bind",
+        default="127.0.0.1",
+        help="address to bind (default: 127.0.0.1; only the host/VM needs it)",
+    )
     ap.add_argument(
         "--no-sign",
         action="store_true",
@@ -43,6 +48,7 @@ def main(argv: list[str] | None = None) -> int:
 
     handler = partial(SimpleHTTPRequestHandler, directory=str(d))
     httpd = ThreadingHTTPServer((args.bind, args.port), handler)
+    httpd.daemon_threads = True
     print(f"Serving {d} on http://{args.bind}:{args.port}/")
     print(f"From the VM: http://10.0.2.2:{args.port}/SHA256SUMS")
     print("Press Ctrl-C to stop.")
@@ -50,6 +56,8 @@ def main(argv: list[str] | None = None) -> int:
         httpd.serve_forever()
     except KeyboardInterrupt:
         print("\nStopped.")
+    finally:
+        httpd.server_close()
 
     return 0
 
