@@ -110,6 +110,10 @@ def machine(tmp_path_factory: pytest.TempPathFactory, image: Path) -> Machine:
     """Boot the image once (ephemeral first boot) and keep it running for the session."""
     key, cert = _generate_ssh_key(tmp_path_factory.mktemp("ssh"))
 
+    # Keep the VM console output instead of discarding it: on a boot failure
+    # this log is the only telemetry available.
+    vm_log = tmp_path_factory.mktemp("vm") / "vm.log"
+    log = vm_log.open("wb")
     proc = subprocess.Popen(
         [
             "uv", "run", "mkosi", "vm",
@@ -124,8 +128,8 @@ def machine(tmp_path_factory: pytest.TempPathFactory, image: Path) -> Machine:
             *FIRSTBOOT_CREDENTIALS,
         ],
         cwd=ROOT,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stdout=log,
+        stderr=subprocess.STDOUT,
     )
 
     machine = Machine(proc)
@@ -135,7 +139,10 @@ def machine(tmp_path_factory: pytest.TempPathFactory, image: Path) -> Machine:
     except Exception:
         proc.terminate()
         proc.wait(timeout=30)
+        print(f"VM console log: {vm_log}", flush=True)
         raise
+    finally:
+        log.close()
 
     try:
         yield machine

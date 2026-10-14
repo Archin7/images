@@ -84,3 +84,15 @@ def test_write_manifest(tmp_path: Path) -> None:
     assert len(lines) == 2
     assert lines[0].endswith("*Operator_1_x86-64.efi")
     assert len(lines[0].split()[0]) == 64
+    # The atomic write must not leave a temp file behind.
+    assert not (tmp_path / "SHA256SUMS.tmp").exists()
+
+
+def test_write_manifest_digests_are_real(tmp_path: Path) -> None:
+    _make_artifacts(tmp_path)
+    entries = sign.artifact_files(tmp_path, version="1")
+    manifest = sign.write_manifest(tmp_path, entries)
+    for line, entry in zip(manifest.read_text().splitlines(), entries):
+        digest, name = line.split(" *", 1)
+        assert digest == sign.sha256sum(entry)
+        assert name == entry.name

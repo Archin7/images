@@ -85,10 +85,18 @@ def test_rootless_podman_runs(server) -> None:
     """The admin user (provisioned as `smoke`) can run rootless podman."""
     result = server.ssh("loginctl", "enable-linger", "smoke")
     assert result.returncode == 0, f"enable-linger failed: {result.stderr}"
-    # Give the user manager time to come up so podman gets a proper session.
-    time.sleep(3)
 
-    result = server.ssh("su", "-", "smoke", "-c", "'podman info'")
+    # Poll for the user manager (and thus a proper podman session) instead of
+    # a fixed sleep, which races on a loaded host.
+    deadline = time.monotonic() + 30
+    result = None
+    while time.monotonic() < deadline:
+        result = server.ssh("su", "-", "smoke", "-c", "'podman info'")
+        if result.returncode == 0 and "rootless: true" in result.stdout:
+            break
+        time.sleep(2)
+
+    assert result is not None
     assert result.returncode == 0, (
         f"rootless podman info failed: {result.stdout}\n{result.stderr}"
     )
