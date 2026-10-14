@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Sign a built "unsigned" Operator image (mkosi.profiles/unsigned) with the
+# production Secure Boot / verity key, on the signing host.
+#
+#   scripts/sign-image [--key FILE] [--cert FILE] [--dir DIR] [VERSION]
+#
+# Finds the newest Operator_<version>_x86-64 build in DIR (default
+# mkosi.output), then:
+#   1. signs the UKI (<out>.efi) with sbsign;
+#   2. builds the verity root-hash signature from <out>.roothash and writes
+#      it into the deferred verity-sig partition via
+#      systemd-repart --join-signature;
+#   3. replaces the UKI inside the disk image's ESP with the signed one;
+#   4. emits the signed <out>.usr-<arch>-verity-sig.<uuid>.raw split
+#      artifact the sysupdate transfers expect.
+#
+# This mirrors what systemd's own OBS flow does (vendor/mkosi/mkosi/resources/
+# mkosi-obs/): the build is unsigned, signing is a separate, key-holding step.
+# See docs/ci.md and docs/update-server.md.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+keyutil="$(command -v systemd-keyutil || echo /usr/lib/systemd/systemd-keyutil)"
+
+key="mkosi.key"
+cert="mkosi.crt"
+dir="mkosi.output"
+version=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --key) key="$2"; shift 2 ;;
+        --cert) cert="$2"; shift 2 ;;
+        --dir) dir="$2"; shift 2 ;;
+        -h | --help) sed -n '3,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -*) echo "unknown argument: $1" >&2; exit 1 ;;
+        *) version="$1"; shift ;;
+    esac
+done
+
+[ -s "$key" ] || { echo "error: key '$key' not found" >&2; exit 1; }
+[ -s "$cert" ] || { echo "error: cert '$cert' not found" >&2; exit 1; }
+
+if [ -n "$version" ]; then
+    prefix="$dir/Operator_${version}_x86-64"
+else
+    raw="$(find "$dir" -maxdepth 1 -name 'Operator_*_x86-64.raw' -printf '%T@ %p\n' \
+        | sort -n | tail -1 | cut -d' ' -f2-)"
+    [ -n "$raw" ] || { echo "error: no Operator_*_x86-64.raw in $dir" >&2; exit 1; }
+    prefix="${raw%.raw}"
+fi
+raw="$prefix.raw"
+uki="$prefix.efi"
+roothash="$prefix.roothash"
+repartd="$prefix.repart.d"
+osrelease="$prefix.osrelease"
+for f in "$raw" "$uki" "$roothash" "$repartd" "$osrelease"; do
+    [ -e "$f" ] || { echo "error: missing $f — build with mkosi.profiles/unsigned" >&2; exit 1; }
+done
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+name="$(basename "$prefix")"
+work="$tmp/$name.raw"
+cp -f "$raw" "$work"
+
+rh="$(cat "$roothash")"
+echo "==> Signing UKI $uki"
+sbsign --key "$key" --cert "$cert" --output "$uki.signed" "$uki"
+mv -f "$uki.signed" "$uki"
+
+echo "==> Building verity root-hash signature (usrhash $rh)"
+printf '%s' "$rh" | xxd -r -p > "$tmp/rh.bin"
+openssl dgst -sha256 -sign "$key" -out "$tmp/rh.pkcs1" "$tmp/rh.bin"
+"$keyutil" --certificate "$cert" --signature "$tmp/rh.pkcs1" \
+    --content "$tmp/rh.bin" --output "$tmp/rh.p7s" pkcs7
+
+echo "==> Populating the deferred verity-sig partition + re-splitting"
+mkdir -p "$tmp/root/usr/lib"
+cp "$osrelease" "$tmp/root/usr/lib/os-release"
+systemd-repart --join-signature "$rh:$tmp/rh.p7s" --certificate "$cert" \
+    --definitions "$repartd" --root "$tmp/root" --dry-run=no --split=yes "$work"
+
+echo "==> Replacing the UKI inside the image's ESP"
+esp_off="$(systemd-repart --json=short "$work" | jq -r '.[] | select(.type=="esp") | .offset')"
+esp_uki="$(mdir -i "$work@@$esp_off" -s -- '::EFI/Linux' 2>/dev/null | tr -d '\r' \
+    | awk 'tolower($NF) ~ /\.efi$/ { print $NF; exit }')"
+[ -n "$esp_uki" ] || { echo "error: no UKI found in the ESP" >&2; exit 1; }
+mcopy -o -i "$work@@$esp_off" "$uki" "::EFI/Linux/$esp_uki"
+
+echo "==> Writing signed artifacts"
+cp -f "$work" "$raw"
+# --split writes "<name>.usr-<arch>-verity-sig.<uuid>.raw" — exactly the
+# OTA artifact name — next to the temp image; move it into place.
+for f in "$tmp/$name".usr-*-verity-sig.*.raw; do
+    [ -f "$f" ] || continue
+    mv -f "$f" "$dir/"
+    echo "    $(basename "$f")"
+done
+
+echo "==> Signed $prefix"

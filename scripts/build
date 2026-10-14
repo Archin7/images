@@ -17,6 +17,11 @@ else
 fi
 
 mkosi_args=()
+# Unsigned build mode (CI/release): no keys at build time; sign afterwards
+# with scripts/sign-image (see docs/ci.md).
+if [ -n "${OPERATOR_UNSIGNED:-}" ]; then
+    mkosi_args+=(--profile=unsigned)
+fi
 # Shared, signature-verified package cache (CI builder VMs); see docs/ci.md.
 # Only RPMs/metadata are shared, never the tools tree or incremental trees.
 if [ -n "${OPERATOR_MKOSI_PACKAGE_CACHE:-}" ]; then

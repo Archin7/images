@@ -161,3 +161,15 @@ def test_ci_pool_requires_a_target(tmp_path: Path) -> None:
         env.pop(var, None)
     result = run("scripts/ci-pool", "--token-file", str(token), "--once", env=env)
     assert result.returncode != 0
+
+
+def test_sign_image_help() -> None:
+    result = run("scripts/sign-image", "--help")
+    assert result.returncode == 0
+    assert "signs the UKI" in result.stdout
+
+
+def test_sign_image_missing_key_fails(tmp_path: Path) -> None:
+    result = run("scripts/sign-image", "--key", str(tmp_path / "nope.key"), "--cert", str(tmp_path / "nope.crt"))
+    assert result.returncode != 0
+    assert "not found" in result.stderr
