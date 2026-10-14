@@ -50,12 +50,17 @@ pub fn create_user(username: &str, password: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Basic username sanity: lowercase start, then lowercase/digit/_/-.
+/// Basic username sanity: lowercase start (or `_`), then lowercase/digit/_/-,
+/// at most 32 characters. Mirrors the terminal wizard and the provisioning
+/// engine (which re-validates authoritatively).
 pub fn valid_username(username: &str) -> bool {
     let mut chars = username.chars();
-    matches!(chars.next(), Some(c) if c.is_ascii_lowercase())
+    match chars.next() {
+        Some(c) if c.is_ascii_lowercase() || c == '_' => {}
+        _ => return false,
+    }
+    username.len() <= 32
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
-        && username.len() <= 32
 }
 
 #[cfg(test)]
@@ -68,7 +73,7 @@ mod tests {
         assert!(valid_username("operator-aaaa-1111"));
         assert!(!valid_username(""));
         assert!(!valid_username("Bob"));
-        assert!(!valid_username("_underscore"));
+        assert!(valid_username("_underscore"));
         assert!(!valid_username("bob!"));
         assert!(!valid_username("-lead"));
         assert!(!valid_username("a".repeat(33).as_str()));

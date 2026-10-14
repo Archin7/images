@@ -51,7 +51,7 @@ fn on_create(w: Rc<Wizard>) {
         );
         return;
     }
-    if password.len() < 8 {
+    if password.chars().count() < 8 {
         account_error(&w.error, "Password must be at least 8 characters.");
         return;
     }
