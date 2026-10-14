@@ -86,6 +86,20 @@ done
 [ -b "$DISK" ] || err "$DISK is not a block device."
 [ -f "$PAYLOAD" ] || err "Production image not found at $PAYLOAD (is this the live image?)"
 
+# Refuse to flash the medium the live system is running from: a typo like
+# `operator-install /dev/vda` (the live disk) would dd over the running
+# system. Resolve each live mount to its parent disk and compare.
+for mountpoint in /usr /boot; do
+    src="$(findmnt -n -o SOURCE --target "$mountpoint" 2>/dev/null || true)"
+    [ -n "$src" ] || continue
+    parent="$(lsblk -no PKNAME "$src" 2>/dev/null | head -n1 || true)"
+    disk="${parent:+/dev/$parent}"
+    [ -n "$disk" ] || disk="$src"
+    if [ "$(readlink -f "$DISK")" = "$(readlink -f "$disk" 2>/dev/null || echo "$disk")" ]; then
+        err "refusing to install to $DISK: it backs the running live system ($mountpoint)."
+    fi
+done
+
 echo
 echo "Installing Operator from $PAYLOAD to $DISK"
 echo "  Payload size: $(du -h "$PAYLOAD" | cut -f1) ($(stat -c %s "$PAYLOAD") bytes)"
