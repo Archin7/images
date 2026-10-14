@@ -161,6 +161,13 @@ if command -v flatpak >/dev/null 2>&1 && [[ -f /usr/share/flatpak/remotes.d/flat
     # cached bundle (same ref commit) instead of repacking it on every build.
     pack_bundle() {
         local out="/usr/share/operator/$1" name="$2" branch="$3" commit="$4" cached=
+        # The ref lookup is best-effort; an empty branch means Flathub was
+        # not reachable at build time. Skip this bundle rather than passing
+        # an empty argument to flatpak build-bundle and aborting the build.
+        if [[ -z "$branch" ]]; then
+            echo "operator-postinst: no ref for $name; skipping bundle (fetched from Flathub on first use)"
+            return
+        fi
         if [[ -n "$bundle_cache" && -n "$commit" ]]; then
             cached="$bundle_cache/${1%.flatpak}-$commit.flatpak"
             if [[ -f "$cached" ]] && cp --reflink=auto "$cached" "$out" 2>/dev/null; then
