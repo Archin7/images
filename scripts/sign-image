@@ -66,8 +66,9 @@ cp -f "$raw" "$work"
 
 rh="$(cat "$roothash")"
 echo "==> Signing UKI $uki"
-sbsign --key "$key" --cert "$cert" --output "$uki.signed" "$uki"
-mv -f "$uki.signed" "$uki"
+# Sign into the temp dir; the original UKI is only replaced once everything
+# has succeeded, so a mid-run failure can't leave mkosi.output half-signed.
+sbsign --key "$key" --cert "$cert" --output "$tmp/uki.signed" "$uki"
 
 echo "==> Building verity root-hash signature (usrhash $rh)"
 printf '%s' "$rh" | xxd -r -p > "$tmp/rh.bin"
@@ -86,10 +87,12 @@ esp_off="$(systemd-repart --json=short "$work" | jq -r '.[] | select(.type=="esp
 esp_uki="$(mdir -i "$work@@$esp_off" -s -- '::EFI/Linux' 2>/dev/null | tr -d '\r' \
     | awk 'tolower($NF) ~ /\.efi$/ { print $NF; exit }')"
 [ -n "$esp_uki" ] || { echo "error: no UKI found in the ESP" >&2; exit 1; }
-mcopy -o -i "$work@@$esp_off" "$uki" "::EFI/Linux/$esp_uki"
+mcopy -o -i "$work@@$esp_off" "$tmp/uki.signed" "::EFI/Linux/$esp_uki"
 
 echo "==> Writing signed artifacts"
+# Replace the outputs only now that every step has succeeded.
 cp -f "$work" "$raw"
+cp -f "$tmp/uki.signed" "$uki"
 # --split writes "<name>.usr-<arch>-verity-sig.<uuid>.raw" — exactly the
 # OTA artifact name — next to the temp image; move it into place.
 for f in "$tmp/$name".usr-*-verity-sig.*.raw; do
