@@ -28,28 +28,21 @@
 
 ### Testing (partially done)
 - Image-level pytest smoke suite exists: `tests/`, run via `scripts/test`
-  (journalctl allowlist, admin-user creation, failed units, extctl flows)
-- CI wiring is in place (see CI/CD pipeline below and docs/ci.md)
+  (journalctl allowlist, admin-user creation, failed units, extctl flows).
+  Run by hand — it is not in any pipeline.
 - See docs/testing-strategy.md for the full catalog and remaining gaps
 - Still missing: unit tests for the wizards (users.rs, app.rs state
   machine)
 
-### CI/CD pipeline (in place; release signing remains)
-- GitHub Actions: `.github/workflows/ci.yml` runs `scripts/lint` on
-  GitHub-hosted runners for every PR; on `main` pushes (with the `[ci]`
-  marker) it builds the image **unsigned** on disposable builder VMs —
-  ephemeral, single-use JIT runners, a shared signature-verified package
-  cache, no host secrets (docs/ci.md). No PR code reaches the self-hosted
-  runner.
-- Image smoke tests are **manual** now — an unsigned image can't boot under
-  `usr=signed`; run `scripts/build`, `scripts/vm`, `scripts/test` by hand.
-- Manual release build workflow: `.github/workflows/release.yml`
-  (`scripts/build-live`) stages unsigned artifacts; on the signing host
-  `scripts/sign-image` signs the image and `scripts/release` signs the
-  manifest and publishes.
-- Remaining: publishing (`scripts/publish-updates`) is provider-agnostic
-  but not scheduled; the production signing keys (Secure Boot + update) and
-  the promotion gate await the key ceremony below.
+### Releases (manual; not scheduled)
+- Build **unsigned** (`OPERATOR_UNSIGNED=1 scripts/build`), sign the image on
+  the signing host (`scripts/sign-image`), then sign the manifest and publish
+  (`scripts/release`) — see docs/releases.md.
+- Image smoke tests are manual: an unsigned image can't boot under
+  `usr=signed`.
+- Remaining: the production signing keys (Secure Boot + update) and the
+  promotion/rollback story await the key ceremony below; the live installer
+  needs the build-prod → sign-prod → build-live → sign-live ordering.
 
 ## P1: Needed for confident operation
 

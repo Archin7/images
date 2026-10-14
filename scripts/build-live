@@ -55,14 +55,10 @@ echo "  => payload sha256: $(cut -d' ' -f1 < "$PAYLOAD.sha256")"
 
 echo "==> Stage 2: building live image"
 live_mkosi_args=(--profile= --profile=live)
-# Unsigned build mode (CI/release); the production payload in stage 1 is
-# built unsigned too (scripts/build reads the same env). See docs/ci.md.
+# Unsigned build mode (release); the production payload in stage 1 is built
+# unsigned too (scripts/build reads the same env). See docs/releases.md.
 if [ -n "${OPERATOR_UNSIGNED:-}" ]; then
     live_mkosi_args+=(--profile=unsigned)
-fi
-# Shared, signature-verified package cache (CI builder VMs); see docs/ci.md.
-if [ -n "${OPERATOR_MKOSI_PACKAGE_CACHE:-}" ]; then
-    live_mkosi_args+=(--package-cache-directory "$OPERATOR_MKOSI_PACKAGE_CACHE")
 fi
 uv run mkosi -B -f "${live_mkosi_args[@]}" "$@"
 

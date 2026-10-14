@@ -102,8 +102,7 @@ no home partition, `firewalld` active with ssh/http/https open in the public
 zone, `podman.socket` enabled, `newuidmap`/`newgidmap` setuid, and a rootless
 `podman run` succeeding for the admin user. It is skipped unless the built
 image is a server build (checked via os-release) and `--run-image` is
-passed. Run it manually with a `Profiles=server` build; it is no longer part
-of CI (docs/ci.md).
+passed. Run it manually with a `Profiles=server` build.
 
 ### Live installer (end-to-end)
 
@@ -137,5 +136,5 @@ the time/hostname/locale D-Bus APIs without re-auth.
 `scripts/lint` runs rustfmt + clippy on the Rust crates and shellcheck on
 the shell scripts (mkosi scripts, wrapper, live setup/install scripts).
 With `--no-gui`, clippy skips the desktop wizards (cosmic, gnome), which
-need the Fedora GUI toolchain to compile — used by CI on hosted runners;
-the self-hosted builder VM runs the full lint (docs/ci.md).
+need the Fedora GUI toolchain to compile — run the full lint on a Fedora
+host that has it; `--no-gui` is for hosts that don't.

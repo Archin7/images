@@ -128,7 +128,7 @@ it on the signing host. Today that is the dev key
 This is separate from the *image* signature (Secure Boot / dm-verity): CI
 builds the image unsigned, and `scripts/sign-image` signs the UKI and the
 verity root hash on the signing host before the manifest is signed. See
-`docs/ci.md`.
+`docs/releases.md`.
 
 ## Known gaps
 

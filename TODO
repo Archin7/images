@@ -45,13 +45,6 @@ todo:
   order it build-prod → sign-prod → build-live → sign-live, which the
   single-pass workflow does not do — as written the live payload ships
   unsigned (needs a follow-up)
-• CI: the self-hosted build now runs in disposable builder VMs — ephemeral,
-  single-use JIT runners, no host secrets, no persistence (scripts/ci-*,
-  docs/ci.md); the signature-verified package cache is shared across jobs
-  (tools tree/incremental stay ephemeral); the build is **unsigned** (no keys
-  in the builder) and smoke tests moved out of CI — remaining: egress
-  filtering for the VM's user-mode network (a job can still reach the LAN), a
-  warm tools tree, and minimal/SELinux hardening for the pool host
 
 done:
 • gnome: real-display-hardware verification of the GTK wizard click-through
@@ -60,8 +53,9 @@ done:
   [suspend secure-locking still open]
 • CI/CD: GitHub Actions added — lint (hosted) + image build + VM smoke suite
   (self-hosted Fedora/KVM runner) on every PR/push; manual release build
-  workflow; scripts/setup-ci-runner + docs/ci.md. Release *signing* still
-  awaits the production key ceremony [see docs/ci.md, docs/production-readiness.md]
+  workflow; scripts/setup-ci-runner. [later removed — builds/signing are
+  manual again; see docs/releases.md] Release *signing* still awaits the
+  production key ceremony [see docs/production-readiness.md]
 • CI/CD: S3-agnostic update publisher + offline release flow — CI stages
   unsigned artifacts to a prerelease store, scripts/release pulls a staged
   version, verifies it, signs the manifest locally (key never in CI) and

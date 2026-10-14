@@ -1,0 +1,66 @@
+# Releases
+
+How Operator images are built, signed, and published. There is deliberately
+**no CI/CD** at the moment — builds and signing are manual steps you run
+yourself.
+
+## Building
+
+`scripts/build` builds the image and signs it at build time with
+`mkosi.key`/`mkosi.crt` (gitignored; make them once with `scripts/genkey`).
+That is fine for local development and boot testing.
+
+For a *release*, build the image **unsigned** so no key is needed at build
+time:
+
+```sh
+OPERATOR_UNSIGNED=1 scripts/build
+```
+
+This enables `mkosi.profiles/unsigned` (`SecureBoot=no`, `Verity=defer`): the
+UKI is left unsigned and the verity-signature partition is reserved but left
+empty. The split artifacts (`*.efi`, `*.usr-*.raw`, `*.roothash`,
+`*.repart.d`, `*.osrelease`) land in `mkosi.output/`.
+
+An unsigned image will **not** boot under the shipped
+`systemd.image_policy` (`usr=signed`) until it is signed, so don't build this
+way for local boot testing.
+
+## Signing
+
+On the signing host — which holds the keys and never shares them — sign the
+built image:
+
+```sh
+scripts/sign-image [--key KEY] [--cert CRT] [--dir mkosi.output] [VERSION]
+```
+
+It:
+
+1. signs the UKI (`sbsign`);
+2. builds the verity root-hash signature and fills the deferred verity-sig
+   partition (`systemd-repart --join-signature`, with the root-hash signature
+   assembled by `systemd-keyutil`);
+3. rewrites the UKI inside the image's ESP with the signed one;
+4. emits the signed `…usr-<arch>-verity-sig.<uuid>.raw` artifact.
+
+This is the same offline flow systemd's own OBS pipeline uses
+(`vendor/mkosi/mkosi/resources/mkosi-obs/`): the build is unsigned, and
+signing is a separate step that needs the key. The key never enters a build
+machine.
+
+## Publishing
+
+`scripts/release` signs the update manifest and publishes the signed set.
+Publishing is a two-step, two-store flow (an unsigned build is staged first,
+then signed and published) so the signing key and bucket-write authority stay
+apart; see docs/update-server.md for the store configuration.
+
+## Two things not wired up
+
+- **The live installer.** `scripts/build-live` bakes the production `.raw` as
+  its payload, so a signed release must order it *build-prod → sign-prod →
+  build-live → sign-live*. The single-pass script does not do that yet; as
+  written the live payload ships unsigned.
+- **Automation.** Nothing schedules builds or signing, and the smoke tests
+  (`scripts/build` + `scripts/vm` + `scripts/test`) are run by hand.

@@ -1,8 +1,0 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
-# DHCP on the VM's virtio NIC (qemu user-mode networking). The runner needs
-# outbound HTTPS to GitHub and the Fedora mirrors. See docs/ci.md.
-[Match]
-Name=en* eth*
-
-[Network]
-DHCP=yes

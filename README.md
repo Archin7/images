@@ -141,7 +141,7 @@ See `docs/` for more: [architecture](docs/architecture.md),
 [OTA updates](docs/ota-updates.md), [update server](docs/update-server.md),
 [testing](docs/testing-strategy.md),
 [GNOME](docs/gnome.md), [Hyprland shell](docs/shell.md),
-[release pinning](docs/rawhide.md), [CI/CD](docs/ci.md).
+[release pinning](docs/rawhide.md), [releases](docs/releases.md).
 
 ## Dependencies
 
@@ -158,13 +158,8 @@ Install with `uv sync`.
 |---------|-------------|
 | `scripts/build` | Build the image (`uv run mkosi -B -f`) |
 | `scripts/build-live` | Build the production image + the live installer image (`Operator-Live`) |
-| `scripts/sign-image` | Sign a built `unsigned` image (UKI + verity signature) on the signing host (see `docs/ci.md`) |
+| `scripts/sign-image` | Sign a built `unsigned` image (UKI + verity signature) on the signing host (see `docs/releases.md`) |
 | `scripts/install-test` | Boot the live image in a two-disk VM (vda=live, vdb=target) to test `operator-install` |
-| `scripts/setup-ci-runner` | Provision a CI host to run ephemeral builder VMs (qemu + /dev/kvm) and install the runner pool service (see `docs/ci.md`) |
-| `scripts/ci-image` | Build the disposable CI builder VM image with mkosi (`ci/builder/`) |
-| `scripts/ci-jit` | Mint a single-use GitHub Actions JIT runner config for one job |
-| `scripts/ci-boot` | Boot one throwaway builder VM for one job and tear it down |
-| `scripts/ci-pool` | Keep N ephemeral builder VMs fed with single-use jobs |
 | `scripts/distclean` | Clean everything (`uv run mkosi -f clean && rm -rf mkosi.cache/`) |
 | `scripts/vm` | Boot via serial console |
 | `scripts/vnc` | Boot with VNC on `:0` (`-vga virtio`) |

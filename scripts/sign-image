@@ -17,7 +17,7 @@
 #
 # This mirrors what systemd's own OBS flow does (vendor/mkosi/mkosi/resources/
 # mkosi-obs/): the build is unsigned, signing is a separate, key-holding step.
-# See docs/ci.md and docs/update-server.md.
+# See docs/releases.md and docs/update-server.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

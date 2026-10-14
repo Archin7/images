@@ -4,9 +4,8 @@
 # shell scripts.
 #
 # With --no-gui, clippy skips the desktop wizards (cosmic, gnome), which need
-# the Fedora GUI build deps (libcosmic, GTK4/libadwaita) to compile. Used by
-# CI on hosted runners without that toolchain; the self-hosted Fedora runner
-# runs the full lint (docs/ci.md).
+# the Fedora GUI build deps (libcosmic, GTK4/libadwaita) to compile — run it
+# on a host that lacks that toolchain; otherwise run the full lint.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -39,9 +38,7 @@ uv run shellcheck -S warning \
     scripts/serve-updates scripts/setup scripts/shell \
     scripts/sign-updates scripts/spice scripts/summary scripts/test scripts/update \
     scripts/vm scripts/vnc \
-    scripts/ci-jit scripts/ci-boot scripts/ci-image scripts/ci-pool scripts/setup-ci-runner \
     scripts/sign-image \
-    ci/builder/mkosi.postinst.chroot \
     components/operator-cosmic/mkosi.extra/usr/lib/operator/operator-greeter-wrapper \
     components/operator-core/mkosi.extra/usr/bin/operator-luks-recovery-enroll \
     components/operator-desktop/mkosi.extra/usr/lib/operator/operator-install-default-flatpaks.sh \
