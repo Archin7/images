@@ -87,15 +87,33 @@ done
 [ -f "$PAYLOAD" ] || err "Production image not found at $PAYLOAD (is this the live image?)"
 
 # Refuse to flash the medium the live system is running from: a typo like
-# `operator-install /dev/vda` (the live disk) would dd over the running
-# system. Resolve each live mount to its parent disk and compare.
-for mountpoint in /usr /boot; do
+# `operator-install /dev/vda` (or a partition of it) would dd over the
+# running system. Resolve a device to its whole disk, following device-mapper
+# slaves (the live /usr is a dissected dm-verity device) and partition
+# parents, then compare against the whole disk of each live mount.
+whole_disk() {
+    local dev slave parent s
+    dev="$(readlink -f "$1" 2>/dev/null || printf '%s' "$1")"
+    while :; do
+        slave=""
+        for s in "/sys/class/block/$(basename "$dev")/slaves/"*; do
+            [ -e "$s" ] || continue
+            slave="$(basename "$s")"
+            break
+        done
+        [ -n "$slave" ] || break
+        dev="/dev/$slave"
+    done
+    parent="$(lsblk -no PKNAME "$dev" 2>/dev/null | head -n1 || true)"
+    [ -n "$parent" ] && dev="/dev/$parent"
+    printf '%s\n' "$dev"
+}
+
+target_disk="$(whole_disk "$DISK")"
+for mountpoint in /usr /boot /; do
     src="$(findmnt -n -o SOURCE --target "$mountpoint" 2>/dev/null || true)"
     [ -n "$src" ] || continue
-    parent="$(lsblk -no PKNAME "$src" 2>/dev/null | head -n1 || true)"
-    disk="${parent:+/dev/$parent}"
-    [ -n "$disk" ] || disk="$src"
-    if [ "$(readlink -f "$DISK")" = "$(readlink -f "$disk" 2>/dev/null || echo "$disk")" ]; then
+    if [ "$target_disk" = "$(whole_disk "$src")" ]; then
         err "refusing to install to $DISK: it backs the running live system ($mountpoint)."
     fi
 done

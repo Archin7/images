@@ -143,8 +143,9 @@ if command -v flatpak >/dev/null 2>&1 && [[ -f /usr/share/flatpak/remotes.d/flat
     # (name/arch/branch); skip the GL `-extra` variant and the Locale
     # extensions. `flatpak list` has no `commit` field — only `active` (the
     # deployed commit, printed as 12 hex chars, enough to key the cache) and
-    # `latest`. The lookup is best-effort: if it yields nothing the value is
-    # empty and that bundle is simply rebuilt.
+    # `latest`. The refs must exist: they were just installed above, so an
+    # empty lookup means the Flathub install failed and the offline browser
+    # can't be baked — fail the build rather than ship without it.
     platform_branch=$(flatpak list --system --columns=ref --all | awk -F/ '/^org\.gnome\.Platform\// {print $NF; exit}')
     gl_branch=$(flatpak list --system --columns=ref --all | awk -F/ '/^org\.freedesktop\.Platform\.GL\.default\// && $NF !~ /-extra$/ {print $NF; exit}')
     app_branch=$(flatpak list --system --columns=ref --all | awk -F/ '/^org\.gnome\.Epiphany\// {print $NF; exit}')
@@ -161,12 +162,13 @@ if command -v flatpak >/dev/null 2>&1 && [[ -f /usr/share/flatpak/remotes.d/flat
     # cached bundle (same ref commit) instead of repacking it on every build.
     pack_bundle() {
         local out="/usr/share/operator/$1" name="$2" branch="$3" commit="$4" cached=
-        # The ref lookup is best-effort; an empty branch means Flathub was
-        # not reachable at build time. Skip this bundle rather than passing
-        # an empty argument to flatpak build-bundle and aborting the build.
+        # An empty branch means the ref was not installed above (Flathub
+        # unreachable at build time); the offline browser would be missing,
+        # so fail the build with a clear message instead of passing an empty
+        # argument to flatpak build-bundle.
         if [[ -z "$branch" ]]; then
-            echo "operator-postinst: no ref for $name; skipping bundle (fetched from Flathub on first use)"
-            return
+            echo "operator-postinst: error: no ref for $name after install; Flathub install failed" >&2
+            return 1
         fi
         if [[ -n "$bundle_cache" && -n "$commit" ]]; then
             cached="$bundle_cache/${1%.flatpak}-$commit.flatpak"
