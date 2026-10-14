@@ -19,10 +19,13 @@ def main() -> int:
     dst = pixmaps / "operator-wordmark.bmp"
 
     if not src.exists():
-        print(f"{src} not found; nothing to do", file=sys.stderr)
-        return 0
+        # The build needs the BMP, so a missing source is an error, not a
+        # silent no-op.
+        print(f"error: {src} not found", file=sys.stderr)
+        return 1
 
-    img = Image.open(src).convert("RGBA")
+    with Image.open(src) as opened:
+        img = opened.convert("RGBA")
     bg = Image.new("RGBA", img.size, (0, 0, 0, 255))
     bg.alpha_composite(img)
     bg.convert("RGB").save(dst, "BMP")

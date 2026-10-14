@@ -39,5 +39,6 @@ install -Dm0755 components/operator-gnome/app/target/release/operator-gnome-firs
 scripts/build-rpm
 
 # Convert the wordmark to BMP for the UKI boot splash (systemd-stub only
-# renders BMP).
-python3 scripts/gen-splash-bmp.py
+# renders BMP). Run through the managed environment so the pillow dependency
+# is present.
+uv run python scripts/gen-splash-bmp.py
