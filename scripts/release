@@ -14,6 +14,15 @@ cd "$(dirname "$0")/.."
 
 fetch() { uv run --group publish python updates/fetch.py "$@"; }
 
+# The release path must publish a signed manifest; --unsigned would upload
+# the manifest without its signature and poison the channel.
+for arg in "$@"; do
+    if [ "$arg" = "--unsigned" ]; then
+        echo "error: --unsigned is not valid for scripts/release (it signs then publishes)" >&2
+        exit 1
+    fi
+done
+
 # First non-flag argument is the version; anything else (e.g. --create-bucket,
 # --public-read) is forwarded to the release publish.
 version=""

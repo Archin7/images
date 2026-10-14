@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Publish UNSIGNED artifacts to the staging store (PRERELEASE_S3_*). Used by
-# CI to hand a build to the local signing step; no signing key is involved.
-# See docs/update-server.md.
+# the build step to hand a build to the local signing step; no signing key is
+# involved. See docs/update-server.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

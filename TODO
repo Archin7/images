@@ -56,14 +56,14 @@ done:
   workflow; scripts/setup-ci-runner. [later removed — builds/signing are
   manual again; see docs/releases.md] Release *signing* still awaits the
   production key ceremony [see docs/production-readiness.md]
-• CI/CD: S3-agnostic update publisher + offline release flow — CI stages
+• CI/CD: S3-agnostic update publisher + offline release flow — CI staged
   unsigned artifacts to a prerelease store, scripts/release pulls a staged
   version, verifies it, signs the manifest locally (key never in CI) and
   publishes the signed set to the release store; publish ordering and
   cache-control (manifest last + no-cache, artifacts immutable), idempotent
   re-runs, MinIO harness, docs/update-server.md [verified end-to-end
   against MinIO: stage -> fetch -> sign -> publish, guest-side gpgv and
-  sha256sum -c]
+  sha256sum -c] [CI later removed — staging/signing are manual again]
 • lint: scripts/lint gained --no-gui (skip clippy on the desktop wizards) so
   hosted runners without the Fedora GUI toolchain can lint the rest
 • gnome: wizard no longer strands the machine on a blank display and
