@@ -23,8 +23,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from s3util import env_config, join_prefix, make_client
 
-ROOT = Path(__file__).resolve().parent.parent
-
 
 def list_channels(client, bucket: str, prefix: str) -> list[str]:
     base = join_prefix(prefix, "")
@@ -39,9 +37,10 @@ def list_channels(client, bucket: str, prefix: str) -> list[str]:
             name = common["Prefix"][len(base) :].strip("/")
             if name:
                 channels.append(name)
-        if response.get("IsTruncated"):
-            token = response.get("NextContinuationToken")
-        else:
+        # Guard against a malformed response (truncated but no token) so the
+        # loop cannot spin forever.
+        token = response.get("NextContinuationToken") if response.get("IsTruncated") else None
+        if not token:
             break
     return sorted(channels)
 
@@ -55,9 +54,8 @@ def download_channel(client, bucket: str, base: str, directory: Path) -> int:
             kwargs["ContinuationToken"] = token
         response = client.list_objects_v2(**kwargs)
         keys += [o["Key"] for o in response.get("Contents", []) if not o["Key"].endswith("/")]
-        if response.get("IsTruncated"):
-            token = response.get("NextContinuationToken")
-        else:
+        token = response.get("NextContinuationToken") if response.get("IsTruncated") else None
+        if not token:
             break
 
     count = 0
@@ -66,7 +64,11 @@ def download_channel(client, bucket: str, base: str, directory: Path) -> int:
         if not name or "/" in name:
             continue
         destination = directory / name
-        client.download_file(bucket, key, str(destination))
+        # Download to a temporary name and rename, so a failed/partial
+        # download never leaves a truncated artifact in place.
+        tmp = destination.with_name(destination.name + ".part")
+        client.download_file(bucket, key, str(tmp))
+        os.replace(tmp, destination)
         print(f"  fetched {name} ({destination.stat().st_size} bytes)")
         count += 1
     return count

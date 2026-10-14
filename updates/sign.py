@@ -8,6 +8,7 @@
 import argparse
 import fnmatch
 import hashlib
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -55,10 +56,28 @@ def artifact_files(d: Path, version: str | None = None) -> list[Path]:
 
 def write_manifest(directory: Path, entries: list[Path]) -> Path:
     manifest = directory / "SHA256SUMS"
-    with open(manifest, "w") as f:
+    # Write atomically: a crash mid-write must not leave a truncated
+    # manifest that could later be signed or published.
+    tmp = manifest.with_name("SHA256SUMS.tmp")
+    with open(tmp, "w") as f:
         for p in entries:
             f.write(f"{sha256sum(p)} *{p.name}\n")
+    os.replace(tmp, manifest)
     return manifest
+
+
+def verify_manifest(directory: Path, keyring: Path) -> None:
+    """Verify SHA256SUMS.gpg against SHA256SUMS; raise on mismatch."""
+    subprocess.run(
+        [
+            "gpgv",
+            "--keyring",
+            str(keyring),
+            str(directory / "SHA256SUMS.gpg"),
+            str(directory / "SHA256SUMS"),
+        ],
+        check=True,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -84,6 +103,10 @@ def main(argv: list[str] | None = None) -> int:
     if not entries:
         sys.exit(f"error: no artifacts matching {ARTIFACT_PATTERNS} found in {d}")
 
+    # Drop any stale signature so a failed sign can never leave a mismatched
+    # SHA256SUMS/SHA256SUMS.gpg pair on disk.
+    (d / "SHA256SUMS.gpg").unlink(missing_ok=True)
+
     manifest = write_manifest(d, entries)
     print(f"Wrote {manifest} for {len(entries)} artifacts")
 
@@ -101,10 +124,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     print("Wrote SHA256SUMS.gpg")
 
-    subprocess.run(
-        ["gpgv", "--keyring", str(KEYRING), str(d / "SHA256SUMS.gpg"), str(manifest)],
-        check=True,
-    )
+    verify_manifest(d, KEYRING)
     print("Verified SHA256SUMS signature against the staged dev public key")
 
     return 0

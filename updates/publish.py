@@ -24,13 +24,20 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from s3util import env_config, join_prefix, make_client
-from sign import ARTIFACT_PATTERNS, artifact_files, write_manifest
+from sign import (
+    ARTIFACT_PATTERNS,
+    KEYRING,
+    artifact_files,
+    verify_manifest,
+    write_manifest,
+)
 
 try:
     from botocore.exceptions import ClientError
@@ -153,6 +160,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--force", action="store_true", help="re-upload artifacts that exist")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument(
+        "--keyring",
+        type=Path,
+        default=KEYRING,
+        help="public keyring used to verify SHA256SUMS.gpg before uploading",
+    )
     args = ap.parse_args(argv)
 
     config = env_config(args.env_prefix)
@@ -189,6 +202,18 @@ def main(argv: list[str] | None = None) -> int:
         for path in [*artifacts, *([] if args.unsigned else [signature]), manifest]:
             print(f"would upload {path.name} -> s3://{bucket}/{base}{path.name}")
         return 0
+
+    # Never publish a signature that does not match the manifest: a stale or
+    # edited SHA256SUMS would otherwise poison the channel.
+    if not args.unsigned:
+        if not args.keyring.exists():
+            sys.exit(f"error: keyring {args.keyring} not found (needed to verify the signature)")
+        try:
+            verify_manifest(directory, args.keyring)
+        except subprocess.CalledProcessError:
+            sys.exit("error: SHA256SUMS.gpg does not verify SHA256SUMS — refusing to publish")
+        except FileNotFoundError:
+            sys.exit("error: gpgv not found — install gnupg or pass --unsigned")
 
     client = make_client(endpoint, region, addressing_style)
     if args.create_bucket:
