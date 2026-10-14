@@ -1,6 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::process::Command;
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+/// Basic username sanity: lowercase start (or `_`), then lowercase/digit/`_`
+/// or `-`, at most 32 characters. Mirrors the terminal and GNOME wizards and
+/// the provisioning engine (which re-validates authoritatively).
+pub fn valid_username(username: &str) -> bool {
+    let mut chars = username.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_lowercase() || c == '_' => {}
+        _ => return false,
+    }
+    username.len() <= 32
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+}
 
 pub fn users_exist() -> bool {
     let Ok(output) = Command::new("getent").arg("passwd").output() else {
@@ -24,14 +38,27 @@ pub fn users_exist() -> bool {
 }
 
 pub fn create_user(username: &str, password: &str) -> Result<(), String> {
-    let output = Command::new("sudo")
+    // The password is piped on stdin so it never appears in the process
+    // table (the engine reads it from there).
+    let mut child = Command::new("sudo")
         .args([
             "/usr/lib/operator/operator-provision",
             "create-user",
             username,
-            password,
         ])
-        .output()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Failed to run operator-provision: {e}"))?;
+    child
+        .stdin
+        .take()
+        .ok_or_else(|| "failed to open operator-provision stdin".to_string())?
+        .write_all(password.as_bytes())
+        .map_err(|e| format!("Failed to send password: {e}"))?;
+    let output = child
+        .wait_with_output()
         .map_err(|e| format!("Failed to run operator-provision: {e}"))?;
 
     if !output.status.success() {

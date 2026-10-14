@@ -29,9 +29,12 @@ pub enum Message {
     UsernameChanged(String),
     PasswordChanged(String),
     ConfirmChanged(String),
+    Start,
+    Back,
+    Create,
     AccountCreated,
     CreateError(String),
-    Exit,
+    Finish,
 }
 
 impl cosmic::Application for AppModel {
@@ -70,7 +73,7 @@ impl cosmic::Application for AppModel {
             Step::Welcome => widget::column::with_capacity(3)
                 .push(widget::text::title1(fl!("welcome-title")))
                 .push(widget::text::body(fl!("welcome-description")))
-                .push(widget::button::text(fl!("welcome-start")).on_press(Message::Exit))
+                .push(widget::button::text(fl!("welcome-start")).on_press(Message::Start))
                 .align_x(Horizontal::Center)
                 .spacing(space)
                 .into(),
@@ -109,10 +112,10 @@ impl cosmic::Application for AppModel {
 
                 col = col.push(
                     widget::row::with_capacity(2)
-                        .push(widget::button::text(fl!("account-back")).on_press(Message::Exit))
+                        .push(widget::button::text(fl!("account-back")).on_press(Message::Back))
                         .push(widget::button::text(fl!("account-create")).on_press_maybe(
                             if can_proceed {
-                                Some(Message::Exit)
+                                Some(Message::Create)
                             } else {
                                 None
                             },
@@ -133,7 +136,7 @@ impl cosmic::Application for AppModel {
             Step::Done => widget::column::with_capacity(3)
                 .push(widget::text::title1(fl!("done-title")))
                 .push(widget::text::body(fl!("done-description")))
-                .push(widget::button::text(fl!("done-finish")).on_press(Message::Exit))
+                .push(widget::button::text(fl!("done-finish")).on_press(Message::Finish))
                 .align_x(Horizontal::Center)
                 .spacing(space)
                 .into(),
@@ -155,41 +158,38 @@ impl cosmic::Application for AppModel {
             Message::PasswordChanged(s) => self.password = s,
             Message::ConfirmChanged(s) => self.confirm = s,
 
-            Message::Exit => match self.step {
-                Step::Welcome => {
-                    self.step = Step::Account;
+            Message::Start => self.step = Step::Account,
+
+            Message::Back => {
+                self.error = None;
+                self.step = Step::Welcome;
+            }
+
+            Message::Create => {
+                self.error = None;
+                if !users::valid_username(&self.username) {
+                    self.error = Some(fl!("account-error-username"));
+                } else if self.password.len() < 8 {
+                    self.error = Some(fl!("account-error-password-short"));
+                } else if self.password != self.confirm {
+                    self.error = Some(fl!("account-error-mismatch"));
+                } else {
+                    self.step = Step::Creating;
+                    let username = self.username.clone();
+                    let password = self.password.clone();
+                    return cosmic::task::future(async move {
+                        match tokio::task::spawn_blocking(move || {
+                            users::create_user(&username, &password)
+                        })
+                        .await
+                        {
+                            Ok(Ok(())) => Message::AccountCreated,
+                            Ok(Err(e)) => Message::CreateError(e),
+                            Err(e) => Message::CreateError(format!("worker failed: {e}")),
+                        }
+                    });
                 }
-                Step::Account => {
-                    self.error = None;
-                    if self.password != self.confirm {
-                        self.error = Some(fl!("account-error-mismatch"));
-                    } else if self.username.is_empty()
-                        || self.password.is_empty()
-                        || self.confirm.is_empty()
-                    {
-                        self.error = Some(fl!("account-error-empty"));
-                    } else {
-                        self.step = Step::Creating;
-                        let username = self.username.clone();
-                        let password = self.password.clone();
-                        return cosmic::task::future(async move {
-                            match tokio::task::spawn_blocking(move || {
-                                users::create_user(&username, &password)
-                            })
-                            .await
-                            .unwrap()
-                            {
-                                Ok(()) => Message::AccountCreated,
-                                Err(e) => Message::CreateError(e),
-                            }
-                        });
-                    }
-                }
-                Step::Done => {
-                    std::process::exit(0);
-                }
-                Step::Creating => {}
-            },
+            }
 
             Message::AccountCreated => {
                 self.step = Step::Done;
@@ -198,6 +198,8 @@ impl cosmic::Application for AppModel {
                 self.step = Step::Account;
                 self.error = Some(fl!("account-error-create", error = e));
             }
+
+            Message::Finish => std::process::exit(0),
         }
         Task::none()
     }
