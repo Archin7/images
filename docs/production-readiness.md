@@ -35,15 +35,19 @@
   machine)
 
 ### CI/CD pipeline (in place; release signing remains)
-- GitHub Actions: `.github/workflows/ci.yml` runs on every PR and push to
-  main — `scripts/lint` on GitHub-hosted runners, then `scripts/build` + VM
-  smoke suite on self-hosted **disposable builder VMs** (ephemeral JIT
-  runners; see docs/ci.md). Build/PR code never runs on the host.
+- GitHub Actions: `.github/workflows/ci.yml` runs `scripts/lint` on
+  GitHub-hosted runners for every PR; the heavy `scripts/build` + VM smoke
+  suite runs only on `main` pushes (with the `[ci]` marker) on disposable
+  builder VMs — ephemeral, single-use JIT runners, a shared
+  signature-verified package cache, no host secrets (docs/ci.md). No PR code
+  ever reaches the self-hosted runner.
 - Manual release build workflow: `.github/workflows/release.yml`
-  (`scripts/build-live`)
+  (`scripts/build-live`), which stages *unsigned* artifacts for local signing
 - Remaining: publishing (`scripts/publish-updates`) is provider-agnostic
-  but not scheduled yet; a promotion gate and the production signing path
-  await the key ceremony below
+  but not scheduled; the production signing keys (Secure Boot + update) and
+  the promotion gate await the key ceremony below. A CI build also needs the
+  dev `mkosi.key`/`mkosi.crt` handed to it (the checkout does not carry the
+  gitignored keys), which is not wired up yet.
 
 ## P1: Needed for confident operation
 
@@ -139,7 +143,10 @@
   default Python at build time to avoid mismatch between host (uv) and image
 
 ### Secure Boot key management
-- Current: dev keys generated with `scripts/genkey` (mkosi.key, mkosi.crt)
+- Current: dev keys generated with `scripts/genkey` (mkosi.key, mkosi.crt);
+  mkosi fails without them, so every build host — including a CI builder VM
+  — must be given them (the keys are gitignored, so a fresh checkout lacks
+  them)
 - Production: Operator signs with project key, shipped to users as a
   pre-enrolled MOK or Microsoft-signed shim
 - Need: key ceremony docs, off-HSM key storage, revocation plan
