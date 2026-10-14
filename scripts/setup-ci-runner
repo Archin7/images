@@ -93,22 +93,28 @@ install_home() {
 }
 
 checkout_repo() {
-    if [ ! -d "$repo_dir/.git" ]; then
+    if [ -n "$remote" ]; then url="$remote"; else url="$from"; fi
+    if [ -d "$repo_dir/.git" ]; then
+        # Refresh in place so the host picks up repo changes; untracked build
+        # state (ci/cache, ci/output) is left alone. Run as root with an
+        # explicit safe.directory since the tree belongs to operator-ci.
+        echo "==> Refreshing $repo_dir from $url"
+        git -C "$repo_dir" -c "safe.directory=$repo_dir" remote set-url origin "$url"
+        git -C "$repo_dir" -c "safe.directory=$repo_dir" fetch --prune origin
+        git -C "$repo_dir" -c "safe.directory=$repo_dir" reset --hard FETCH_HEAD
+    else
         if [ -e "$repo_dir" ]; then
             echo "error: $repo_dir exists but is not a git checkout; remove it" >&2
             exit 1
         fi
         install -d -m 0755 "$(dirname "$repo_dir")"
+        echo "==> Cloning $url -> $repo_dir"
         if [ -n "$remote" ]; then
-            echo "==> Cloning $remote -> $repo_dir"
             git clone "$remote" "$repo_dir"
         else
-            echo "==> Cloning local checkout $from -> $repo_dir"
             [ -d "$from/.git" ] || { echo "error: no checkout at '$from'" >&2; exit 1; }
             git clone --no-hardlinks --local "$from" "$repo_dir"
         fi
-    else
-        echo "==> Repo already present at $repo_dir"
     fi
 
     # Hand the tree to operator-ci, then do all git work as that user: on a
