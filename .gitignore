@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-*.tmpstate/
+*.tpmstate/
 mkosi.local/
 mkosi.local.conf
 mkosi.output/
@@ -24,7 +24,6 @@ __pycache__/
 .pytest_cache/
 .test-target-*.raw
 components/operator-core/mkosi.extra/usr/share/pixmaps/operator-wordmark.bmp
-.test-target-name
 
 # Live image payload (staged by scripts/build-live, never committed)
 mkosi.profiles/live/mkosi.extra/usr/install/operator.raw

@@ -10,7 +10,9 @@
 set -euo pipefail
 
 NAME=operator-minio
-IMAGE=quay.io/minio/minio:latest
+# Dev-only server. Override MINIO_IMAGE to pin a specific release for
+# reproducible testing; the default tracks upstream `latest`.
+IMAGE="${MINIO_IMAGE:-quay.io/minio/minio:latest}"
 MINIO_USER=minioadmin
 MINIO_PASS=minioadmin
 
@@ -18,7 +20,7 @@ case "${1:-start}" in
     start)
         podman rm -f "$NAME" >/dev/null 2>&1 || true
         podman run -d --name "$NAME" \
-            -p 9000:9000 -p 9001:9001 \
+            -p 127.0.0.1:9000:9000 -p 127.0.0.1:9001:9001 \
             -e MINIO_ROOT_USER="$MINIO_USER" \
             -e MINIO_ROOT_PASSWORD="$MINIO_PASS" \
             "$IMAGE" server /data --console-address :9001

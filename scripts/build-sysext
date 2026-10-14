@@ -21,7 +21,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 cd sysexts
 
-uv run mkosi -f
+uv run mkosi -f "$@"
 
 extctl="$(command -v extctl || true)"
 if [ -z "$extctl" ]; then

@@ -29,10 +29,13 @@ elif [ -f .mkosi-private/history/latest.json ]; then
     exit 1
 fi
 
+# Each run needs a fresh empty target. Previous runs leave 40G sparse files
+# behind, so clear them first (a running VM keeps its open fd and is
+# unaffected by the unlink).
+rm -f .test-target-*.raw
 TARGET=".test-target-$(date +%Y%m%dT%H%M%S).raw"
 truncate -s 40G "$TARGET"
 echo "Target disk: $TARGET"
-echo "$TARGET" > .test-target-name
 
 # bootindex=0 on vdb means: first boot vdb is empty so OVMF falls through
 # to vda (the live image); after operator-install flashes vdb, the next
