@@ -9,7 +9,8 @@
 //! only collects and validates values in its TUI.
 
 use std::io;
-use std::process::Command;
+use std::io::Write;
+use std::process::{Command, Stdio};
 
 use crate::settings::Settings;
 
@@ -30,6 +31,28 @@ impl UserPlan {
 
 fn engine(args: &[&str]) -> io::Result<()> {
     let status = Command::new(ENGINE).args(args).status()?;
+    if !status.success() {
+        return Err(io::Error::other(format!(
+            "operator-provision {} failed",
+            args.first().unwrap_or(&"")
+        )));
+    }
+    Ok(())
+}
+
+/// Like `engine`, but feeds `secret` to the child on stdin so the password
+/// never appears in the process table.
+fn engine_with_secret(args: &[&str], secret: &str) -> io::Result<()> {
+    let mut child = Command::new(ENGINE)
+        .args(args)
+        .stdin(Stdio::piped())
+        .spawn()?;
+    child
+        .stdin
+        .take()
+        .expect("stdin was piped")
+        .write_all(secret.as_bytes())?;
+    let status = child.wait()?;
     if !status.success() {
         return Err(io::Error::other(format!(
             "operator-provision {} failed",
@@ -64,13 +87,22 @@ pub fn apply_settings(settings: &Settings) -> io::Result<()> {
     engine(&args)
 }
 
-/// Create or update the admin user through the engine (which also locks
-/// the wizard bootstrap account).
+/// Create the admin user through the engine. The secret is piped on stdin.
 pub fn create_user(plan: &UserPlan) -> io::Result<()> {
     match plan {
-        UserPlan::Plain { username, password } => engine(&["create-user", username, password]),
-        UserPlan::Hashed { username, hash } => engine(&["create-user", "--hashed", username, hash]),
+        UserPlan::Plain { username, password } => {
+            engine_with_secret(&["create-user", username], password)
+        }
+        UserPlan::Hashed { username, hash } => {
+            engine_with_secret(&["create-user", "--hashed", username], hash)
+        }
     }
+}
+
+/// Install the admin user's `ssh.authorized_keys.<username>` credential, if
+/// one was provided. Mirrors the headless engine run, which installs it too.
+pub fn install_authorized_keys(username: &str) -> io::Result<()> {
+    engine(&["install-ssh-keys", username])
 }
 
 /// Install root's authorized_keys from the ssh.authorized_keys.root

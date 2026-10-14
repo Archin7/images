@@ -81,19 +81,48 @@ pub fn enroll() -> io::Result<String> {
     Ok(key)
 }
 
+/// Split a recovery key into two display lines of four dash-separated groups
+/// each. Tolerates unexpected group counts (short or long) so the wizard
+/// never panics on unexpected tool output.
+pub fn split_for_display(key: &str) -> (String, String) {
+    let groups: Vec<&str> = key.split('-').collect();
+    let split = groups.len().min(4);
+    let line1 = groups[..split].join("-");
+    let line2 = groups.get(split..).map(|g| g.join("-")).unwrap_or_default();
+    (line1, line2)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::split_for_display;
 
     // The recovery key format (8 groups of 8 modhex chars, dashed) never
     // changes; keep an eye on it here.
     #[test]
     fn recovery_key_shape() {
         let key: String = (0..8)
-            .map(|i| format!("{}{}", if i > 0 { "-" } else { "" }, "cbdcefgh".repeat(1)))
+            .map(|i| format!("{}{}", if i > 0 { "-" } else { "" }, "cbdcefgh"))
             .collect();
         assert_eq!(key.len(), 8 * 8 + 7);
         assert_eq!(key.split('-').count(), 8);
         assert!(key.split('-').all(|g| g.len() == 8));
+
+        let (line1, line2) = split_for_display(&key);
+        assert_eq!(line1.split('-').count(), 4);
+        assert_eq!(line2.split('-').count(), 4);
+        assert_eq!(format!("{line1}-{line2}"), key);
+    }
+
+    #[test]
+    fn split_tolerates_unexpected_shapes() {
+        // Fewer than four groups must not panic and must round-trip.
+        let (line1, line2) = split_for_display("abcd");
+        assert_eq!(line1, "abcd");
+        assert_eq!(line2, "");
+        let (line1, line2) = split_for_display("a-b");
+        assert_eq!(line1, "a-b");
+        assert_eq!(line2, "");
+        let (line1, line2) = split_for_display("");
+        assert_eq!((line1.as_str(), line2.as_str()), ("", ""));
     }
 }

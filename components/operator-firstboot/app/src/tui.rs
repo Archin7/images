@@ -97,7 +97,9 @@ fn read_key() -> io::Result<Key> {
 }
 
 fn truncate(s: &str, max: usize) -> String {
-    if s.len() <= max {
+    // Count characters, not bytes: these strings are rendered in a terminal
+    // cell grid and may contain multibyte glyphs.
+    if s.chars().count() <= max {
         s.to_owned()
     } else {
         let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
@@ -175,7 +177,8 @@ fn modal(x: u16, y: u16, w: u16, h: u16, title: &str) -> io::Result<()> {
     queue!(stdout, MoveTo(x, y + h - 1), Print('└'))?;
     queue!(stdout, MoveTo(x + w - 1, y + h - 1), Print('┘'))?;
     let title = truncate(title, (w.saturating_sub(4)) as usize);
-    let tx = x + w.saturating_div(2) - (title.len() as u16).saturating_div(2);
+    let tx =
+        (x + w.saturating_div(2)).saturating_sub((title.chars().count() as u16).saturating_div(2));
     queue!(
         stdout,
         MoveTo(tx, y),
@@ -323,10 +326,10 @@ impl Wizard<'_> {
     /// Two fullscreen screens showing the recovery key: first a scannable QR code,
     /// then the key as text. Each requires pressing Enter to advance/continue.
     fn show_recovery_key(&self, key: &str) -> io::Result<()> {
-        // Split into groups of four for the text screen.
-        let groups: Vec<&str> = key.split('-').collect();
-        let key_line1 = groups[..4].join("-");
-        let key_line2 = groups.get(4..).map(|g| g.join("-")).unwrap_or_default();
+        // Split into groups of four for the text screen. The helper tolerates
+        // unexpected tool output so the wizard can't panic (which would leave
+        // the machine without an admin user).
+        let (key_line1, key_line2) = recovery::split_for_display(key);
 
         let mut step = 0usize;
         loop {

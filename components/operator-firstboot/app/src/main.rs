@@ -85,6 +85,12 @@ fn main() -> ExitCode {
             eprintln!("operator-firstboot: failed to create user: {e}");
             return ExitCode::FAILURE;
         }
+        // The headless engine run installs the admin's authorized_keys
+        // credential; the interactive path must do the same.
+        if let Err(e) = user::install_authorized_keys(plan.username()) {
+            eprintln!("operator-firstboot: failed to install admin SSH keys: {e}");
+            return ExitCode::FAILURE;
+        }
     }
 
     // Root stays passwordless and locked; honor SSH keys for it if a
