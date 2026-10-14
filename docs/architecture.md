@@ -5,9 +5,9 @@
 Operator is a Fedora 44 image built with
 [mkosi](https://github.com/systemd/mkosi). It produces a bootable disk
 image with dm-verity signed `/usr`, LUKS-encrypted swap, a dedicated
-systemd-homed home partition on desktop-family profiles, an optional
-COSMIC or GNOME desktop, and a server variant that is a container host
-(see docs/server.md).
+systemd-homed home partition on desktop-family profiles, a default Hyprland
+desktop (with optional COSMIC or GNOME alternatives), and a server variant
+that is a container host (see docs/server.md).
 
 ## Build system
 

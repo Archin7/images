@@ -1,7 +1,9 @@
 # GNOME desktop integration
 
-The `gnome` profile is Operator's second desktop environment, alongside
-`cosmic`. It installs GNOME's packages directly (no Fedora comps group) and
+The `gnome` profile is an alternative desktop environment — Operator's
+default desktop is Hyprland (see docs/shell.md), with COSMIC as the other
+alternative (see docs/cosmic.md). It installs GNOME's packages directly (no
+Fedora comps group) and
 uses **GDM** as the display manager and Operator's own **GTK4/libadwaita
 first-setup wizard** as the first-boot experience.
 

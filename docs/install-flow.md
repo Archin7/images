@@ -102,7 +102,7 @@ the terminal path (and vice versa) without a rebuild.
 
 ### Terminal firstboot wizard
 
-Non-DE profiles (desktop/server) get a single Rust wizard,
+Non-DE profiles (desktop, shell, server) get a single Rust wizard,
 `operator-firstboot`, which replaces both `systemd-firstboot` and the old
 user-creation shell script. It does everything systemd-firstboot did on the
 console — locale, keymap, timezone, hostname — **except** setting a root
@@ -211,8 +211,8 @@ The decision differs per profile but always answers the same question:
 - **gnome**: GDM's `wants_initial_setup` asks AccountsService whether any
   accounts exist — none -> launch the initial-setup session (Operator's
   GTK wizard); users exist -> show the login screen.
-- **desktop/server**: `operator-firstboot` skips itself silently when a
-  real user already exists.
+- **desktop/shell/server**: `operator-firstboot` skips itself silently when
+  a real user already exists.
 
 Both DE paths pick up users from `/etc/passwd` and, via nss-systemd, any
 user bound in with `systemd-nspawn --bind-user=`, so a container with a
@@ -239,7 +239,7 @@ There is **no bootstrap/fallback login account** on any profile. The old
 `wizard` account (cosmic) was removed: the greeter runs under the
 `cosmic-greeter` system user, which is created by the cosmic-greeter/greetd
 packages and is not a login account. A machine with no users always boots
-into one of the wizards (terminal on base desktop/server, cosmic GUI on
+into one of the wizards (terminal on base desktop/shell/server, cosmic GUI on
 cosmic, GDM's initial-setup session on gnome), and the first real admin user
 is created there or from provisioning credentials. This removes every
 well-known-password login from the image.

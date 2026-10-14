@@ -33,7 +33,7 @@ everywhere first, so **server** never runs it.
   dedicated home partition. The partition itself is unencrypted; the
   per-user LUKS volumes are the encryption layer.
 - **Creation**: the engine calls homed's D-Bus `CreateHome` with a JSON
-  user record — admin groups (`sudo`, `wheel` and journal), plaintext
+  user record — admin groups (`sudo`, `wheel` and `systemd-journal`), plaintext
   password plus a sha512 hash (via `openssl passwd -6`). The record is built
   with `jq` (so passwords can't break escaping) and the D-Bus call goes
   through `busctl` — both are present in the image, keeping the engine
