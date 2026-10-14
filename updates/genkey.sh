@@ -24,6 +24,10 @@ fi
 
 KEYID="$(gpg --homedir "$GNUPGHOME" --list-secret-keys --with-colons 2>/dev/null \
     | awk -F: '/^sec:/ {print $5; exit}')"
+if [ -z "$KEYID" ]; then
+    echo "error: no secret key found in updates/gnupg/ — key generation failed" >&2
+    exit 1
+fi
 echo "Key ID: $KEYID"
 
 mkdir -p "$(dirname "$KEYRING")"
