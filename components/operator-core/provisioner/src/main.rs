@@ -4,6 +4,7 @@
 //! dependencies beyond libc.
 
 use std::io;
+use std::io::Read;
 use std::process::ExitCode;
 
 use operator_provision::{creds::Creds, run, settings, user};
@@ -26,12 +27,14 @@ fn usage() -> String {
     format!(
         "Usage:
   {bin} run
-  {bin} create-user [--hashed] <username> <password-or-hash>
+  {bin} create-user [--hashed] <username>   (password/hash on stdin)
   {bin} apply-settings [--locale L] [--keymap K] [--timezone TZ] [--hostname H]
   {bin} install-ssh-keys <username>
 
 Headless provisioning reads systemd credentials from
 $CREDENTIALS_DIRECTORY (set by ImportCredential= in the calling unit).
+The create-user secret is read from stdin so it never appears in the
+process table.
 ",
         bin = operator_provision::BIN
     )
@@ -56,15 +59,25 @@ fn cmd_create_user(args: &[String]) -> ExitCode {
             _ => positional.push(arg),
         }
     }
-    let [username, secret] = positional[..] else {
+    let [username] = positional[..] else {
         eprintln!(
-            "{bin}: create-user needs <username> <password-or-hash>",
+            "{bin}: create-user needs <username> (secret on stdin)",
             bin = operator_provision::BIN
         );
         return ExitCode::FAILURE;
     };
 
-    match user::create_user(username, secret, hashed) {
+    // The secret arrives on stdin so it never lands in the process table
+    // (the caller pipes it; see the wizards and run.rs).
+    let secret = match read_secret_stdin() {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("{bin}: {e}", bin = operator_provision::BIN);
+            return ExitCode::FAILURE;
+        }
+    };
+
+    match user::create_user(username, &secret, hashed) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{bin}: {e}", bin = operator_provision::BIN);
@@ -73,10 +86,25 @@ fn cmd_create_user(args: &[String]) -> ExitCode {
     }
 }
 
+/// Read the create-user secret from stdin, dropping the trailing newline the
+/// callers usually append.
+fn read_secret_stdin() -> io::Result<String> {
+    let mut buf = String::new();
+    io::stdin().read_to_string(&mut buf)?;
+    Ok(buf.trim_end_matches(['\r', '\n']).to_owned())
+}
+
 fn cmd_apply_settings(args: &[String]) -> ExitCode {
     let mut opts: Vec<(&str, &str)> = Vec::new();
     let mut it = args.iter();
-    while let (Some(flag), Some(value)) = (it.next(), it.next()) {
+    while let Some(flag) = it.next() {
+        let Some(value) = it.next() else {
+            eprintln!(
+                "{bin}: missing value for {flag}",
+                bin = operator_provision::BIN
+            );
+            return ExitCode::FAILURE;
+        };
         opts.push((flag.as_str(), value));
     }
 

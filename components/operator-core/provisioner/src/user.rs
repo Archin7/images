@@ -13,10 +13,57 @@ use std::ffi::{CStr, CString};
 use std::fs;
 use std::io;
 use std::io::Write;
-use std::os::unix::fs::{chown, PermissionsExt};
+use std::os::unix::fs::{chown, OpenOptionsExt, PermissionsExt};
 use std::process::{Command, Stdio};
 
 use crate::creds::Creds;
+
+/// Usernames the admin account must never take, even though they may not
+/// exist as a user yet. Mirrors the terminal wizard's list.
+const RESERVED_USERNAMES: &[&str] = &["root", "operator"];
+
+/// A safe UNIX username: a lowercase letter or `_` first, then
+/// lowercase/digit/`_`/`-`, at most 32 characters. Rejecting a leading `-`
+/// also prevents `useradd` option injection. This is the engine's own
+/// authority: the wizards validate too, but this is the privilege boundary.
+pub fn valid_username(username: &str) -> bool {
+    let mut chars = username.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_lowercase() || c == '_' => {}
+        _ => return false,
+    }
+    username.len() <= 32
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+}
+
+/// Format-check a username and reject the reserved system names.
+pub fn validate_username(username: &str) -> io::Result<()> {
+    if !valid_username(username) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("invalid username: '{username}'"),
+        ));
+    }
+    if RESERVED_USERNAMES.contains(&username) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("reserved username: '{username}'"),
+        ));
+    }
+    Ok(())
+}
+
+/// Reject secrets that would break the line-oriented backends. `chpasswd`
+/// reads `user:password` lines, so a newline would inject a second record.
+fn validate_secret(secret: &str) -> io::Result<()> {
+    if secret.contains(['\n', '\r', '\0']) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "password must not contain control characters",
+        ));
+    }
+    Ok(())
+}
 
 struct Passwd {
     uid: libc::uid_t,
@@ -75,10 +122,20 @@ fn run_ok(cmd: &str, args: &[&str]) -> io::Result<()> {
 }
 
 /// sha512-crypt hash for a plaintext password (homed's hashedPassword slot).
+/// The plaintext goes in on stdin, never on the process table.
 fn hash_password(plaintext: &str) -> io::Result<String> {
-    let output = Command::new("openssl")
-        .args(["passwd", "-6", plaintext])
-        .output()?;
+    let mut child = Command::new("openssl")
+        .args(["passwd", "-6", "-stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    child
+        .stdin
+        .take()
+        .expect("stdin was piped")
+        .write_all(plaintext.as_bytes())?;
+    let output = child.wait_with_output()?;
     if !output.status.success() {
         return Err(io::Error::other(format!(
             "openssl passwd failed: {}",
@@ -125,21 +182,31 @@ fn create_homed_user(username: &str, secret: &str, hashed: bool) -> io::Result<(
         hash_password(secret)?
     };
 
-    let json = Command::new("jq")
+    // The secret goes in on stdin (`--rawfile p /dev/stdin`) so it never
+    // appears in jq's argv. Only the derived hash stays on argv.
+    let mut jq = Command::new("jq")
         .args([
             "-nc",
             "--arg",
             "u",
             username,
             "--arg",
-            "p",
-            secret,
-            "--arg",
             "h",
             &hash,
+            "--rawfile",
+            "p",
+            "/dev/stdin",
             "{userName:$u,disposition:\"regular\",enforcePasswordPolicy:false,memberOf:[\"sudo\",\"wheel\",\"systemd-journal\"],secret:{password:[$p]},privileged:{hashedPassword:[$h]}}",
         ])
-        .output()?;
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    jq.stdin
+        .take()
+        .expect("stdin was piped")
+        .write_all(secret.as_bytes())?;
+    let json = jq.wait_with_output()?;
     if !json.status.success() {
         return Err(io::Error::other(format!(
             "jq record build failed: {}",
@@ -179,9 +246,17 @@ fn create_homed_user(username: &str, secret: &str, hashed: bool) -> io::Result<(
 /// CreateHome (which leaves the home inactive) so the freshly created home
 /// stays mounted for the engine to install SSH keys.
 fn activate_homed_home_with_password(username: &str, password: &str) -> io::Result<()> {
-    let json = Command::new("jq")
-        .args(["-nc", "--arg", "p", password, "{password:[$p]}"])
-        .output()?;
+    let mut jq = Command::new("jq")
+        .args(["-nc", "--rawfile", "p", "/dev/stdin", "{password:[$p]}"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    jq.stdin
+        .take()
+        .expect("stdin was piped")
+        .write_all(password.as_bytes())?;
+    let json = jq.wait_with_output()?;
     if !json.status.success() {
         return Err(io::Error::other(format!(
             "jq secret build failed: {}",
@@ -228,12 +303,22 @@ fn activate_homed_home(username: &str) -> io::Result<()> {
 /// `passwd.hashed-password.*` credentials carry). Backend is selected by
 /// whether systemd-homed is running.
 pub fn create_user(username: &str, secret: &str, hashed: bool) -> io::Result<()> {
+    validate_username(username)?;
+    validate_secret(secret)?;
     if homed_active() {
         return create_homed_user(username, secret, hashed);
     }
     if !user_exists(username) {
         let status = Command::new("useradd")
-            .args(["-U", "-G", "wheel,systemd-journal", "-s", "/bin/bash", "-m"])
+            .args([
+                "-U",
+                "-G",
+                "wheel,systemd-journal",
+                "-s",
+                "/bin/bash",
+                "-m",
+                "--",
+            ])
             .arg(username)
             .status()?;
         if !status.success() {
@@ -264,6 +349,13 @@ pub fn create_user(username: &str, secret: &str, hashed: bool) -> io::Result<()>
 /// into `<home>/.ssh/authorized_keys`. Returns `Ok(false)` when no such
 /// credential exists.
 pub fn install_authorized_keys(creds: &Creds, username: &str) -> io::Result<bool> {
+    // Format-check only: unlike create_user this legitimately targets root.
+    if !valid_username(username) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("invalid username: '{username}'"),
+        ));
+    }
     let Some(keys) = creds.get_bytes(&format!("ssh.authorized_keys.{username}")) else {
         return Ok(false);
     };
@@ -279,12 +371,37 @@ pub fn install_authorized_keys(creds: &Creds, username: &str) -> io::Result<bool
         activate_homed_home(username)?;
     }
 
+    // The home is user-writable, so never follow a symlink planted there
+    // (a `.ssh`/`authorized_keys` symlink could redirect root's write).
     let ssh_dir = std::path::Path::new(&pw.home).join(".ssh");
-    fs::create_dir_all(&ssh_dir)?;
+    match fs::symlink_metadata(&ssh_dir) {
+        Ok(md) if md.file_type().is_symlink() => {
+            return Err(io::Error::other(format!(
+                "refusing to write through symlinked {}",
+                ssh_dir.display()
+            )));
+        }
+        Ok(md) if !md.is_dir() => {
+            return Err(io::Error::other(format!(
+                "{} is not a directory",
+                ssh_dir.display()
+            )));
+        }
+        Ok(_) => {}
+        Err(_) => fs::create_dir_all(&ssh_dir)?,
+    }
     fs::set_permissions(&ssh_dir, fs::Permissions::from_mode(0o700))?;
 
     let auth_keys = ssh_dir.join("authorized_keys");
-    fs::write(&auth_keys, keys)?;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(&auth_keys)?;
+    file.write_all(&keys)?;
+    drop(file);
     fs::set_permissions(&auth_keys, fs::Permissions::from_mode(0o600))?;
 
     chown(&ssh_dir, Some(pw.uid), Some(pw.gid))?;
@@ -300,5 +417,33 @@ mod tests {
     fn lookups() {
         assert!(user_exists("root"));
         assert!(!user_exists("operator-no-such-user-424242"));
+    }
+
+    #[test]
+    fn usernames() {
+        assert!(valid_username("bob"));
+        assert!(valid_username("_svc"));
+        assert!(valid_username("a-b_1"));
+        assert!(!valid_username("Bob"));
+        assert!(!valid_username("-lead"));
+        assert!(!valid_username("1st"));
+        assert!(!valid_username(""));
+        assert!(!valid_username("with space"));
+        assert!(!valid_username("a".repeat(33).as_str()));
+        assert!(validate_username("bob").is_ok());
+        // Reserved names are rejected by the engine regardless of the UI.
+        assert!(validate_username("root").is_err());
+        assert!(validate_username("operator").is_err());
+    }
+
+    #[test]
+    fn secrets() {
+        assert!(validate_secret("hunter2").is_ok());
+        // A colon is fine: chpasswd splits on the first one.
+        assert!(validate_secret("a:b").is_ok());
+        // A newline would inject a second chpasswd record.
+        assert!(validate_secret("x\nroot:new").is_err());
+        assert!(validate_secret("x\r").is_err());
+        assert!(validate_secret("x\0y").is_err());
     }
 }

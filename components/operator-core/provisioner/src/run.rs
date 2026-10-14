@@ -44,6 +44,9 @@ pub fn run_headless() -> Result<(), String> {
     }
 
     if let Some(username) = creds.get("firstboot.username") {
+        // Validate before the username is used to build credential paths
+        // (and before it reaches useradd/homed).
+        user::validate_username(&username).map_err(|e| e.to_string())?;
         let hashed = match (
             creds.get(&format!("passwd.hashed-password.{username}")),
             creds.get(&format!("passwd.plaintext-password.{username}")),
