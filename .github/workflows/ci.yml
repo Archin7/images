@@ -5,14 +5,18 @@
 #   rustfmt on all Rust apps, clippy on the pure-Rust apps, shellcheck.
 #   Clippy on the desktop wizards (cosmic, gnome) needs the Fedora GUI
 #   toolchain, so it runs on the self-hosted runner instead.
-# - build-and-smoke needs KVM and the Fedora build toolchain. It runs on the
-#   `ci-vm` runners: disposable builder VMs orchestrated by
-#   scripts/ci-pool, so build/PR code never executes on the CI host
-#   (see docs/ci.md).
+# - build / build-server just build the image, **unsigned** (no keys at
+#   build time), on the `ci-vm` runners: disposable builder VMs orchestrated
+#   by scripts/ci-pool (see docs/ci.md).
 #
-# The self-hosted build/smoke jobs run **only on pushes to main** (and only
-# when the commit message carries the [ci] marker) — never on pull requests.
-# PRs get the hosted lint and nothing else; no PR code ever reaches the
+# Image smoke tests are NOT part of CI: an unsigned image can't boot under
+# the shipped systemd.image_policy (usr=signed), and signing happens only on
+# the signing host. Run the smoke suite by hand (`scripts/build` + the
+# unsigned artifacts signed, see docs/ci.md).
+#
+# The self-hosted build jobs run **only on pushes to main**, and only when
+# the commit message carries the [ci] marker — never on pull requests. PRs
+# get the hosted lint and nothing else; no PR code ever reaches the
 # self-hosted builder VMs.
 
 name: CI
@@ -38,7 +42,7 @@ jobs:
     name: Gate (hosted)
     runs-on: ubuntu-24.04
     outputs:
-      smoke: ${{ steps.check.outputs.smoke }}
+      build: ${{ steps.check.outputs.build }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -49,9 +53,9 @@ jobs:
       - id: check
         run: |
           if git log -1 --pretty=%B | grep -qF '[ci]'; then
-            echo "smoke=true" >> "$GITHUB_OUTPUT"
+            echo "build=true" >> "$GITHUB_OUTPUT"
           else
-            echo "smoke=false" >> "$GITHUB_OUTPUT"
+            echo "build=false" >> "$GITHUB_OUTPUT"
           fi
 
   lint:
@@ -75,14 +79,16 @@ jobs:
       - name: Lint
         run: scripts/lint --no-gui
 
-  build-and-smoke:
-    name: Build + VM smoke (self-hosted VM)
+  build:
+    name: Build (self-hosted VM)
     runs-on: [self-hosted, linux, x64, kvm, fedora, ci-vm]
     needs: gate
     # Pushes to main only (never PRs), and opt-in via [ci] (see gate). The
     # runner is a disposable VM (docs/ci.md).
-    if: "github.event_name == 'push' && needs.gate.outputs.smoke == 'true'"
+    if: "github.event_name == 'push' && needs.gate.outputs.build == 'true'"
     timeout-minutes: 120
+    env:
+      OPERATOR_UNSIGNED: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -93,12 +99,6 @@ jobs:
         run: |
           git config --global url."https://github.com/".insteadOf "git@github.com:"
           git submodule update --init --recursive
-
-      # Drop the previous build's config history so `mkosi vm` (pytest) boots
-      # exactly the image this job built. mkosi.cache stays: it holds the
-      # package/tools-tree cache that makes incremental builds fast.
-      - name: Clear stale build history
-        run: rm -rf .mkosi-private
 
       - name: Lint (full, incl. desktop wizards)
         run: scripts/lint
@@ -106,24 +106,21 @@ jobs:
       - name: Build wizard/engine binaries + extctl RPM
         run: scripts/setup
 
-      - name: Build image
+      - name: Build image (unsigned)
         run: scripts/build
 
-      - name: VM smoke tests
-        run: scripts/test
-
-  # Server variant: pin Profiles=server (the base job builds whatever
-  # mkosi.local.conf the runner is pre-configured with) and run the same
-  # smoke suite, which includes tests/test_server.py. Serialized after the
-  # base job (`needs:`) because two mkosi builds cannot share the workspace,
-  # cache and output dirs in parallel. Each is its own VM, so the builds
-  # cannot interfere across jobs either.
-  build-and-smoke-server:
-    name: Build + VM smoke — server (self-hosted VM)
+  # Server variant: pin Profiles=server. Serialized after the base job
+  # (`needs:`) because two mkosi builds cannot share the workspace, cache and
+  # output dirs in parallel. Each is its own VM, so they cannot interfere
+  # across jobs either.
+  build-server:
+    name: Build — server (self-hosted VM)
     runs-on: [self-hosted, linux, x64, kvm, fedora, ci-vm]
-    needs: [gate, build-and-smoke]
-    if: "github.event_name == 'push' && needs.gate.outputs.smoke == 'true'"
+    needs: [gate, build]
+    if: "github.event_name == 'push' && needs.gate.outputs.build == 'true'"
     timeout-minutes: 120
+    env:
+      OPERATOR_UNSIGNED: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -134,9 +131,6 @@ jobs:
         run: |
           git config --global url."https://github.com/".insteadOf "git@github.com:"
           git submodule update --init --recursive
-
-      - name: Clear stale build history
-        run: rm -rf .mkosi-private
 
       # Untracked, so the runner's pre-placed local config does not leak in.
       - name: Pin the server profile
@@ -147,8 +141,5 @@ jobs:
       - name: Build wizard/engine binaries + extctl RPM
         run: scripts/setup
 
-      - name: Build server image
+      - name: Build server image (unsigned)
         run: scripts/build
-
-      - name: VM smoke tests (server)
-        run: scripts/test

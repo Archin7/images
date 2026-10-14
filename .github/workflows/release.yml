@@ -5,10 +5,12 @@
 # Triggered manually (workflow_dispatch) or by a push to main whose commit
 # message contains `release:` or `[release]`; other pushes are ignored.
 #
-# The build is handed to the local signing step by uploading unsigned
-# artifacts to a staging store; `scripts/release` on the signing host pulls
-# them, signs locally, and publishes to the release store. CI never sees the
-# signing key (docs/update-server.md).
+# The image is built **unsigned** (no signing key in CI): the verity-sig
+# partition is deferred and the UKI left unsigned. CI stages these unsigned
+# artifacts in a staging store; on the signing host `scripts/sign-image`
+# signs the UKI + fills the verity signature, then `scripts/release` signs
+# the manifest and publishes. CI never sees the signing key
+# (docs/ci.md, docs/update-server.md).
 #
 # The automated *signing* pipeline itself remains unwired: production key
 # management depends on the key ceremony in docs/production-readiness.md (P0).
@@ -33,6 +35,8 @@ jobs:
     runs-on: [self-hosted, linux, x64, kvm, fedora, ci-vm]
     if: "github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'release:') || contains(github.event.head_commit.message, '[release]')"
     timeout-minutes: 180
+    env:
+      OPERATOR_UNSIGNED: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
