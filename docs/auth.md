@@ -35,10 +35,9 @@ everywhere first, so **server** never runs it.
 - **Creation**: the engine calls homed's D-Bus `CreateHome` with a JSON
   user record — admin groups (`sudo`, `wheel` and `systemd-journal`), plaintext
   password plus a sha512 hash (via `openssl passwd -6`). The record is built
-  with `jq` (so passwords can't break escaping) and the D-Bus call goes
-  through `busctl` — both are present in the image, keeping the engine
-  dependency-free beyond libc. The password is fed to `jq`/`openssl` on
-  stdin, never as an argument.
+  with `serde_json` and the call is made directly over D-Bus with `zbus` (no
+  `busctl`/`jq` subprocesses), so the password never appears in any process
+  argument list; it is fed to `openssl` on stdin.
 - **Activation**: `CreateHome` activates then deactivates the home to store
   the LUKS key token. The engine re-activates with the plaintext password
   right after (when the caller passed plaintext) so SSH keys can be written

@@ -109,16 +109,59 @@ fn homed_active() -> bool {
     output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == "active"
 }
 
-fn run_ok(cmd: &str, args: &[&str]) -> io::Result<()> {
-    let output = Command::new(cmd).args(args).output()?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        Err(io::Error::other(format!(
-            "{cmd} failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        )))
-    }
+/// The two D-Bus services the engine drives. The engine speaks D-Bus
+/// directly (via zbus) instead of shelling out to `busctl`, so the secret
+/// never appears in any process's argv.
+#[zbus::proxy(
+    interface = "org.freedesktop.home1.Manager",
+    default_service = "org.freedesktop.home1",
+    default_path = "/org/freedesktop/home1",
+    gen_blocking = true
+)]
+trait Home1Manager {
+    fn create_home(&self, user_record: &str) -> zbus::Result<()>;
+    fn activate_home(&self, user_name: &str, secret: &str) -> zbus::Result<()>;
+}
+
+#[zbus::proxy(
+    interface = "org.freedesktop.Accounts",
+    default_service = "org.freedesktop.Accounts",
+    default_path = "/org/freedesktop/Accounts",
+    gen_blocking = true
+)]
+trait Accounts {
+    // CacheUser returns the user's object path; we only care that it succeeded.
+    fn cache_user(&self, user_name: &str) -> zbus::Result<zbus::zvariant::OwnedObjectPath>;
+}
+
+fn system_connection() -> io::Result<zbus::blocking::Connection> {
+    zbus::blocking::Connection::system().map_err(io::Error::other)
+}
+
+/// A systemd-homed JSON user record for a new admin account, serialized with
+/// serde_json so the password can't break escaping.
+#[derive(serde::Serialize)]
+struct HomedRecord<'a> {
+    #[serde(rename = "userName")]
+    user_name: &'a str,
+    disposition: &'a str,
+    #[serde(rename = "enforcePasswordPolicy")]
+    enforce_password_policy: bool,
+    #[serde(rename = "memberOf")]
+    member_of: [&'a str; 3],
+    secret: Secret<'a>,
+    privileged: Privileged<'a>,
+}
+
+#[derive(serde::Serialize)]
+struct Secret<'a> {
+    password: [&'a str; 1],
+}
+
+#[derive(serde::Serialize)]
+struct Privileged<'a> {
+    #[serde(rename = "hashedPassword")]
+    hashed_password: [&'a str; 1],
 }
 
 /// sha512-crypt hash for a plaintext password (homed's hashedPassword slot).
@@ -152,84 +195,42 @@ fn hash_password(plaintext: &str) -> io::Result<String> {
 /// after a real admin user exists. The cache persists in
 /// /var/lib/AccountsService/users/ and the call is idempotent.
 fn cache_accounts_user(username: &str) -> io::Result<()> {
-    run_ok(
-        "busctl",
-        &[
-            "call",
-            "org.freedesktop.Accounts",
-            "/org/freedesktop/Accounts",
-            "org.freedesktop.Accounts",
-            "CacheUser",
-            "s",
-            username,
-        ],
-    )
+    let conn = system_connection()?;
+    let accounts = AccountsProxyBlocking::new(&conn).map_err(io::Error::other)?;
+    accounts
+        .cache_user(username)
+        .map(|_| ())
+        .map_err(io::Error::other)
 }
 
-/// Create a systemd-homed user from a plaintext password. The record shape
-/// mirrors the old cosmic wizard's CreateHome call; JSON is built with `jq`
-/// (present in the image) so passwords can't break escaping, and the D-Bus
-/// call goes through `busctl` (systemd) to keep the crate dependency-free
-/// beyond libc. The caller has already established that the user does not
-/// exist and that a plaintext password is available.
+/// Create a systemd-homed user from a plaintext password. The caller has
+/// already established that the user does not exist and that a plaintext
+/// password is available.
 fn create_homed_user(username: &str, secret: &str) -> io::Result<()> {
     let hash = hash_password(secret)?;
+    let record = HomedRecord {
+        user_name: username,
+        disposition: "regular",
+        enforce_password_policy: false,
+        member_of: ["sudo", "wheel", "systemd-journal"],
+        secret: Secret { password: [secret] },
+        privileged: Privileged {
+            hashed_password: [hash.as_str()],
+        },
+    };
+    let record = serde_json::to_string(&record).map_err(io::Error::other)?;
 
-    // The secret goes in on stdin (`--rawfile p /dev/stdin`) so it never
-    // appears in jq's argv. Only the derived hash stays on argv.
-    let mut jq = Command::new("jq")
-        .args([
-            "-nc",
-            "--arg",
-            "u",
-            username,
-            "--arg",
-            "h",
-            &hash,
-            "--rawfile",
-            "p",
-            "/dev/stdin",
-            "{userName:$u,disposition:\"regular\",enforcePasswordPolicy:false,memberOf:[\"sudo\",\"wheel\",\"systemd-journal\"],secret:{password:[$p]},privileged:{hashedPassword:[$h]}}",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    jq.stdin
-        .take()
-        .expect("stdin was piped")
-        .write_all(secret.as_bytes())?;
-    let json = jq.wait_with_output()?;
-    if !json.status.success() {
-        return Err(io::Error::other(format!(
-            "jq record build failed: {}",
-            String::from_utf8_lossy(&json.stderr).trim()
-        )));
-    }
-    let record = String::from_utf8_lossy(&json.stdout).trim().to_string();
-
-    // busctl has no way to read a method argument from a file, so the JSON
-    // record (which embeds the plaintext password) is still passed as an
-    // argument here. This hop runs as root at first boot, before any human
-    // user exists; a proper fix would speak D-Bus directly (sd-bus) instead
-    // of shelling out.
-    run_ok(
-        "busctl",
-        &[
-            "call",
-            "org.freedesktop.home1",
-            "/org/freedesktop/home1",
-            "org.freedesktop.home1.Manager",
-            "CreateHome",
-            "s",
-            &record,
-        ],
-    )?;
+    let conn = system_connection()?;
+    let homed = Home1ManagerProxyBlocking::new(&conn).map_err(io::Error::other)?;
+    homed.create_home(&record).map_err(io::Error::other)?;
 
     // CreateHome leaves the home inactive (it activates then deactivates to
     // store the LUKS key token). Keep it mounted so the engine can install
     // SSH keys right after.
-    activate_homed_home_with_password(username, secret)?;
+    let act_secret = serde_json::json!({ "password": [secret] }).to_string();
+    homed
+        .activate_home(username, &act_secret)
+        .map_err(io::Error::other)?;
 
     // Make the new user visible to GDM's initial-setup check immediately
     // (the interactive wizard path runs while GDM is already up).
@@ -237,60 +238,15 @@ fn create_homed_user(username: &str, secret: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// Activate a homed home with its plaintext password. Used right after
-/// CreateHome (which leaves the home inactive) so the freshly created home
-/// stays mounted for the engine to install SSH keys.
-fn activate_homed_home_with_password(username: &str, password: &str) -> io::Result<()> {
-    let mut jq = Command::new("jq")
-        .args(["-nc", "--rawfile", "p", "/dev/stdin", "{password:[$p]}"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    jq.stdin
-        .take()
-        .expect("stdin was piped")
-        .write_all(password.as_bytes())?;
-    let json = jq.wait_with_output()?;
-    if !json.status.success() {
-        return Err(io::Error::other(format!(
-            "jq secret build failed: {}",
-            String::from_utf8_lossy(&json.stderr).trim()
-        )));
-    }
-    let secret = String::from_utf8_lossy(&json.stdout).trim().to_string();
-    run_ok(
-        "busctl",
-        &[
-            "call",
-            "org.freedesktop.home1",
-            "/org/freedesktop/home1",
-            "org.freedesktop.home1.Manager",
-            "ActivateHome",
-            "ss",
-            username,
-            &secret,
-        ],
-    )
-}
-
 /// Best-effort activation of an existing homed home without a password,
-/// hoping the LUKS key token homed stored at creation time suffices (used on
-/// re-runs where the home went back to sleep).
+/// hoping the LUKS key token homed stored at creation time suffices (used
+/// when the home went back to sleep before SSH keys are installed).
 fn activate_homed_home(username: &str) -> io::Result<()> {
-    run_ok(
-        "busctl",
-        &[
-            "call",
-            "org.freedesktop.home1",
-            "/org/freedesktop/home1",
-            "org.freedesktop.home1.Manager",
-            "ActivateHome",
-            "ss",
-            username,
-            "{}",
-        ],
-    )
+    let conn = system_connection()?;
+    let homed = Home1ManagerProxyBlocking::new(&conn).map_err(io::Error::other)?;
+    homed
+        .activate_home(username, "{}")
+        .map_err(io::Error::other)
 }
 
 /// The account backend to use, chosen from the runtime environment.
