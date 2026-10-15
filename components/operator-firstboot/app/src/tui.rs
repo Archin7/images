@@ -35,9 +35,13 @@ struct Term;
 impl Term {
     fn enter() -> io::Result<Self> {
         enable_raw_mode()?;
+        // Construct the guard before the fallible draw so a failure here
+        // still runs Drop (and restores the terminal) instead of leaving the
+        // console in raw mode.
+        let term = Self;
         let mut stdout = io::stdout();
         execute!(stdout, Hide, Clear(ClearType::All), MoveTo(0, 0))?;
-        Ok(Self)
+        Ok(term)
     }
 
     fn leave(&self) -> io::Result<()> {
@@ -121,7 +125,7 @@ fn frame(cols: u16, rows: u16) -> io::Result<()> {
 /// A full-width solid orange bar.
 fn bar(row: u16, cols: u16) -> io::Result<()> {
     let mut stdout = io::stdout();
-    let bar: String = BAR_CHAR.to_string().repeat(cols as usize);
+    let bar: String = std::iter::repeat_n(BAR_CHAR, cols as usize).collect();
     queue!(stdout, MoveTo(0, row), PrintStyledContent(bar.with(ORANGE)))?;
     Ok(())
 }
@@ -760,9 +764,14 @@ fn input_dialog(
         let field_row = y + 3;
         let field = format!("> {line}");
         put_styled(field_row, x + 2, field.white())?;
+        // `line` is truncated by character and the cursor is a character
+        // index, so clamp against the character count, not the byte length.
         queue!(
             io::stdout(),
-            MoveTo(x + 4 + (buf.cursor().min(line.len())) as u16, field_row)
+            MoveTo(
+                x + 4 + (buf.cursor().min(line.chars().count())) as u16,
+                field_row
+            )
         )?;
 
         put_center_in(y + 6, x, w, INPUT_FOOTER.dark_grey(), INPUT_FOOTER.len())?;
@@ -818,7 +827,11 @@ fn form_field(
     let field = format!("[{:<fw$}]", line);
     queue!(stdout, MoveTo(x + 14, y), Print(field))?;
     if focused {
-        queue!(stdout, MoveTo(x + 15 + cursor.min(fw) as u16, y))?;
+        // Character-index cursor into the (char-truncated) line.
+        queue!(
+            stdout,
+            MoveTo(x + 15 + cursor.min(line.chars().count()) as u16, y)
+        )?;
     }
     Ok(())
 }
