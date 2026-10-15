@@ -104,6 +104,25 @@ in the suspend path instead of sleeping.
 boot. It's not a wake problem, the VM can't suspend at all. Booting without
 secure-boot firmware would allow S3 but defeats testing the real boot path.
 
+## Transient "Device or resource busy" from systemd-homework on first boot
+
+**Symptom**: On a desktop-family (systemd-homed) build, `journalctl -p err`
+shows `systemd-homework[...]: device-mapper: remove ioctl on home-<user>
+failed: Device or resource busy` during first boot.
+
+**Root cause**: systemd-homed's `CreateHome` unmounts the freshly created
+home and immediately asks the kernel to remove its device-mapper device.
+The kernel transiently reports `EBUSY` because the unmount has not fully
+settled; homed then removes the device successfully a moment later (the
+journal shows `block device /dev/dm-N has been removed`). It is a race
+inside systemd-homed, not Operator's provisioning code, and the home
+activates normally afterwards.
+
+**Fix**: None needed — it is cosmetic and self-recovering. The image smoke
+test allowlists the message (`tests/test_image.py`). Only appears on
+homed builds, which is why it went unnoticed while smoke runs used the
+server profile.
+
 ## Password auth in COSMIC greeter
 
 First-boot COSMIC greeter login goes through `pam_systemd_home.so` (homed

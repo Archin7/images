@@ -34,6 +34,12 @@ ALLOWLIST = [
     # sshd sessions opened by the test harness occasionally time out against
     # logind while first boot is busy.
     re.compile(r"pam_systemd\(sshd:session\): Failed to issue io\.systemd\.Login\.CreateSession"),
+    # systemd-homed's CreateHome unmounts the new home and immediately
+    # removes its dm device; the kernel transiently reports EBUSY before the
+    # unmount fully settles. homed retries and the device is gone a moment
+    # later ("block device ... has been removed"), so this is cosmetic and
+    # outside Operator's code. Only occurs on homed (desktop-family) builds.
+    re.compile(r"systemd-homework.*remove ioctl on home-\S+ failed: Device or resource busy"),
 ]
 
 pytestmark = pytest.mark.image
