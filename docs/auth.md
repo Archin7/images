@@ -60,12 +60,13 @@ Homed users are visible through NSS via nss-systemd even while inactive, so
 working — an inactive homed user reports the fallback home `/` and
 `systemd-home-fallback-shell` until activated.
 
-**Known limitations (need real homed testing to fix):** on the already-
-exists path the engine only re-caches the account and does not update the
-password, so re-provisioning an existing homed user with a new password is a
-no-op; and a `passwd.hashed-password.*` credential has no plaintext to derive
-the per-user LUKS key from, so it is only meaningful for the classic backend.
-Both are tracked as follow-ups.
+**One-shot provisioning.** The engine never modifies an account that
+already exists: re-running with a credential (or a stale one) leaves the
+existing password untouched, on both backends. A `passwd.hashed-password.*`
+credential is refused for systemd-homed users — there is no plaintext to
+derive the per-user LUKS key from — so desktop-family profiles must use
+`passwd.plaintext-password.*`; hashed credentials remain valid on the
+classic (server) backend.
 
 ## Classic passwd users (server profile)
 

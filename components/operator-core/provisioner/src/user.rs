@@ -166,21 +166,14 @@ fn cache_accounts_user(username: &str) -> io::Result<()> {
     )
 }
 
-/// Create a homed user. `secret` is the plaintext password (or, with
-/// `hashed`, a crypt(3) hash); the record shape mirrors the old cosmic
-/// wizard's CreateHome call. JSON is built with `jq` (present in the image)
-/// so passwords can't break escaping; the D-Bus call goes through `busctl`
-/// (systemd) to keep the crate dependency-free beyond libc.
-fn create_homed_user(username: &str, secret: &str, hashed: bool) -> io::Result<()> {
-    if user_exists(username) {
-        cache_accounts_user(username)?;
-        return Ok(());
-    }
-    let hash = if hashed {
-        secret.to_string()
-    } else {
-        hash_password(secret)?
-    };
+/// Create a systemd-homed user from a plaintext password. The record shape
+/// mirrors the old cosmic wizard's CreateHome call; JSON is built with `jq`
+/// (present in the image) so passwords can't break escaping, and the D-Bus
+/// call goes through `busctl` (systemd) to keep the crate dependency-free
+/// beyond libc. The caller has already established that the user does not
+/// exist and that a plaintext password is available.
+fn create_homed_user(username: &str, secret: &str) -> io::Result<()> {
+    let hash = hash_password(secret)?;
 
     // The secret goes in on stdin (`--rawfile p /dev/stdin`) so it never
     // appears in jq's argv. Only the derived hash stays on argv.
@@ -235,11 +228,8 @@ fn create_homed_user(username: &str, secret: &str, hashed: bool) -> io::Result<(
 
     // CreateHome leaves the home inactive (it activates then deactivates to
     // store the LUKS key token). Keep it mounted so the engine can install
-    // SSH keys right after — requires the plaintext password, which we only
-    // have when the caller passed plaintext.
-    if !hashed {
-        activate_homed_home_with_password(username, secret)?;
-    }
+    // SSH keys right after.
+    activate_homed_home_with_password(username, secret)?;
 
     // Make the new user visible to GDM's initial-setup check immediately
     // (the interactive wizard path runs while GDM is already up).
@@ -303,32 +293,68 @@ fn activate_homed_home(username: &str) -> io::Result<()> {
     )
 }
 
-/// Create or update the admin account. The password may be plaintext or,
-/// with `hashed`, a crypt(3) hash (what `passwd.plaintext-password.*` vs
-/// `passwd.hashed-password.*` credentials carry). Backend is selected by
-/// whether systemd-homed is running.
-pub fn create_user(username: &str, secret: &str, hashed: bool) -> io::Result<()> {
+/// The account backend to use, chosen from the runtime environment.
+#[derive(Debug, PartialEq, Eq)]
+enum Backend {
+    Homed,
+    Classic,
+}
+
+/// Decide how (or whether) to create the account without touching the
+/// system. Provisioning is one-shot: an account that already exists is never
+/// modified (a re-run or a stale credential must not reset a password), and
+/// a hashed credential cannot create a systemd-homed user because there is
+/// no plaintext to derive the per-user LUKS key from.
+fn plan_backend(username: &str, hashed: bool, exists: bool, homed: bool) -> io::Result<Backend> {
     validate_username(username)?;
-    validate_secret(secret)?;
-    if homed_active() {
-        return create_homed_user(username, secret, hashed);
+    if exists {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("user '{username}' already exists; refusing to modify it"),
+        ));
     }
-    if !user_exists(username) {
-        let status = Command::new("useradd")
-            .args([
-                "-U",
-                "-G",
-                "wheel,systemd-journal",
-                "-s",
-                "/bin/bash",
-                "-m",
-                "--",
-            ])
-            .arg(username)
-            .status()?;
-        if !status.success() {
-            return Err(io::Error::other(format!("useradd failed for '{username}'")));
+    if homed {
+        if hashed {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "hashed-password credentials cannot create a systemd-homed user; \
+                 provide a plaintext password",
+            ));
         }
+        return Ok(Backend::Homed);
+    }
+    Ok(Backend::Classic)
+}
+
+/// Create the admin account. Never modifies an account that already exists.
+/// The password may be plaintext or, with `hashed`, a crypt(3) hash (what
+/// `passwd.plaintext-password.*` vs `passwd.hashed-password.*` credentials
+/// carry); the backend is selected by whether systemd-homed is running.
+pub fn create_user(username: &str, secret: &str, hashed: bool) -> io::Result<()> {
+    validate_secret(secret)?;
+    match plan_backend(username, hashed, user_exists(username), homed_active())? {
+        Backend::Homed => create_homed_user(username, secret),
+        Backend::Classic => create_classic_user(username, secret, hashed),
+    }
+}
+
+/// Create a classic passwd user (`useradd` + `chpasswd`). The caller has
+/// already established that the user does not exist.
+fn create_classic_user(username: &str, secret: &str, hashed: bool) -> io::Result<()> {
+    let status = Command::new("useradd")
+        .args([
+            "-U",
+            "-G",
+            "wheel,systemd-journal",
+            "-s",
+            "/bin/bash",
+            "-m",
+            "--",
+        ])
+        .arg(username)
+        .status()?;
+    if !status.success() {
+        return Err(io::Error::other(format!("useradd failed for '{username}'")));
     }
 
     let mut cmd = Command::new("chpasswd");
@@ -439,6 +465,32 @@ mod tests {
         // Reserved names are rejected by the engine regardless of the UI.
         assert!(validate_username("root").is_err());
         assert!(validate_username("operator").is_err());
+    }
+
+    #[test]
+    fn plan_backend_is_one_shot() {
+        // New user, homed, plaintext -> homed backend.
+        assert_eq!(
+            plan_backend("bob", false, false, true).unwrap(),
+            Backend::Homed
+        );
+        // New user, classic, plaintext or hashed -> classic backend.
+        assert_eq!(
+            plan_backend("bob", false, false, false).unwrap(),
+            Backend::Classic
+        );
+        assert_eq!(
+            plan_backend("bob", true, false, false).unwrap(),
+            Backend::Classic
+        );
+        // An existing account is never modified, on either backend.
+        assert!(plan_backend("bob", false, true, false).is_err());
+        assert!(plan_backend("bob", false, true, true).is_err());
+        // A hashed credential cannot create a systemd-homed user.
+        assert!(plan_backend("bob", true, false, true).is_err());
+        // Reserved / invalid names are rejected before anything else.
+        assert!(plan_backend("root", false, false, true).is_err());
+        assert!(plan_backend("Bob", false, false, false).is_err());
     }
 
     #[test]
