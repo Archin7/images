@@ -39,7 +39,7 @@ ALLOWLIST = [
     # unmount fully settles. homed retries and the device is gone a moment
     # later ("block device ... has been removed"), so this is cosmetic and
     # outside Operator's code. Only occurs on homed (desktop-family) builds.
-    re.compile(r"systemd-homework.*remove ioctl on home-\S+ failed: Device or resource busy"),
+    re.compile(r"systemd-homework.*remove ioctl on home-\S+\s+failed: Device or resource busy"),
 ]
 
 pytestmark = pytest.mark.image
