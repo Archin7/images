@@ -2,14 +2,9 @@
 
 Operator is a pragmatic, high-stability Linux® based operating system.
 
-Operator comes with a desktop (Operator D) and server variant (Operator S). The
-default desktop is a **Hyprland** session (see the Hyprland section below). It
-is designed to be infinitely hackable while retaining all security and stability
-guarantees.
-
-The server variant is an image-based container host: podman (with docker-CLI
-compat) for applications, a firewall on by default, SSH, and the same
-atomic-update and first-boot machinery as the desktop. See `docs/server.md`.
+Operator is a desktop operating system. The default desktop is a **Hyprland**
+session (see the Hyprland section below). It is designed to be infinitely
+hackable while retaining all security and stability guarantees.
 
 Like systems such as MacOS or Android, there is a meaningful difference between
 system software and application software due to the system being distributed as
@@ -125,17 +120,15 @@ systemd credentials as the other profiles provision it unattended. See
 
 All desktop-family profiles (desktop, cosmic, gnome, shell) create
 **systemd-homed** users with per-user LUKS-encrypted homes on a dedicated
-home partition; the server profile uses classic passwd users and runs
-podman for containers (see `docs/server.md`). First boot
-runs the terminal `operator-firstboot` wizard (base desktop/server, and
-shell) or a graphical wizard (cosmic, gnome). See `docs/install-flow.md`
-for the full first-boot flow.
+home partition. First boot runs the terminal `operator-firstboot` wizard
+(desktop, shell) or a graphical wizard (cosmic, gnome). See
+`docs/install-flow.md` for the full first-boot flow.
 
 If you get stuck at "authenticating...", see `docs/known-issues.md`.
 
 See `docs/` for more: [architecture](docs/architecture.md),
 [branding & services](docs/branding-and-services.md), [auth](docs/auth.md),
-[first-boot](docs/install-flow.md), [server](docs/server.md),
+[first-boot](docs/install-flow.md),
 [live installer](docs/live-install.md),
 [boot counting](docs/boot-counting.md),
 [OTA updates](docs/ota-updates.md), [update server](docs/update-server.md),

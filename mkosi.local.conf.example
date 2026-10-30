@@ -6,10 +6,8 @@
 
 [Config]
 # Enable build profiles. Available profiles (see mkosi.profiles/):
-#   desktop, server, cosmic, gnome, shell, devel
-# `server` produces the container-host variant (podman + firewall on by
-# default; see docs/server.md); enabling no desktop-family profile also
-# yields it. `devel` points OTA updates at the local dev server instead of
+#   desktop, cosmic, gnome, shell, devel
+# `devel` points OTA updates at the local dev server instead of
 #   updates.operatorlinux.com (see docs/ota-updates.md). `shell` is the
 #   default Hyprland desktop and pulls Hyprland from a third-party COPR
 #   (see docs/shell.md).

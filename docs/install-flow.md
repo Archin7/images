@@ -55,11 +55,10 @@ tokens are enrolled to the target TPM2 by repart itself. This is what
 makes `dd`-ing the image to arbitrary hardware safe — nothing in the
 image is bound to the build machine.
 
-Root carries `/var` as a subvolume. The `home` partition exists only on
-desktop-family profiles (desktop, shell, cosmic, gnome — it rides on the
+Root carries `/var` as a subvolume. The `home` partition exists on every
+desktop-family profile (desktop, shell, cosmic, gnome — it rides on the
 `operator-desktop` component) and is auto-mounted at `/home` by
-systemd-gpt-auto-generator; server has no home partition and keeps a plain
-`/home` directory on root. `/usr` stays read-only and verity-protected.
+systemd-gpt-auto-generator. `/usr` stays read-only and verity-protected.
 
 ## First-boot services
 
@@ -87,7 +86,7 @@ cosmic routes its greeter wrapper to the wizard when no real user exists;
 gnome lets GDM launch its initial-setup session (Operator's GTK wizard)
 when no accounts exist.
 
-The non-DE profiles (desktop, shell, server) run `operator-firstboot` on the
+The non-DE profiles (desktop, shell) run `operator-firstboot` on the
 console — a fullscreen wizard in the Operator orange-and-black theme that
 handles locale, keymap, timezone, hostname, recovery-key enrollment and
 admin-user creation, and can be provisioned non-interactively. The wizard
@@ -102,7 +101,7 @@ the terminal path (and vice versa) without a rebuild.
 
 ### Terminal firstboot wizard
 
-Non-DE profiles (desktop, shell, server) get a single Rust wizard,
+Non-DE profiles (desktop, shell) get a single Rust wizard,
 `operator-firstboot`, which replaces both `systemd-firstboot` and the old
 user-creation shell script. It does everything systemd-firstboot did on the
 console — locale, keymap, timezone, hostname — **except** setting a root
@@ -152,8 +151,7 @@ understands imported. Its behaviour:
    through.
 6. User creation is delegated to the shared `operator-provision` engine
    (`create-user`; the same path the graphical wizard uses), which creates
-   a systemd-homed user on desktop-family profiles and a classic passwd
-   user on server.
+   a systemd-homed user on desktop-family profiles.
 7. `ssh.authorized_keys.root` installs keys for root (root stays
    passwordless), and `ssh.authorized_keys.<user>` for the admin user.
 
@@ -211,7 +209,7 @@ The decision differs per profile but always answers the same question:
 - **gnome**: GDM's `wants_initial_setup` asks AccountsService whether any
   accounts exist — none -> launch the initial-setup session (Operator's
   GTK wizard); users exist -> show the login screen.
-- **desktop/shell/server**: `operator-firstboot` skips itself silently when
+- **desktop/shell**: `operator-firstboot` skips itself silently when
   a real user already exists.
 
 Both DE paths pick up users from `/etc/passwd` and, via nss-systemd, any
@@ -239,7 +237,7 @@ There is **no bootstrap/fallback login account** on any profile. The old
 `wizard` account (cosmic) was removed: the greeter runs under the
 `cosmic-greeter` system user, which is created by the cosmic-greeter/greetd
 packages and is not a login account. A machine with no users always boots
-into one of the wizards (terminal on base desktop/shell/server, cosmic GUI on
+into one of the wizards (terminal on base desktop/shell, cosmic GUI on
 cosmic, GDM's initial-setup session on gnome), and the first real admin user
 is created there or from provisioning credentials. This removes every
 well-known-password login from the image.

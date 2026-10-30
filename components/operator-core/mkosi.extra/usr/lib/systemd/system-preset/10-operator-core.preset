@@ -4,8 +4,7 @@
 # enables it by default; preset files win by first match in lexical order, so
 # this disable (sorts before 90-systemd.preset) turns homed off everywhere and
 # the operator-desktop component's 05-operator-desktop.preset (sorts before
-# this file) re-enables it on desktop-family profiles. Server therefore never
-# runs homed and keeps classic passwd users.
+# this file) re-enables it on desktop-family profiles.
 disable systemd-homed.service
 disable systemd-homed-activate.service
 

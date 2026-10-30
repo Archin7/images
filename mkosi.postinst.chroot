@@ -4,10 +4,10 @@ set -e
 
 if command -v authselect >/dev/null; then
     authselect select local
-    # pam_systemd_home in the auth/account/password/session phases. On the
-    # server profile systemd-homed is disabled (see
-    # 10-operator-core.preset) so the module is inert there; classic passwd
-    # users keep authenticating via pam_unix either way.
+    # pam_systemd_home in the auth/account/password/session phases; the
+    # desktop-family preset enables systemd-homed (see
+    # 10-operator-core.preset), and pam_unix stays in the stack for local
+    # accounts.
     authselect enable-feature with-systemd-homed
 fi
 
@@ -89,9 +89,11 @@ find /usr/share/fish/completions -maxdepth 1 -name 'dnf*.fish' -delete
 # (cap_setuid/cap_setgid+ep) rather than setuid, so rootless podman can
 # write the container's uid/gid maps. The security.capability xattr does not
 # survive the erofs /usr image build, but setuid mode bits do. Give the two
-# binaries the classic setuid bit so rootless containers work on every
-# profile (see docs/server.md).
-chmod u+s /usr/bin/newuidmap /usr/bin/newgidmap
+# binaries the classic setuid bit when present so the container-tools sysext
+# can run rootless containers.
+if [[ -e /usr/bin/newuidmap ]]; then
+    chmod u+s /usr/bin/newuidmap /usr/bin/newgidmap
+fi
 
 # The package manager is gone, so drop its repo configs and the flatpak
 # service that points at Fedora's OCI registry.
@@ -107,7 +109,7 @@ sed --in-place '/flatpak-add-fedora-repos.service/d' /usr/lib/systemd/system-pre
 # (operator-default-flatpaks.service) activates them into /var/lib/flatpak
 # offline, so the browser is present before any network exists. flatpak
 # build-bundle only reads refs from refs/heads, so the remote refs are copied
-# over first. Server builds (no flathub repo file) skip this entirely.
+# over first. A build with no flathub repo file skips this entirely.
 #
 # The flathub download is the cost of shipping a default browser. To avoid
 # re-fetching it on every build, point the flatpak system store (a symlink, so
@@ -212,7 +214,8 @@ VERSION="${IMAGE_VERSION:?}"
 # The OS presents itself as "Operator <label> <version>", where the label is
 # derived from the profiles the build enabled (VARIANT is the human-readable
 # label, VARIANT_ID its machine-readable counterpart). The live installer is a
-# separate tool image, not a variant, so it carries no label at all.
+# separate tool image, not a variant, so it carries no label at all; a build
+# without a desktop-family profile likewise carries no label.
 VARIANT=
 VARIANT_ID=
 case " ${PROFILES:-} " in
@@ -220,7 +223,7 @@ case " ${PROFILES:-} " in
     *" gnome "*) VARIANT="Desktop GNOME"; VARIANT_ID="gnome" ;;
     *" desktop "*) VARIANT="Desktop Minimal"; VARIANT_ID="desktop-minimal" ;;
     *" live "*) : ;;
-    *) VARIANT="Server"; VARIANT_ID="server" ;;
+    *) : ;;
 esac
 
 PRETTY_NAME="Operator${VARIANT:+ $VARIANT} $VERSION"

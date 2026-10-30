@@ -16,7 +16,7 @@ desktop environment for a bare Wayland compositor session: **greetd** +
 GNOME or COSMIC stack involved.
 
 First boot uses the terminal `operator-firstboot` wizard like the base
-desktop and server images — not a graphical wizard — so a fresh machine
+desktop image — not a graphical wizard — so a fresh machine
 collects its admin account on the console and then hands off to the greeter.
 The admin user is a systemd-homed user on the dedicated home partition, as on
 every desktop-family profile.

@@ -119,9 +119,8 @@ inside systemd-homed, not Operator's provisioning code, and the home
 activates normally afterwards.
 
 **Fix**: None needed — it is cosmetic and self-recovering. The image smoke
-test allowlists the message (`tests/test_image.py`). Only appears on
-homed builds, which is why it went unnoticed while smoke runs used the
-server profile.
+test allowlists the message (`tests/test_image.py`). It only appears on
+homed builds.
 
 ## Password auth in COSMIC greeter
 

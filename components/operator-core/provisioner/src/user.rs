@@ -98,7 +98,7 @@ fn user_exists(username: &str) -> bool {
 /// Is systemd-homed running? The engine's backend selection ("homed if it
 /// exists, classic otherwise") is keyed on this. systemd-homed is enabled
 /// only on desktop-family profiles (see 05-operator-desktop.preset /
-/// 10-operator-core.preset), so the homed path never fires on server.
+/// 10-operator-core.preset); elsewhere the classic path is used.
 fn homed_active() -> bool {
     let Ok(output) = Command::new("systemctl")
         .args(["is-active", "systemd-homed"])

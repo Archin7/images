@@ -65,9 +65,9 @@
   gnome profiles use `operator-luks-recovery-enroll.service` on the console.
   Either way the user sees the key and must save it.
 - Firstboot UX: user creation happens exclusively through Operator's own
-  first-boot paths — `operator-firstboot` (base desktop/server), the COSMIC
+  first-boot paths — `operator-firstboot` (base desktop/shell), the COSMIC
   wizard, or GDM's initial-setup session running the GNOME wizard. All
-  three desktop profiles create **systemd-homed** users; there is no
+  desktop-family profiles create **systemd-homed** users; there is no
   fallback account.
 - Terminal `operator-firstboot` already covers keyboard, hostname and
   timezone; the COSMIC DE wizard still only creates the user and could

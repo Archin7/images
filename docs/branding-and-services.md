@@ -26,11 +26,10 @@ user-visible becomes Operator:
 - `DEFAULT_HOSTNAME` uses the wildcard hostname pattern
 - `FANCY_NAME`/`ANSI_COLOR` use the Operator orange
 - `VARIANT` carries a human-readable label for the profiles the build
-  enabled — `Server`, `Desktop Minimal`, `Desktop GNOME` or `Desktop
-  COSMIC` — with the matching machine-readable `VARIANT_ID` (`server`,
-  `desktop-minimal`, `gnome`, `cosmic`). A build with no desktop-family
-  profile is `Server`; the live installer is a separate tool image and
-  declares no variant at all.
+  enabled — `Desktop Minimal`, `Desktop GNOME` or `Desktop COSMIC` — with
+  the matching machine-readable `VARIANT_ID` (`desktop-minimal`, `gnome`,
+  `cosmic`). A build with no desktop-family profile (the live installer is
+  one such tool image) declares no variant.
 
 The initrd has its own os-release (the initrd is a separate mkosi build).
 There the polarity is reversed: `mkosi.postinst.initrd.chroot` keeps the
@@ -145,20 +144,17 @@ skips dnf5's dependency cascade into the desktop) is the supported path.
 
 ## Firewall
 
-`firewalld` is installed in the base image but **not enabled by default on
-desktop-family profiles**. It is the Fedora-native firewall (zone-based,
+`firewalld` is installed in the base image but **not enabled by default**.
+It is the Fedora-native firewall (zone-based,
 nftables backend, D-Bus API at `org.fedoraproject.FirewallD1`) and is what
 GNOME Settings and similar DE panels talk to.
 
 - Installed via `mkosi.conf` `Packages=` (pulls in `python3-firewall`,
   `nftables` and `libnftnl`)
-- **Not enabled at boot on desktop-family profiles**: the core preset
-  disables it. This file sorts lexicographically before Fedora's default
-  preset (which enables it), and systemd applies the entry from the
-  earliest-named preset file, so the disable wins.
-- **Enabled by default on the server profile**: `operator-server` ships a
-  preset that sorts before the core one and turns firewalld on. The server's
-  default (public) zone allows ssh, http and https.
+- **Not enabled at boot**: the core preset disables it. This file sorts
+  lexicographically before Fedora's default preset (which enables it), and
+  systemd applies the entry from the earliest-named preset file, so the
+  disable wins.
 - `/etc/firewalld` is factory-symlinked via the tmpfiles whitelist, so the
   packaged defaults stay in `/usr/lib/firewalld` while admin zone/rule
   changes go under `/etc/firewalld`. Because that path is a read-only

@@ -6,8 +6,9 @@ User creation, system settings, and SSH key installation share one
 implementation: the `operator-provision` engine (the `provisioner/` crate
 in `operator-core`, installed as `/usr/lib/operator/operator-provision`).
 The engine picks the account backend at runtime — **systemd-homed when it
-is running, classic passwd otherwise** — so the same `create-user` call
-serves every profile. All first-boot consumers wrap it:
+is running, classic passwd otherwise** — so the same `create-user` call is
+backend-agnostic. The classic path is a defensive fallback; every shipped
+profile runs homed. All first-boot consumers wrap it:
 
 - `operator-first-setup` (the COSMIC graphical wizard) calls the engine as
   root; a sudoers rule shipped in the cosmic component lets the
@@ -27,7 +28,7 @@ serves every profile. All first-boot consumers wrap it:
 
 `desktop`, `cosmic`, `gnome` and `shell` all include the `operator-desktop`
 component, which enables systemd-homed; the core preset disables it
-everywhere first, so **server** never runs it.
+everywhere first, and the desktop-family preset re-enables it.
 
 - **Storage**: per-user LUKS loopback image (`/home/<user>.home`) on the
   dedicated home partition. The partition itself is unencrypted; the
@@ -61,17 +62,11 @@ working — an inactive homed user reports the fallback home `/` and
 
 **One-shot provisioning.** The engine never modifies an account that
 already exists: re-running with a credential (or a stale one) leaves the
-existing password untouched, on both backends. A `passwd.hashed-password.*`
-credential is refused for systemd-homed users — there is no plaintext to
-derive the per-user LUKS key from — so desktop-family profiles must use
-`passwd.plaintext-password.*`; hashed credentials remain valid on the
-classic (server) backend.
+existing password untouched. A `passwd.hashed-password.*` credential is
+refused for systemd-homed users — there is no plaintext to derive the
+per-user LUKS key from — so use `passwd.plaintext-password.*`.
 
-## Classic passwd users (server profile)
-
-- **Storage**: `/etc/passwd` + `/etc/shadow`, standard Linux accounts
-- **Authentication**: `pam_unix.so` verifies the password
-- **Groups**: new users get `wheel` and `systemd-journal`
+## No fallback account
 
 There is no fallback/bootstrap account anywhere anymore. The old `wizard`
 bootstrap account (cosmic) was removed: the greeter runs under the
@@ -84,9 +79,8 @@ creates the primary admin account.
 Authselect profile: `local` with the `with-systemd-homed` feature enabled
 (set in `mkosi.postinst.chroot`). The feature adds `pam_systemd_home.so`
 (sufficient in auth/account/password, optional in session) to both
-`system-auth` and `password-auth`. On server the module is present but
-homed is disabled, so it is inert and `pam_unix` authenticates classic
-users.
+`system-auth` and `password-auth`. Because every shipped profile enables
+homed, `pam_systemd_home.so` handles logins.
 
 ### PAM file location
 

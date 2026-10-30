@@ -5,9 +5,8 @@
 Operator is a Fedora 44 image built with
 [mkosi](https://github.com/systemd/mkosi). It produces a bootable disk
 image with dm-verity signed `/usr`, LUKS-encrypted swap, a dedicated
-systemd-homed home partition on desktop-family profiles, a default Hyprland
-desktop (with optional COSMIC or GNOME alternatives), and a server variant
-that is a container host (see docs/server.md).
+systemd-homed home partition on desktop-family profiles, and a default
+Hyprland desktop (with optional COSMIC or GNOME alternatives).
 
 ## Build system
 
@@ -38,10 +37,6 @@ Profiles are selected in the untracked `mkosi.local.conf`
   wired into the build sandbox only — see docs/shell.md. |
 | `devel` | Dev builds: points the baked-in OTA transfers at the local dev
   update server instead of the production one. |
-| `server` | The server variant: an image-based container host. Adds podman
-  (with docker-CLI compat), a firewall on by default (public zone: ssh, http,
-  https), and the `operator-server` component. Classic passwd users, no home
-  partition, systemd-networkd. See docs/server.md. |
 | `live` | The live installer image (`Operator-Live`): boots a live session
   (autologin `live` user) that flashes the baked production image to a disk
   via `operator-install`. Never enabled in production builds — see
@@ -50,11 +45,11 @@ Profiles are selected in the untracked `mkosi.local.conf`
 Profiles are additive: enabling `desktop,gnome` merges both config trees.
 The `desktop` profile is a prerequisite for `cosmic`, `gnome` and `shell`.
 
-The base image (every profile, including `server`) carries the full kernel
-module tree and the common `linux-firmware` blobs, so bare-metal installs
-get NIC/storage/firmware support out of the box. What the `desktop` profile
-adds on top is *graphics userspace* (mesa) and the vendor GPU/audio/WiFi
-firmware subpackages, which a headless server does not need.
+The base image (every profile) carries the full kernel module tree and the
+common `linux-firmware` blobs, so bare-metal installs get NIC/storage/
+firmware support out of the box. What the `desktop` profile adds on top is
+*graphics userspace* (mesa) and the vendor GPU/audio/WiFi firmware
+subpackages.
 
 ## Components
 
@@ -80,10 +75,6 @@ always-on components; profile components are included by the profile's
   policy, and first-boot activation of the default Flatpak apps (the
   offline Epiphany bundles baked in by the postinst and cached on the
   build host by upstream commit, so an unchanged Flathub is cheap).
-- `operator-server` — server extras: the preset that turns firewalld on and
-  enables `podman.socket`, the firewalld default zone (opens http/https),
-  and the tmpfiles that create the writable subuid/subgid and
-  `/etc/containers` runtime state.
 - `operator-cosmic` — COSMIC first-setup wizard and the greetd/PAM/sudoers
   integration tree.
 - `operator-gnome` — GNOME integration: GDM plus a GTK4/libadwaita
@@ -163,7 +154,7 @@ for how the image is de-branded and why dnf/rpm are removed.
 | `components/operator-core/mkosi.extra/usr/lib/tmpfiles.d/etc.conf` | The
   factory→`/etc` symlink whitelist |
 | `components/operator-core/mkosi.extra/usr/lib/systemd/system-preset/10-operator-core.preset` | Base service enablement; disables systemd-homed
-  (server stays classic passwd) |
+  (re-enabled by the desktop-family preset) |
 | `components/operator-desktop/mkosi.extra/usr/lib/repart.d/50-home.conf` | Dedicated home partition (desktop-family only) |
 | `components/operator-desktop/mkosi.extra/usr/lib/systemd/system-preset/05-operator-desktop.preset` | Enables systemd-homed + default-flatpaks on
   desktop-family profiles |
