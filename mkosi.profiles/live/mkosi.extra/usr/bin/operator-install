@@ -110,6 +110,13 @@ whole_disk() {
 }
 
 target_disk="$(whole_disk "$DISK")"
+# The image is a whole-disk image (GPT + ESP + /usr), so it must be written to
+# a whole disk. Passing a partition would dd over that partition only (and
+# the safety check below would still resolve it to the parent), leaving a
+# half-written, unbootable disk — refuse instead of guessing.
+if [ "$target_disk" != "$(readlink -f "$DISK" 2>/dev/null || printf '%s' "$DISK")" ]; then
+    err "$DISK is a partition; pass the whole disk instead ($target_disk)."
+fi
 for mountpoint in /usr /boot /; do
     src="$(findmnt -n -o SOURCE --target "$mountpoint" 2>/dev/null || true)"
     [ -n "$src" ] || continue

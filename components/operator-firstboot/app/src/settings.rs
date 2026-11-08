@@ -43,7 +43,18 @@ pub fn valid_locale(locale: &str) -> bool {
 }
 
 pub fn valid_keymap(keymap: &str) -> bool {
-    if keymap.is_empty() {
+    if keymap.is_empty() || keymap.len() > 64 {
+        return false;
+    }
+    // Keep this in lockstep with the engine's validator: a value containing
+    // '/', whitespace or control characters must not be probed as a path or
+    // written to /etc/vconsole.conf. Divergence here would also let a bogus
+    // credential satisfy `is_complete()` and skip the wizard while the
+    // stricter engine silently drops the keymap.
+    if !keymap
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+    {
         return false;
     }
     for dir in ["/usr/lib/kbd/keymaps/xkb", "/usr/lib/kbd/keymaps/legacy"] {
@@ -283,6 +294,16 @@ mod tests {
         assert!(valid_locale("POSIX"));
         assert!(!valid_locale("../../etc/passwd"));
         assert!(!valid_locale(""));
+    }
+
+    #[test]
+    fn keymaps_reject_bad_charset() {
+        // Rejected before the existence probe, regardless of the host tree.
+        assert!(!valid_keymap("../etc/passwd"));
+        assert!(!valid_keymap("us intl"));
+        assert!(!valid_keymap(".hidden"));
+        assert!(!valid_keymap(""));
+        assert!(!valid_keymap("a".repeat(65).as_str()));
     }
 
     #[test]

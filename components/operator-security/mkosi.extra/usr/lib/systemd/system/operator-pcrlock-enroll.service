@@ -8,7 +8,10 @@ After=systemd-pcrlock-make-policy.service
 Wants=systemd-pcrlock-make-policy.service
 Before=sysinit.target shutdown.target
 ConditionSecurity=measured-uki
-ConditionFirstBoot=yes
+# Retry until it succeeds rather than only on the first boot. A transient
+# failure (TPM busy, pcrlock policy not yet written) must not leave the
+# volumes bound only to the value-based token forever.
+ConditionPathExists=!/var/lib/.pcrlock-enrolled
 
 [Service]
 Type=oneshot
