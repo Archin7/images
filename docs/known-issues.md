@@ -122,6 +122,22 @@ activates normally afterwards.
 test allowlists the message (`tests/test_image.py`). It only appears on
 homed builds.
 
+## Homed verifier uses the low default sha512-crypt rounds
+
+**Symptom**: None at runtime. The homed user record's `hashedPassword` is a
+`$6$` sha512-crypt hash produced with the libcrypto default round count,
+which is low by modern offline-cracking standards.
+
+**Root cause**: the provisioning engine hashes the plaintext with
+`openssl passwd -6`. OpenSSL's `passwd` does not accept `-rounds`, so the
+engine cannot raise the cost without a different hashing library
+(libxcrypt/yescrypt). The plaintext still unlocks the home through homed's
+key token, so this affects only the stored verifier, not normal login.
+
+**Fix**: none yet. Switch to yescrypt (libxcrypt `crypt_gensalt`) or a
+higher-round SHA-crypt implementation when the engine gains that
+dependency. Tracked as hardening, not a regression.
+
 ## Password auth in COSMIC greeter
 
 First-boot COSMIC greeter login goes through `pam_systemd_home.so` (homed
