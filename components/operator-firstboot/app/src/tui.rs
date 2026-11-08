@@ -476,10 +476,13 @@ impl Wizard<'_> {
                             }
                         }
                         ItemKind::Keymap => {
+                            // Preselect the layout already in effect rather
+                            // than the alphabetically-first entry.
+                            let default = settings::default_keymap();
                             if let Some(v) = select_dialog(
                                 "Select keyboard layout",
                                 settings::list_keymaps(),
-                                self.settings.keymap.as_deref(),
+                                self.settings.keymap.as_deref().or(default.as_deref()),
                             )? {
                                 self.settings.keymap = Some(v);
                             }
@@ -494,9 +497,16 @@ impl Wizard<'_> {
                             }
                         }
                         ItemKind::Hostname => {
+                            // Prefill the machine's existing (wildcard-
+                            // expanded) hostname; the user can edit it.
+                            let default = settings::default_hostname();
                             if let Some(v) = input_dialog(
                                 "Host name",
-                                self.settings.hostname.as_deref().unwrap_or(""),
+                                self.settings
+                                    .hostname
+                                    .as_deref()
+                                    .or(default.as_deref())
+                                    .unwrap_or(""),
                                 false,
                                 &settings::valid_hostname,
                             )? {

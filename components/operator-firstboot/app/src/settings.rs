@@ -42,19 +42,20 @@ pub fn valid_locale(locale: &str) -> bool {
     Path::new("/usr/share/i18n/locales").join(base).is_file()
 }
 
+/// The syntactic part of keymap validation, independent of which keymaps
+/// happen to be installed. Keep this in lockstep with the engine's validator:
+/// a value containing '/', whitespace or control characters must not be
+/// probed as a path or written to /etc/vconsole.conf.
+fn keymap_charset_ok(keymap: &str) -> bool {
+    !keymap.is_empty()
+        && keymap.len() <= 64
+        && keymap
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+}
+
 pub fn valid_keymap(keymap: &str) -> bool {
-    if keymap.is_empty() || keymap.len() > 64 {
-        return false;
-    }
-    // Keep this in lockstep with the engine's validator: a value containing
-    // '/', whitespace or control characters must not be probed as a path or
-    // written to /etc/vconsole.conf. Divergence here would also let a bogus
-    // credential satisfy `is_complete()` and skip the wizard while the
-    // stricter engine silently drops the keymap.
-    if !keymap
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
-    {
+    if !keymap_charset_ok(keymap) {
         return false;
     }
     for dir in ["/usr/lib/kbd/keymaps/xkb", "/usr/lib/kbd/keymaps/legacy"] {
@@ -63,6 +64,42 @@ pub fn valid_keymap(keymap: &str) -> bool {
         }
     }
     false
+}
+
+/// The `KEYMAP=` value from a vconsole.conf body, if it is syntactically
+/// valid. Existence is checked when the value is actually applied.
+fn parse_vconsole_keymap(conf: &str) -> Option<String> {
+    conf.lines().find_map(|line| {
+        let value = line.strip_prefix("KEYMAP=")?.trim().trim_matches('"');
+        keymap_charset_ok(value).then(|| value.to_owned())
+    })
+}
+
+/// The keyboard layout in effect at the console, used to preselect the list
+/// instead of dropping the user on an arbitrary entry. UEFI does not expose
+/// the firmware's layout to the OS, so this is the best available proxy: the
+/// configured vconsole keymap, else the kernel's compiled-in default `us`
+/// (also the near-universal firmware default).
+pub fn default_keymap() -> Option<String> {
+    if let Ok(conf) = fs::read_to_string("/etc/vconsole.conf") {
+        if let Some(keymap) = parse_vconsole_keymap(&conf) {
+            return Some(keymap);
+        }
+    }
+    if valid_keymap("us") {
+        return Some("us".to_owned());
+    }
+    list_keymaps().into_iter().next()
+}
+
+/// The hostname the machine already has. systemd expands the `?` wildcards
+/// in `DEFAULT_HOSTNAME` from the machine ID at boot, so this is a concrete,
+/// stable per-machine default; offering it lets the user edit rather than
+/// invent one.
+pub fn default_hostname() -> Option<String> {
+    let name = fs::read_to_string("/proc/sys/kernel/hostname").ok()?;
+    let name = name.trim();
+    valid_hostname(name).then(|| name.to_owned())
 }
 
 pub fn valid_timezone(zone: &str) -> bool {
@@ -304,6 +341,21 @@ mod tests {
         assert!(!valid_keymap(".hidden"));
         assert!(!valid_keymap(""));
         assert!(!valid_keymap("a".repeat(65).as_str()));
+    }
+
+    #[test]
+    fn vconsole_keymap_parsing() {
+        // The first valid KEYMAP wins; quoted values and junk are tolerated.
+        assert_eq!(
+            parse_vconsole_keymap("FONT=latarcyrheb-sun16\nKEYMAP=uk\n"),
+            Some("uk".to_owned())
+        );
+        assert_eq!(
+            parse_vconsole_keymap("KEYMAP=\"de\"\n"),
+            Some("de".to_owned())
+        );
+        assert_eq!(parse_vconsole_keymap("KEYMAP=../etc/passwd\n"), None);
+        assert_eq!(parse_vconsole_keymap("FONT=foo\n"), None);
     }
 
     #[test]

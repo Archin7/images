@@ -12,8 +12,6 @@ todo:
   but not PCR 11 (kernel), because the UKI carries no pcrlock description;
   consider embedding one (needs mkosi/ukify support) if we want the TPM
   policy — not just the Secure Boot signature — to pin the kernel
-• firstboot: when asking for kbd mapping, preselect uefi firmware default
-• firstboot: when asking for hostname, preselect default hostname
 • gnome: confirm suspend secure-locking on real display hardware
   (systemd-homed should lock homes on suspend; the VM can't suspend under
   secure boot, see docs/known-issues.md)
@@ -35,6 +33,10 @@ todo:
   unsigned (needs a follow-up)
 
 done:
+• firstboot: kbd mapping preselects the console keymap (else the kernel/
+  firmware default `us`), and the hostname field is prefilled with the
+  machine's wildcard-expanded default [UEFI exposes no layout to the OS, so
+  the keymap fallback is a proxy rather than a firmware query]
 • gnome: real-display-hardware verification of the GTK wizard click-through
   (full interactive flow), a real-session gnome-software launch
   (Flatpak-only, no dnf5 daemon), and GDM homed user listing + login

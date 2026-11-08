@@ -57,9 +57,14 @@
   verity (P2 below). Storage is provider-agnostic and CDN-terminated TLS
   (`docs/update-server.md`), so there is no server to secure.
 
-### Firstboot UX polish (in progress)
-- Keyboard layout: preselect UEFI firmware default, don't ask blindly
-- Hostname: preselect default, allow user to change
+### Firstboot UX polish (mostly done)
+- Keyboard layout: the selection preselects the console's configured keymap,
+  falling back to `us` (the kernel/firmware default); it no longer opens on
+  an arbitrary entry. UEFI does not expose the firmware layout to the OS, so
+  the fallback is a proxy, not a true firmware query.
+- Hostname: the input is prefilled with the machine's current hostname, which
+  systemd derives by expanding `DEFAULT_HOSTNAME`'s `?` wildcards from the
+  machine ID; the user edits it rather than inventing one.
 - LUKS recovery key: `operator-firstboot` enrolls and shows the key + QR code
   inside the terminal wizard on first boot (non-DE profiles); the cosmic and
   gnome profiles use `operator-luks-recovery-enroll.service` on the console.
