@@ -3,31 +3,81 @@
 # Build the Operator live installer image.
 #
 # Two-stage build:
-#   1. Build the production image (using the profiles in mkosi.local.conf).
+#   1. Build the production image (using the profiles in mkosi.local.conf)
+#      — or stage an already-built, already-signed one with --payload.
 #   2. Stage its .raw as the payload (mkosi.profiles/live/mkosi.extra/
 #      usr/install/operator.raw) and build the live image with the `live`
 #      profile only, so it bakes the production image in as
 #      /usr/install/operator.raw.
 #
+#   scripts/build-live [--payload PROD.raw] [mkosi args...]
+#
+# The payload MUST be signed: the target installs it byte-for-byte and boots
+# it under systemd.image_policy=usr=signed, so baking an unsigned image makes
+# every install fail to boot. The payload is therefore checked with
+# `scripts/sign-image --check` and refused if unsigned.
+#
+# Release ordering (see docs/releases.md): because signing happens *after* the
+# build on a key-holding host, a release is built across two hosts:
+#   build host:  OPERATOR_UNSIGNED=1 scripts/build
+#   signing host: scripts/sign-image
+#   build host:  scripts/build-live --payload <the signed build>
+#   signing host: scripts/sign-image --kind live
+# Passing --payload is what lets the build host stage the signed production
+# image without rebuilding an unsigned one over it.
+#
 # Output: mkosi.output/Operator-Live_<version>_<arch>.raw
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+payload=""
+mkosi_args=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --payload) payload="$2"; shift 2 ;;
+        -h | --help)
+            awk 'NR <= 2 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
+            exit 0
+            ;;
+        *) mkosi_args+=("$1"); shift ;;
+    esac
+done
+
 scripts/setup
 
-echo "==> Stage 1: building production image"
-scripts/build
+if [ -n "$payload" ]; then
+    echo "==> Using provided production payload: $payload"
+    PROD_RAW="$payload"
+    [ -f "$PROD_RAW" ] || { echo "Error: payload '$PROD_RAW' does not exist." >&2; exit 1; }
+else
+    echo "==> Stage 1: building production image"
+    scripts/build
 
-echo "==> Locating production image"
-# Match only the main disk image (Operator_<ver>_<arch>.raw), not the split
-# artifacts (Operator_<ver>_<arch>.esp.raw / .usr-*.raw) that also live in
-# mkosi.output.
-PROD_RAW=$(find mkosi.output -maxdepth 1 -name 'Operator_*_x86-64.raw' -type f | sort | tail -n1 || true)
+    echo "==> Locating production image"
+    # Match only the main disk image (Operator_<ver>_<arch>.raw), not the split
+    # artifacts (Operator_<ver>_<arch>.esp.raw / .usr-*.raw) that also live in
+    # mkosi.output.
+    PROD_RAW=$(find mkosi.output -maxdepth 1 -name 'Operator_*_x86-64.raw' -type f | sort | tail -n1 || true)
+fi
 if [ -z "$PROD_RAW" ]; then
     echo "Error: no production image found in mkosi.output/ (run scripts/build first)." >&2
     exit 1
 fi
 echo "  => payload: $PROD_RAW"
+
+# Operator_<version>_x86-64.raw -> <version>; the name is part of the
+# signed-artifact contract scripts/sign-image resolves against.
+prod_name="$(basename "$PROD_RAW")"
+prod_version="${prod_name#Operator_}"
+prod_version="${prod_version%_x86-64.raw}"
+if [ "$prod_version" = "$prod_name" ] || [ -z "$prod_version" ]; then
+    echo "Error: '$prod_name' is not named Operator_<version>_x86-64.raw." >&2
+    exit 1
+fi
+
+# Refuse to bake an unsigned image: the installed target would not boot.
+echo "==> Verifying payload is signed"
+scripts/sign-image --check --dir "$(dirname "$PROD_RAW")" "$prod_version"
 
 # The payload must be a pristine shipped image (ESP + /usr + verity only).
 # A .raw that was booted in a VM has root/swap/home partitions with LUKS
@@ -55,15 +105,20 @@ echo "  => payload sha256: $(cut -d' ' -f1 < "$PAYLOAD.sha256")"
 
 echo "==> Stage 2: building live image"
 live_mkosi_args=(--profile= --profile=live)
-# Unsigned build mode (release); the production payload in stage 1 is built
-# unsigned too (scripts/build reads the same env). See docs/releases.md.
+# Unsigned build mode (release). The live image itself is signed afterwards
+# with `scripts/sign-image --kind live`; the *payload* staged above is
+# already signed (checked above).
 if [ -n "${OPERATOR_UNSIGNED:-}" ]; then
     live_mkosi_args+=(--profile=unsigned)
 fi
-uv run mkosi -B -f "${live_mkosi_args[@]}" "$@"
+uv run mkosi -B -f "${live_mkosi_args[@]}" "${mkosi_args[@]}"
 
 echo
 echo "Live image: mkosi.output/Operator-Live_*.raw"
+if [ -n "${OPERATOR_UNSIGNED:-}" ]; then
+    echo "This live image is UNSIGNED; sign it before use:"
+    echo "    scripts/sign-image --kind live"
+fi
 echo "To test in a two-disk VM (vda=live, vdb=target): scripts/install-test"
 echo
 echo "NOTE: this build left the mkosi build history pointing at the live"

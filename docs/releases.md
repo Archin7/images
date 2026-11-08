@@ -32,7 +32,8 @@ On the signing host — which holds the keys and never shares them — sign the
 built image:
 
 ```sh
-scripts/sign-image [--key KEY] [--cert CRT] [--dir mkosi.output] [VERSION]
+scripts/sign-image [--key KEY] [--cert CRT] [--dir mkosi.output]
+                   [--kind prod|live] [--check] [--verify] [VERSION]
 ```
 
 It:
@@ -43,6 +44,13 @@ It:
    assembled by `systemd-keyutil`);
 3. rewrites the UKI inside the image's ESP with the signed one;
 4. emits the signed `…usr-<arch>-verity-sig.<uuid>.raw` artifact.
+
+It refuses to sign an image twice, so a re-run cannot paper over a partial
+result. `--verify` re-checks the artifact after signing. `--check` signs
+nothing and needs no key: it reports whether an artifact already has a
+signed UKI and a verity-sig artifact, which is how the live-image build
+refuses to bake an unsigned production image. `--kind live` selects the
+`Operator-Live` artifact instead of the production one.
 
 This is the same offline flow systemd's own OBS pipeline uses
 (`vendor/mkosi/mkosi/resources/mkosi-obs/`): the build is unsigned, and
@@ -56,11 +64,30 @@ Publishing is a two-step, two-store flow (an unsigned build is staged first,
 then signed and published) so the signing key and bucket-write authority stay
 apart; see docs/update-server.md for the store configuration.
 
-## Two things not wired up
+## The live installer
 
-- **The live installer.** `scripts/build-live` bakes the production `.raw` as
-  its payload, so a signed release must order it *build-prod → sign-prod →
-  build-live → sign-live*. The single-pass script does not do that yet; as
-  written the live payload ships unsigned.
+The live image bakes a *whole* production image as its payload, so that image
+is already signed by the time it is staged. Because signing happens after the
+build on a key-holding host, a release spans two hosts:
+
+```sh
+# build host (no keys)
+OPERATOR_UNSIGNED=1 scripts/build
+# signing host
+scripts/sign-image
+# build host — stage the signed production image, no rebuild
+scripts/build-live --payload mkosi.output/Operator_<version>_x86-64.raw
+# signing host
+scripts/sign-image --kind live
+```
+
+`scripts/build-live` checks the payload with `sign-image --check` and refuses
+one that is unsigned, so the old footgun — a live medium whose installed
+system never boots under `usr=signed` — is now a hard build error rather than
+a silent shipping bug. `--payload` is what lets the build host reuse the
+signed artifact instead of overwriting it with a fresh unsigned build.
+
+## What is still not wired up
+
 - **Automation.** Nothing schedules builds or signing, and the smoke tests
   (`scripts/build` + `scripts/vm` + `scripts/test`) are run by hand.

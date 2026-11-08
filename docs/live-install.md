@@ -47,7 +47,11 @@ The live image is a distinct artifact (`Operator-Live_*.raw`).
    scripts/build-live
    ```
    This builds the production image (your `mkosi.local.conf` profiles),
-   stages it as the payload, then builds the live image.
+   stages it as the payload, then builds the live image. For a release, pass
+   `--payload <signed production .raw>` instead of rebuilding: the payload
+   must be signed, because the target boots it under `usr=signed`, and
+   `build-live` refuses to stage an unsigned image. See
+   [releases.md](releases.md) for the two-host signing order.
 
 2. Burn the live image to a USB drive:
    ```sh

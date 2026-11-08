@@ -3,10 +3,11 @@
 # Sign a built "unsigned" Operator image (mkosi.profiles/unsigned) with the
 # production Secure Boot / verity key, on the signing host.
 #
-#   scripts/sign-image [--key FILE] [--cert FILE] [--dir DIR] [VERSION]
+#   scripts/sign-image [--key FILE] [--cert FILE] [--dir DIR]
+#                      [--kind prod|live] [--check] [--verify] [VERSION]
 #
 # Finds the newest Operator_<version>_x86-64 build in DIR (default
-# mkosi.output), then:
+# mkosi.output; --kind live selects Operator-Live_<version>_x86-64), then:
 #   1. signs the UKI (<out>.efi) with sbsign;
 #   2. builds the verity root-hash signature from <out>.roothash and writes
 #      it into the deferred verity-sig partition via
@@ -15,38 +16,69 @@
 #   4. emits the signed <out>.usr-<arch>-verity-sig.<uuid>.raw split
 #      artifact the sysupdate transfers expect.
 #
+# With --check, nothing is signed: the artifact is inspected and the script
+# exits 0 if its UKI carries a Secure Boot signature and the verity-sig split
+# artifact is present, else 1. This is what scripts/build-live uses to refuse
+# baking an unsigned production image into the live medium. No key is needed
+# in check mode.
+#
+# With --verify, the artifact is re-checked after signing, so a partially
+# successful run is not reported as success.
+#
 # This mirrors what systemd's own OBS flow does (vendor/mkosi/mkosi/resources/
 # mkosi-obs/): the build is unsigned, signing is a separate, key-holding step.
 # See docs/releases.md and docs/update-server.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+usage() {
+    awk 'NR <= 2 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
+}
+
 keyutil="$(command -v systemd-keyutil || echo /usr/lib/systemd/systemd-keyutil)"
 
 key="mkosi.key"
 cert="mkosi.crt"
 dir="mkosi.output"
+kind="prod"
+check=false
+verify=false
 version=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --key) key="$2"; shift 2 ;;
         --cert) cert="$2"; shift 2 ;;
         --dir) dir="$2"; shift 2 ;;
-        -h | --help) sed -n '3,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --kind) kind="$2"; shift 2 ;;
+        --check) check=true; shift ;;
+        --verify) verify=true; shift ;;
+        -h | --help) usage; exit 0 ;;
         -*) echo "unknown argument: $1" >&2; exit 1 ;;
         *) version="$1"; shift ;;
     esac
 done
 
-[ -s "$key" ] || { echo "error: key '$key' not found" >&2; exit 1; }
-[ -s "$cert" ] || { echo "error: cert '$cert' not found" >&2; exit 1; }
+case "$kind" in
+    prod)
+        pattern='Operator_*_x86-64.raw'
+        base='Operator_'
+        ;;
+    live)
+        pattern='Operator-Live_*_x86-64.raw'
+        base='Operator-Live_'
+        ;;
+    *)
+        echo "error: --kind must be 'prod' or 'live'" >&2
+        exit 1
+        ;;
+esac
 
 if [ -n "$version" ]; then
-    prefix="$dir/Operator_${version}_x86-64"
+    prefix="$dir/${base}${version}_x86-64"
 else
-    raw="$(find "$dir" -maxdepth 1 -name 'Operator_*_x86-64.raw' -printf '%T@ %p\n' \
+    raw="$(find "$dir" -maxdepth 1 -name "$pattern" -printf '%T@ %p\n' \
         | sort -n | tail -1 | cut -d' ' -f2-)"
-    [ -n "$raw" ] || { echo "error: no Operator_*_x86-64.raw in $dir" >&2; exit 1; }
+    [ -n "$raw" ] || { echo "error: no $pattern in $dir" >&2; exit 1; }
     prefix="${raw%.raw}"
 fi
 raw="$prefix.raw"
@@ -54,9 +86,47 @@ uki="$prefix.efi"
 roothash="$prefix.roothash"
 repartd="$prefix.repart.d"
 osrelease="$prefix.osrelease"
+
+# Has this artifact been signed by us? A signed image has a Secure Boot
+# signature on its UKI and a populated verity-signature split artifact (the
+# latter is emitted by every signing path, including mkosi's build-time
+# signing). Only the sidecars are inspected: signing always updates the
+# .raw, .efi and verity-sig split together, and this keeps --check free of
+# mtools/jq so it runs on any build host with sbsigntools.
+is_signed() {
+    local prefix="$1" uki="$1.efi" sig
+    [ -s "$uki" ] || return 1
+    command -v sbverify >/dev/null 2>&1 || {
+        echo "error: sbverify not found (install sbsigntools)" >&2
+        return 2
+    }
+    sbverify --list "$uki" 2>/dev/null | grep -q '^signature ' || return 1
+    sig="$(find "$(dirname "$prefix")" -maxdepth 1 \
+        -name "$(basename "$prefix").usr-*-verity-sig.*.raw" -print -quit)"
+    [ -n "$sig" ]
+}
+
+if $check; then
+    if is_signed "$prefix"; then
+        echo "$prefix is signed"
+        exit 0
+    fi
+    echo "error: $prefix is NOT signed (unsigned UKI or no verity-sig artifact)" >&2
+    echo "  sign it first: scripts/sign-image $version" >&2
+    exit 1
+fi
+
+[ -s "$key" ] || { echo "error: key '$key' not found" >&2; exit 1; }
+[ -s "$cert" ] || { echo "error: cert '$cert' not found" >&2; exit 1; }
+
 for f in "$raw" "$uki" "$roothash" "$repartd" "$osrelease"; do
     [ -e "$f" ] || { echo "error: missing $f — build with mkosi.profiles/unsigned" >&2; exit 1; }
 done
+
+if is_signed "$prefix"; then
+    echo "error: $prefix is already signed; refusing to sign it twice" >&2
+    exit 1
+fi
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -100,5 +170,12 @@ for f in "$tmp/$name".usr-*-verity-sig.*.raw; do
     mv -f "$f" "$dir/"
     echo "    $(basename "$f")"
 done
+
+if $verify; then
+    is_signed "$prefix" || {
+        echo "error: post-sign check failed for $prefix" >&2
+        exit 1
+    }
+fi
 
 echo "==> Signed $prefix"
