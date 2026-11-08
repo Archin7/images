@@ -23,7 +23,9 @@ user-visible becomes Operator:
   work
 - `VERSION`/`VERSION_ID` are the build version (a timestamp from the
   build's `mkosi.bump`), plus `SYSEXT_LEVEL=1`
-- `DEFAULT_HOSTNAME` uses the wildcard hostname pattern
+- `DEFAULT_HOSTNAME` uses the wildcard hostname pattern; systemd expands the
+  `?`s per machine from the machine ID, and `operator-firstboot` prefills the
+  expanded name so the user edits rather than invents one
 - `FANCY_NAME`/`ANSI_COLOR` use the Operator orange
 - `VARIANT` carries a human-readable label for the profiles the build
   enabled — `Desktop Minimal`, `Desktop GNOME` or `Desktop COSMIC` — with

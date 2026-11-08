@@ -31,8 +31,8 @@
   (journalctl allowlist, admin-user creation, failed units, extctl flows).
   Run by hand — it is not in any pipeline.
 - See docs/testing-strategy.md for the full catalog and remaining gaps
-- Still missing: unit tests for the wizards (users.rs, app.rs state
-  machine)
+- Still missing: state-machine tests for the COSMIC and GNOME wizards
+  (`app.rs`); the terminal wizard and the shared engine are unit-tested.
 
 ### Releases (manual; not scheduled)
 - Build **unsigned** (`OPERATOR_UNSIGNED=1 scripts/build`), sign the image on
@@ -40,9 +40,11 @@
   (`scripts/release`) — see docs/releases.md.
 - Image smoke tests are manual: an unsigned image can't boot under
   `usr=signed`.
+- The live installer's signing order is enforced now: `scripts/build-live`
+  refuses an unsigned production payload and accepts `--payload` so a signed
+  build is staged without a rebuild (see docs/releases.md).
 - Remaining: the production signing keys (Secure Boot + update) and the
-  promotion/rollback story await the key ceremony below; the live installer
-  needs the build-prod → sign-prod → build-live → sign-live ordering.
+  promotion/rollback story await the key ceremony below.
 
 ## P1: Needed for confident operation
 

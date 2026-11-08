@@ -26,13 +26,14 @@ todo:
   it — promotion/rollback automation and the production signing key still
   await the ceremony. Image smoke tests are manual too (an unsigned image
   can't boot under usr=signed)
-• CD: `scripts/build-live` bakes the production `.raw` as its payload; now
-  that the image is built unsigned and signed afterwards, the release must
-  order it build-prod → sign-prod → build-live → sign-live, which the
-  single-pass workflow does not do — as written the live payload ships
-  unsigned (needs a follow-up)
 
 done:
+• CD: the live payload is signed before it is baked — scripts/build-live
+  now verifies the production .raw with `sign-image --check` and refuses an
+  unsigned one, and accepts --payload so the signed build can be staged
+  without a rebuild; scripts/sign-image gained --kind live, --check and
+  --verify (plus a double-sign refusal). Release order documented in
+  docs/releases.md.
 • firstboot: kbd mapping preselects the console keymap (else the kernel/
   firmware default `us`), and the hostname field is prefilled with the
   machine's wildcard-expanded default [UEFI exposes no layout to the OS, so

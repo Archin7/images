@@ -244,10 +244,11 @@ well-known-password login from the image.
 
 ## Factory reset
 
-`FactoryReset=yes` is set on root and swap in the runtime repart configs.
-With `systemd.factory_reset=1` on the kernel cmdline, the next boot's
+`FactoryReset=yes` is set on root and swap in the runtime repart configs,
+and on the home partition in `operator-desktop`. With
+`systemd.factory_reset=1` on the kernel cmdline, the next boot's
 `systemd-repart` wipes those partitions and the machine runs first boot
-again, exactly like a fresh flash.
+again from the pristine image.
 
 The dedicated factory-reset UKI boot entries were removed — only an
 admin passing the flag manually (or re-flashing) triggers it, so it can
@@ -255,9 +256,15 @@ never fire by accident.
 
 This gives two useful properties:
 
-- A hacked or worn-out install returns to a known-good state.
+- A hacked or worn-out install returns its OS partitions to a known-good
+  state.
 - Wiping sensitive data is done by the crypto layer itself (the old keys
   are gone), not by `shred`.
+
+It is a *data* reset, not a platform reset: the ESP (including boot
+entries and credentials), firmware boot variables and TPM state are not
+reset. Clear those separately, or re-flash the whole disk, if a reset must
+also evict boot-chain persistence.
 
 ## pcrlock
 
@@ -293,7 +300,10 @@ On Operator this appears twice:
   `-secureboot-*`, `-file-system`, `-machine-id`) describe the measurements
   they expect, `systemd-pcrlock-make-policy` combines them into the policy,
   and `operator-pcrlock-enroll.service` re-binds root/swap to it. All of
-  these are gated on a measured Secure Boot boot.
+  these are gated on a measured Secure Boot boot. The enrol unit retries
+  until it has verified a pcrlock-bound token on every LUKS volume, so a
+  transient TPM or policy failure cannot silently leave the volumes on the
+  weaker value-based token.
 
 The chicken-and-egg this creates: repart creates the LUKS volume before the
 policy exists (the policy lives in `/var`, which is only mounted *after*
