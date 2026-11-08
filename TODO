@@ -1,9 +1,13 @@
 posted:
 
 todo:
-• live: build-live is a two-stage build (production then live with payload);
-  consider a single-pass live image that shares the production /usr via
-  CopyBlocks instead of baking a full .raw payload (smaller live image)
+• live: build-live is a two-stage build (production then live with payload).
+  A single-pass live image reusing the production /usr via CopyBlocks was
+  considered and NOT pursued: operator-install promises a byte-for-byte
+  pristine image, and a shared/CopyBlocks /usr also has nowhere to put the
+  live-only tooling without leaking it into production /usr. Revisit only if
+  the byte-for-byte install contract changes (or the live tooling moves to
+  an initrd sysext).
 • live: add a GUI installer (GTK) alongside the terminal operator-install
 • live: verify installed first boot on real hardware (a real TPM unseal
   with no recovery-key prompt; swtpm now exercises pcrlock end-to-end in the

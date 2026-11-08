@@ -91,6 +91,11 @@ prompt) boots the installed disk.
 
 ## Caveats
 
+- **The payload is a whole image, not a shared `/usr`.** `operator-install`
+  promises the target a byte-for-byte pristine image, so the live medium
+  carries the complete production `.raw`. A single-pass image sharing the
+  production `/usr` (CopyBlocks) was considered but would weaken that
+  contract and leave nowhere for the live-only tooling to live.
 - **The pristine `.raw` is never mutated by VM boots.** `mkosi vm` / `mkosi
   boot` boot a persistent `.mutable` sibling of the build output (the fork's
   `mutable_image` mechanism): it is re-created from the pristine image when
