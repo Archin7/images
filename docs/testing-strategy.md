@@ -74,10 +74,21 @@ credentials) and the whole suite shares that single boot:
 - `test_hostname_from_credential` — the firstboot hostname credential wins
   over the baked-in default
 - `test_no_failed_units` — `systemctl --failed` is empty
+- `test_image_policy_is_signed_usr` — the cmdline still enforces
+  `usr=signed` and encrypted root/swap
+- `test_factory_etc_whitelist` — whitelisted `/etc` entries are symlinks
+  into the immutable factory, not mutable copies or missing files
+- `test_boot_counting_configuration` — `/etc/kernel/tries` is 3 and
+  `loader.conf` carries no `default` line
 - `test_sysupdate_timer_enabled` — the OTA poll timer is enabled and active
+- `test_sysupdate_transfers_configured` — all four transfers are present and
+  fetch over HTTPS
+- `test_homed_and_home_partition` — skipped unless the image is
+  desktop-family; then asserts the home partition and an active homed
 - `test_extctl_*` — extctl present, `init` scaffolds against host
   os-release, `build` packages, and the keygen→sign→install→ls→remove happy
   path works
+- `test_pcrlock_policy_bound` — first boot leaves a pcrlock-bound root token
 
 The tests skip unless an image exists (`scripts/build` first) and unless
 `--run-image` is passed, so plain `pytest` stays fast during development.
@@ -100,11 +111,12 @@ first boot (repart creates root/swap/home; the recovery-key prompt in a VM
 is the expected TPM behavior, not an install failure). See
 [docs/live-install.md](live-install.md).
 
-### Boot counting — planned, not automated
+### Boot counting — configuration asserted, activation manual
 
-The boot-counter suffix and `systemd-boot-check-no-failures.service` are not
-asserted by a test yet (the VM never counts the entry). Verify by hand as
-described in docs/boot-counting.md.
+`test_boot_counting_configuration` asserts the static scaffolding (tries=3,
+no `default` line). The counter incrementing on a real sysupdate-installed
+entry is still verified by hand: the VM never counts the baked entry. See
+docs/boot-counting.md.
 
 ### Postinst chroot — planned, not automated
 

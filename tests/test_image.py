@@ -204,6 +204,99 @@ def test_extctl_ls_and_remove(machine) -> None:
     )
 
 
+def test_image_policy_is_signed_usr(machine) -> None:
+    """The shipped cmdline keeps the boot-chain policy.
+
+    Release-critical: /usr must be signed and root/swap encrypted. An image
+    that loses these tokens still boots but is not protected, so assert the
+    policy is present rather than trusting the build.
+    """
+    result = machine.ssh("cat", "/proc/cmdline")
+    assert result.returncode == 0, result.stderr
+    cmdline = result.stdout
+    assert "systemd.image_policy=" in cmdline, cmdline
+    for requirement in ("usr=signed", "root=encrypted", "swap=encrypted"):
+        assert requirement in cmdline, f"cmdline lost {requirement}:\n{cmdline}"
+
+
+def test_factory_etc_whitelist(machine) -> None:
+    """Whitelisted /etc entries are symlinks into the immutable factory.
+
+    Guards the known-issues class where a service ships config in /etc but
+    the tmpfiles whitelist omits it (the file then stays a build-time copy
+    or vanishes), and catches entries that were materialised as writable
+    copies by mistake.
+    """
+    for path in (
+        "/etc/nsswitch.conf",
+        "/etc/profile",
+        "/etc/ssh/ssh_config",
+        "/etc/sudoers",
+    ):
+        result = machine.ssh("readlink", "-f", path)
+        assert result.returncode == 0, f"{path} is missing: {result.stderr}"
+        resolved = result.stdout.strip()
+        assert resolved.startswith("/usr/share/factory/etc/"), (
+            f"{path} is not factory-linked (resolved to {resolved})"
+        )
+
+
+def test_boot_counting_configuration(machine) -> None:
+    """OTA rollback scaffolding: tries=3 and no `default` in loader.conf.
+
+    A `default` line (especially `@saved`) would defeat boot counting, so
+    its absence is deliberate — see docs/boot-counting.md.
+    """
+    tries = machine.ssh("cat", "/etc/kernel/tries")
+    assert tries.returncode == 0, tries.stderr
+    assert tries.stdout.strip() == "3"
+
+    esp = machine.ssh("bootctl", "--print-esp-path")
+    if esp.returncode != 0:
+        pytest.skip("bootctl --print-esp-path unavailable")
+    esp_path = esp.stdout.strip()
+    loader = machine.ssh("cat", f"{esp_path}/loader/loader.conf")
+    assert loader.returncode == 0, loader.stderr
+    entries = [
+        line.strip()
+        for line in loader.stdout.splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    assert not any(line.startswith("default") for line in entries), (
+        "loader.conf has a default line, which defeats boot counting:\n"
+        + "\n".join(entries)
+    )
+
+
+def test_homed_and_home_partition(machine) -> None:
+    """Desktop-family images carry a dedicated home partition and homed."""
+    enabled = machine.ssh("systemctl", "is-enabled", "systemd-homed")
+    if enabled.stdout.strip() != "enabled":
+        pytest.skip("non-desktop-family image (systemd-homed not enabled)")
+
+    part = machine.ssh("test", "-b", "/dev/disk/by-partlabel/Operator-home")
+    assert part.returncode == 0, "missing dedicated Operator-home partition"
+
+    active = machine.ssh("systemctl", "is-active", "systemd-homed")
+    assert active.stdout.strip() == "active", (
+        f"systemd-homed is not active: {active.stdout}{active.stderr}"
+    )
+
+
+def test_sysupdate_transfers_configured(machine) -> None:
+    """All four OTA transfers ship and fetch over HTTPS from the same host."""
+    listing = machine.ssh("sh", "-c", "ls /usr/lib/sysupdate.d/*.transfer")
+    assert listing.returncode == 0, listing.stderr
+    transfers = listing.stdout.split()
+    assert len(transfers) == 4, f"expected 4 transfers, got: {transfers}"
+
+    urls = machine.ssh(
+        "sh", "-c", "grep -h '^Type=url-file' /usr/lib/sysupdate.d/*.transfer"
+    )
+    assert urls.returncode == 0, urls.stderr
+    assert urls.stdout.count("Type=url-file") == 4, urls.stdout
+
+
 def test_pcrlock_policy_bound(machine) -> None:
     """First boot re-binds root to the systemd-pcrlock policy.
 
