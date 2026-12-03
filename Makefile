@@ -127,6 +127,8 @@ setup:
 > cargo build --release --locked --manifest-path components/operator-firstboot/app/Cargo.toml
 > install -Dm0755 components/operator-firstboot/app/target/release/operator-firstboot \
 >     components/operator-firstboot/mkosi.extra/usr/lib/operator/operator-firstboot
+> note "generating the boot splash bitmap"
+> uv run python tools/gen-splash-bmp.py
 > $(MAKE) --no-print-directory rpm
 
 rpm:
@@ -134,7 +136,7 @@ rpm:
 > cd_root
 > "$(ROOT)/tools/build-rpm"
 
-build: init
+build: init setup
 > @. "$(LIB)"
 > cd_root
 > require_submodules
