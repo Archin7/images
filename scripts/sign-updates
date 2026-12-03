@@ -1,7 +1,0 @@
-#!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Sign the update-artifact manifest (SHA256SUMS + SHA256SUMS.gpg)
-set -euo pipefail
-cd "$(dirname "$0")/.."
-
-./updates/sign.py "$@"

@@ -7,7 +7,7 @@
 # last one: the fingerprint is the content of the crate (everything rpmbuild
 # packs as Source0) plus the spec. Submodule bumps, uncommitted edits, and
 # spec changes all alter it and force a rebuild; components/extctl/dist/ (the
-# fingerprint stamp + RPM) is cleared by scripts/distclean.
+# fingerprint stamp + RPM) is cleared by make distclean.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

@@ -10,25 +10,27 @@
 #      profile only, so it bakes the production image in as
 #      /usr/install/operator.raw.
 #
-#   scripts/build-live [--payload PROD.raw] [mkosi args...]
+#   make live [--payload PROD.raw] [mkosi args...]
 #
 # The payload MUST be signed: the target installs it byte-for-byte and boots
 # it under systemd.image_policy=usr=signed, so baking an unsigned image makes
 # every install fail to boot. The payload is therefore checked with
-# `scripts/sign-image --check` and refused if unsigned.
+# `make sign --check` and refused if unsigned.
 #
 # Release ordering (see docs/releases.md): because signing happens *after* the
 # build on a key-holding host, a release is built across two hosts:
-#   build host:  OPERATOR_UNSIGNED=1 scripts/build
-#   signing host: scripts/sign-image
-#   build host:  scripts/build-live --payload <the signed build>
-#   signing host: scripts/sign-image --kind live
+#   build host:  OPERATOR_UNSIGNED=1 make build
+#   signing host: make sign
+#   build host:  make live --payload <the signed build>
+#   signing host: make sign KIND=live
 # Passing --payload is what lets the build host stage the signed production
 # image without rebuilding an unsigned one over it.
 #
 # Output: mkosi.output/Operator-Live_<version>_<arch>.raw
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. ./tools/lib.sh
+root="$PWD"
 
 payload=""
 mkosi_args=()
@@ -43,7 +45,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-scripts/setup
+make -C "$root" --no-print-directory setup
 
 if [ -n "$payload" ]; then
     echo "==> Using provided production payload: $payload"
@@ -51,7 +53,7 @@ if [ -n "$payload" ]; then
     [ -f "$PROD_RAW" ] || { echo "Error: payload '$PROD_RAW' does not exist." >&2; exit 1; }
 else
     echo "==> Stage 1: building production image"
-    scripts/build
+    make -C "$root" --no-print-directory build
 
     echo "==> Locating production image"
     # Match only the main disk image (Operator_<ver>_<arch>.raw), not the split
@@ -60,13 +62,13 @@ else
     PROD_RAW=$(find mkosi.output -maxdepth 1 -name 'Operator_*_x86-64.raw' -type f | sort | tail -n1 || true)
 fi
 if [ -z "$PROD_RAW" ]; then
-    echo "Error: no production image found in mkosi.output/ (run scripts/build first)." >&2
+    echo "Error: no production image found in mkosi.output/ (run make build first)." >&2
     exit 1
 fi
 echo "  => payload: $PROD_RAW"
 
 # Operator_<version>_x86-64.raw -> <version>; the name is part of the
-# signed-artifact contract scripts/sign-image resolves against.
+# signed-artifact contract make sign resolves against.
 prod_name="$(basename "$PROD_RAW")"
 prod_version="${prod_name#Operator_}"
 prod_version="${prod_version%_x86-64.raw}"
@@ -77,7 +79,7 @@ fi
 
 # Refuse to bake an unsigned image: the installed target would not boot.
 echo "==> Verifying payload is signed"
-scripts/sign-image --check --dir "$(dirname "$PROD_RAW")" "$prod_version"
+"$root/tools/sign-image" --check --dir "$(dirname "$PROD_RAW")" "$prod_version"
 
 # The payload must be a pristine shipped image (ESP + /usr + verity only).
 # A .raw that was booted in a VM has root/swap/home partitions with LUKS
@@ -89,7 +91,7 @@ if sfdisk -l "$PROD_RAW" 2>/dev/null | grep -qE "Linux (root|swap)|Linux home"; 
     echo "grown image (e.g. it was booted in a VM), not a pristine build. Its LUKS" >&2
     echo "tokens are bound to a TPM that no longer exists, so an install from it" >&2
     echo "would demand a recovery key on first boot. Rebuild it:" >&2
-    echo "    scripts/build" >&2
+    echo "    make build" >&2
     exit 1
 fi
 echo "  => payload is pristine (ESP + /usr + verity only)"
@@ -106,21 +108,22 @@ echo "  => payload sha256: $(cut -d' ' -f1 < "$PAYLOAD.sha256")"
 echo "==> Stage 2: building live image"
 live_mkosi_args=(--profile= --profile=live)
 # Unsigned build mode (release). The live image itself is signed afterwards
-# with `scripts/sign-image --kind live`; the *payload* staged above is
+# with `make sign KIND=live`; the *payload* staged above is
 # already signed (checked above).
 if [ -n "${OPERATOR_UNSIGNED:-}" ]; then
     live_mkosi_args+=(--profile=unsigned)
 fi
+lock_build
 uv run mkosi -B -f "${live_mkosi_args[@]}" "${mkosi_args[@]}"
 
 echo
 echo "Live image: mkosi.output/Operator-Live_*.raw"
 if [ -n "${OPERATOR_UNSIGNED:-}" ]; then
     echo "This live image is UNSIGNED; sign it before use:"
-    echo "    scripts/sign-image --kind live"
+    echo "    make sign KIND=live"
 fi
-echo "To test in a two-disk VM (vda=live, vdb=target): scripts/install-test"
+echo "To test in a two-disk VM (vda=live, vdb=target): make install-test"
 echo
 echo "NOTE: this build left the mkosi build history pointing at the live"
-echo "profile, so 'mkosi vm'/'scripts/vm' now boot the live image. Run"
-echo "scripts/build to build production and restore production history."
+echo "profile, so 'mkosi vm'/'make vm' now boot the live image. Run"
+echo "make build to build production and restore production history."

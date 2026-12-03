@@ -1,0 +1,330 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Operator image build system: one entrypoint for building, booting, testing
+# and releasing. Recipes are bash (one shell per recipe); shared helpers are
+# in tools/lib.sh.
+#
+# Deliberate rules, so this never becomes a quoting puzzle:
+#   - variables hold paths and flags only, never shell fragments
+#   - anything with spaces is expanded inside double quotes at the point of use
+#   - shell command substitution is written $$( ... ), never $( ... )
+#   - one target per operation; no target takes a re-parsed command string
+#   - destructive targets refuse unless their inputs are explicit
+
+SHELL := /bin/bash
+.SHELLFLAGS := -eu -o pipefail -c
+.ONESHELL:
+.RECIPEPREFIX := >
+.DEFAULT_GOAL := help
+MAKEFLAGS += --no-builtin-rules --no-builtin-variables
+
+ROOT := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
+LIB := $(ROOT)/tools/lib.sh
+
+# Knobs. Quote them at use sites.
+PROFILES ?=
+PAYLOAD ?=
+RUN_CMD ?=
+SSH_CMD ?=
+DEV ?=
+CONFIRM ?=
+SHARED ?=
+PORT ?=
+KIND ?=
+VERSION ?=
+CHANNEL ?=
+DIR ?= mkosi.output
+
+.PHONY: help init keys doctor setup rpm build live sysext lint test \
+        vm vnc shell run ssh update summary output stop \
+        clean clean-setup distclean serve update-key sign-updates \
+        publish prerelease sign release install-test burn
+
+help:
+> @printf '%s\n' \
+>   'Operator image build system' \
+>   '' \
+>   '  make init            prepare shared caches, keys and per-worktree state' \
+>   '  make doctor          show the resolved paths, ports, keys and tool versions' \
+>   '  make keys            ensure the shared test signing keys exist' \
+>   '' \
+>   '  make setup           build and stage the Rust binaries, stage the extctl RPM' \
+>   '  make build           build the image (PROFILES=a,b overrides mkosi.local.conf)' \
+>   '  make live            build production then the live installer (PAYLOAD=... to reuse)' \
+>   '  make sysext          build the sysext images in sysexts/' \
+>   '  make rpm             build the extctl RPM only' \
+>   '  make lint            rustfmt, clippy and shellcheck' \
+>   '  make test            image smoke tests (needs a build)' \
+>   '' \
+>   '  make vm              boot the image with a serial console' \
+>   '  make vnc             boot with VNC on this worktree port' \
+>   '  make ssh SSH_CMD=..  shell or command over vsock in the running VM' \
+>   '  make shell           interactive shell inside the image' \
+>   '  make run RUN_CMD=..  run a command inside the image' \
+>   '  make update          sysupdate inside the VM, then reboot' \
+>   '  make stop            stop VMs started from this worktree' \
+>   '' \
+>   '  make summary         resolved mkosi configuration' \
+>   '  make output          list build outputs' \
+>   '  make clean           clean build artifacts (keeps the shared cache)' \
+>   '  make clean-setup     drop the staged Rust binaries' \
+>   '  make distclean       clean + Rust targets + outputs (SHARED=yes also drops the cache)' \
+>   '' \
+>   '  make serve           dev update server on this worktree port' \
+>   '  make update-key      generate the dev update manifest key' \
+>   '  make sign-updates    sign the manifest in DIR (default mkosi.output)' \
+>   '  make publish         publish signed artifacts (UPDATE_S3_*)' \
+>   '  make prerelease      publish unsigned artifacts to staging (PRERELEASE_S3_*)' \
+>   '  make sign KIND=..    sign a built image with the shared key' \
+>   '  make release         fetch staged, sign, publish (UPDATE_S3_*)' \
+>   '' \
+>   '  make install-test    two-disk VM: live image + empty target' \
+>   '  make burn DEV=.. CONFIRM=yes' \
+>   '                       write the image to a block device'
+
+init:
+> @. "$(LIB)"
+> cd_root
+> init_shared
+
+keys: init
+> @. "$(LIB)"
+> cd_root
+> note "shared test keys: $$(shared_keys)"
+> ls -l mkosi.key mkosi.crt
+
+doctor: init
+> @. "$(LIB)"
+> cd_root
+> printf 'worktree:    %s\n' "$$PWD"
+> printf 'state:       %s\n' "$$(state_dir)"
+> printf 'cache:       %s\n' "$$(shared_cache)"
+> printf 'tools tree:  %s\n' "$$(shared_tools)"
+> printf 'test keys:   %s\n' "$$(shared_keys)"
+> printf 'profiles:    %s\n' "$$(local_profiles)"
+> printf 'vnc port:    %s\n' "$$(wt_port vnc)"
+> printf 'update port: %s\n' "$$(wt_port update)"
+> for c in uv cargo flock ss sfdisk shellcheck; do
+>     printf '%-12s %s\n' "$$c:" "$$(command -v "$$c" || echo MISSING)"
+> done
+> if compgen -G 'mkosi.output/*.raw' >/dev/null; then
+>     printf 'image:       built\n'
+> else
+>     printf 'image:       none (run make build)\n'
+> fi
+> for s in components/extctl vendor/mkosi; do
+>     if [ -e "$$s" ]; then printf 'submodule:   %s ok\n' "$$s"; else printf 'submodule:   %s MISSING\n' "$$s"; fi
+> done
+
+setup:
+> @. "$(LIB)"
+> cd_root
+> note "building operator-provision"
+> cargo build --release --locked --manifest-path components/operator-core/provisioner/Cargo.toml
+> install -Dm0755 components/operator-core/provisioner/target/release/operator-provision \
+>     components/operator-core/mkosi.extra/usr/lib/operator/operator-provision
+> note "building operator-firstboot"
+> cargo build --release --locked --manifest-path components/operator-firstboot/app/Cargo.toml
+> install -Dm0755 components/operator-firstboot/app/target/release/operator-firstboot \
+>     components/operator-firstboot/mkosi.extra/usr/lib/operator/operator-firstboot
+> $(MAKE) --no-print-directory rpm
+
+rpm:
+> @. "$(LIB)"
+> cd_root
+> "$(ROOT)/tools/build-rpm"
+
+build: init
+> @. "$(LIB)"
+> cd_root
+> require_submodules
+> lock_build
+> ship_cert
+> note "building image (profiles: $(if $(PROFILES),$(PROFILES),from mkosi.local.conf))"
+> mkosi_build "$(PROFILES)"
+
+live: init
+> @. "$(LIB)"
+> cd_root
+> require_submodules
+> "$(ROOT)/tools/build-live" $(if $(PAYLOAD),--payload "$(PAYLOAD)")
+
+sysext: init
+> @. "$(LIB)"
+> cd_root
+> "$(ROOT)/tools/build-sysext"
+
+lint:
+> @. "$(LIB)"
+> cd_root
+> require_cmd cargo
+> for app in components/operator-core/provisioner components/operator-firstboot/app components/extctl/app; do
+>     note "lint $$app"
+>     ( cd "$$app" && cargo fmt --check && cargo clippy --all-features --locked -- -D warnings )
+> done
+> note "shellcheck"
+> uv run shellcheck -S warning \
+>     mkosi.bump mkosi.clean mkosi.postinst.initrd.chroot mkosi.finalize \
+>     mkosi.postinst.chroot tools/lib.sh tools/build-live tools/install-test \
+>     tools/build-rpm tools/build-sysext tools/release tools/sign-image \
+>     updates/genkey.sh \
+>     components/operator-desktop/mkosi.extra/usr/lib/operator/operator-install-default-flatpaks.sh \
+>     components/operator-security/mkosi.extra/usr/lib/operator/operator-pcrlock-enroll.sh \
+>     mkosi.profiles/live/mkosi.extra/usr/bin/operator-install \
+>     mkosi.profiles/live/mkosi.extra/usr/bin/operator-live-setup
+
+test: init
+> @. "$(LIB)"
+> cd_root
+> require_image
+> uv run pytest --run-image
+
+vm: init
+> @. "$(LIB)"
+> cd_root
+> require_image
+> record_pid vm
+> uv run mkosi vm
+
+vnc: init
+> @. "$(LIB)"
+> cd_root
+> require_image
+> port="$$(wt_port vnc)"
+> record_pid vnc
+> note "VNC on 127.0.0.1:$$port (viewer: vncviewer 127.0.0.1:$$port)"
+> uv run mkosi vm --qemu-args="-vnc 127.0.0.1:$$port -vga virtio"
+
+shell: init
+> @. "$(LIB)"
+> cd_root
+> require_image
+> uv run mkosi -f shell
+
+run: init
+> @. "$(LIB)"
+> cd_root
+> [ -n "$(RUN_CMD)" ] || die "set RUN_CMD, e.g. make run RUN_CMD='systemctl status'"
+> require_image
+> uv run mkosi -f run -- sh -c "$(RUN_CMD)"
+
+ssh: init
+> @. "$(LIB)"
+> cd_root
+> pidfile="$$(state_dir)/vm.pid"
+> [ -f "$$pidfile" ] || pidfile="$$(state_dir)/vnc.pid"
+> [ -f "$$pidfile" ] || die "no VM started by this worktree; run make vm or make vnc"
+> kill -0 "$$(cat "$$pidfile")" 2>/dev/null || die "the recorded VM is not running; run make vm"
+> if [ -n "$(SSH_CMD)" ]; then
+>     uv run mkosi ssh -- sh -c "$(SSH_CMD)"
+> else
+>     uv run mkosi ssh
+> fi
+
+update: init
+> @. "$(LIB)"
+> cd_root
+> uv run mkosi -B -ff sysupdate -- update --reboot
+
+summary: init
+> @. "$(LIB)"
+> cd_root
+> uv run mkosi summary
+
+output:
+> @. "$(LIB)"
+> cd_root
+> ls -la mkosi.output/
+
+stop:
+> @. "$(LIB)"
+> cd_root
+> stop_pids
+
+clean-setup:
+> @. "$(LIB)"
+> cd_root
+> rm -f components/operator-core/mkosi.extra/usr/lib/operator/operator-provision
+> rm -f components/operator-firstboot/mkosi.extra/usr/lib/operator/operator-firstboot
+
+clean: clean-setup
+> @. "$(LIB)"
+> cd_root
+> rm -rf mkosi.output/*.tpmstate mkosi.packages
+> uv run mkosi -f clean
+
+distclean: clean
+> @. "$(LIB)"
+> cd_root
+> rm -rf mkosi.output \
+>     components/operator-core/provisioner/target \
+>     components/operator-firstboot/app/target \
+>     components/extctl/app/target components/extctl/dist \
+>     .state
+> if [ "$(SHARED)" = "yes" ]; then
+>     note "dropping the shared package cache (keys are kept)"
+>     rm -rf "$$(shared_cache)"
+> else
+>     note "shared cache kept; rerun with SHARED=yes to drop $$(shared_cache)"
+> fi
+
+serve: init
+> @. "$(LIB)"
+> cd_root
+> require_image
+> port="$(if $(PORT),$(PORT))"
+> [ -n "$$port" ] || port="$$(wt_port update)"
+> note "serving $(DIR) on http://127.0.0.1:$$port/ (VM: http://10.0.2.2:$$port/)"
+> uv run python updates/serve.py --dir "$(DIR)" --port "$$port"
+
+update-key:
+> @. "$(LIB)"
+> cd_root
+> ./updates/genkey.sh
+
+sign-updates:
+> @. "$(LIB)"
+> cd_root
+> uv run python updates/sign.py --dir "$(DIR)"
+
+publish:
+> @. "$(LIB)"
+> cd_root
+> require_env UPDATE_S3_BUCKET
+> uv run --group publish python updates/publish.py --dir "$(DIR)" $(if $(CHANNEL),--channel "$(CHANNEL)")
+
+prerelease:
+> @. "$(LIB)"
+> cd_root
+> require_env PRERELEASE_S3_BUCKET
+> uv run --group publish python updates/publish.py --unsigned \
+>     --env-prefix PRERELEASE_S3_ --dir "$(DIR)" $(if $(CHANNEL),--channel "$(CHANNEL)")
+
+sign: init
+> @. "$(LIB)"
+> cd_root
+> "$(ROOT)/tools/sign-image" \
+>     $(if $(KIND),--kind "$(KIND)") $(if $(CHECK),--check) $(if $(VERIFY),--verify) "$(VERSION)"
+
+release:
+> @. "$(LIB)"
+> cd_root
+> require_env UPDATE_S3_BUCKET
+> "$(ROOT)/tools/release" "$(VERSION)"
+
+install-test: init
+> @. "$(LIB)"
+> cd_root
+> require_submodules
+> "$(ROOT)/tools/install-test"
+
+burn: init
+> @. "$(LIB)"
+> cd_root
+> [ -n "$(DEV)" ] || die "set DEV, e.g. make burn DEV=/dev/sdX CONFIRM=yes"
+> [ "$(CONFIRM)" = "yes" ] || die "refusing to write to $(DEV) without CONFIRM=yes"
+> [ -b "$(DEV)" ] || die "$(DEV) is not a block device"
+> require_image
+> lsblk -o NAME,SIZE,MODEL "$(DEV)"
+> note "writing the newest image in mkosi.output to $(DEV)"
+> uv run mkosi burn "$(DEV)"

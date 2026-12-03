@@ -1,0 +1,231 @@
+# shellcheck shell=bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Shared helpers for the Operator Makefile. Sourced by recipes, never run
+# directly. Every recipe is one bash process (make .ONESHELL), so a `cd` or
+# variable set here stays valid for the rest of that recipe.
+#
+# Paths and small primitives only. Anything that parses user input belongs in
+# the recipe that consumes it.
+
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+note() { printf '==> %s\n' "$*"; }
+
+cd_root() { cd "$(git rev-parse --show-toplevel)" || exit 1; }
+
+state_dir() {
+    local d="$PWD/.state"
+    mkdir -p "$d"
+    printf '%s\n' "$d"
+}
+
+cache_root() { printf '%s\n' "${XDG_CACHE_HOME:-$HOME/.cache}/operator"; }
+data_root() { printf '%s\n' "${XDG_DATA_HOME:-$HOME/.local/share}/operator"; }
+
+shared_cache() { printf '%s\n' "$(cache_root)/mkosi-cache"; }
+shared_tools() { printf '%s\n' "$(cache_root)/mkosi-tools"; }
+shared_keys() { printf '%s\n' "$(data_root)/test-keys"; }
+
+# link_shared LOCAL TARGET: make LOCAL a symlink to TARGET. A real LOCAL is
+# moved into place first; an identical file is replaced by the link.
+link_shared() {
+    local src="$1" dst="$2"
+    mkdir -p "$(dirname "$dst")"
+    if [ -L "$src" ]; then
+        [ "$(readlink -f "$src")" = "$(readlink -f "$dst")" ] && return 0
+        die "$src points at $(readlink "$src"), expected $dst"
+    fi
+    if [ -e "$src" ]; then
+        if [ -e "$dst" ]; then
+            if [ -f "$src" ] && [ -f "$dst" ] && cmp -s "$src" "$dst"; then
+                rm -f "$src"
+            else
+                die "both $src and $dst exist; move one aside and re-run"
+            fi
+        else
+            mv "$src" "$dst"
+        fi
+    fi
+    ln -s "$dst" "$src"
+}
+
+# Shared signing keys: one test identity for every worktree, so images and
+# sysexts built anywhere boot and verify anywhere.
+init_keys() {
+    local keys
+    keys="$(shared_keys)"
+    mkdir -p "$keys"
+    if [ ! -f "$keys/mkosi.key" ] || [ ! -f "$keys/mkosi.crt" ]; then
+        if [ -f mkosi.key ] && [ -f mkosi.crt ]; then
+            note "adopting this checkout's signing keys as the shared set"
+            install -m600 mkosi.key "$keys/mkosi.key"
+            install -m644 mkosi.crt "$keys/mkosi.crt"
+            rm -f mkosi.key mkosi.crt
+        else
+            note "generating shared test signing keys in $keys"
+            ( cd "$keys" && uv run mkosi genkey ) ||
+                die "mkosi genkey failed; is openssl working on this host?"
+        fi
+    fi
+    # A local key that differs from the shared one is kept aside, never deleted.
+    for f in mkosi.key mkosi.crt; do
+        if [ -f "$f" ] && [ ! -L "$f" ] && ! cmp -s "$f" "$keys/$f"; then
+            mv "$f" "$f.aside-$(date +%Y%m%dT%H%M%S)"
+            note "kept a differing $f aside as $f.aside-*"
+        fi
+    done
+    link_shared mkosi.key "$keys/mkosi.key"
+    link_shared mkosi.crt "$keys/mkosi.crt"
+}
+
+init_shared() {
+    mkdir -p "$(shared_cache)"
+    if ! ( link_shared mkosi.cache "$(shared_cache)" ); then note "package cache stays local (cannot share)"; fi
+    if ! ( link_shared mkosi.tools "$(shared_tools)" ); then note "tools tree stays local (cannot share)"; fi
+    init_keys
+    state_dir >/dev/null
+}
+
+# --- ports -------------------------------------------------------------
+
+wt_seed() { printf '%s' "$PWD" | cksum | cut -d' ' -f1; }
+
+port_in_use() {
+    ss -ltnH 2>/dev/null | awk '{ print $4 }' | grep -qE "[:.]$1\$"
+}
+
+free_port() {
+    local port=$(( 20000 + ($1 % 20000) ))
+    for _ in $(seq 1 1000); do
+        port_in_use "$port" || { printf '%s\n' "$port"; return 0; }
+        port=$(( port + 1 ))
+    done
+    die "no free TCP port found starting at $(( 20000 + ($1 % 20000) ))"
+}
+
+# wt_port NAME: a port recorded per worktree in .state/NAME.port, so two
+# checkouts never fight over one. Re-allocates if the recorded port was
+# taken by something else in the meantime.
+wt_port() {
+    local name="$1" file port
+    file="$(state_dir)/$name.port"
+    if [ -f "$file" ]; then
+        port="$(cat "$file")"
+        if ! port_in_use "$port"; then
+            printf '%s\n' "$port"
+            return 0
+        fi
+        note "recorded $name port $port is busy; allocating another" >&2
+    fi
+    port="$(free_port "$(( $(wt_seed) + $(printf %s "$name" | cksum | cut -d" " -f1) ))")"
+    printf '%s\n' "$port" >"$file"
+    printf '%s\n' "$port"
+}
+
+# --- build lock --------------------------------------------------------
+
+# The package cache is shared by every worktree, so builds serialise on one
+# lock there. VMs, tests and editing stay parallel.
+lock_build() {
+    local lock
+    lock="$(shared_cache)/build.lock"
+    mkdir -p "$(dirname "$lock")"
+    exec 9>"$lock"
+    flock -w "${LOCK_TIMEOUT:-3600}" 9 ||
+        die "timed out waiting for the shared build lock ($lock)"
+    note "build lock acquired ($lock)"
+}
+
+# --- preconditions -----------------------------------------------------
+
+require_cmd() {
+    command -v "$1" >/dev/null 2>&1 || die "required command '$1' not found"
+}
+
+require_env() {
+    local missing=() v
+    for v in "$@"; do [ -n "${!v:-}" ] || missing+=("$v"); done
+    [ "${#missing[@]}" -eq 0 ] || die "missing environment: ${missing[*]}"
+}
+
+require_image() {
+    compgen -G "mkosi.output/*.raw" >/dev/null ||
+        die "no image in mkosi.output; run 'make build' first"
+}
+
+require_submodules() {
+    [ -d components/extctl/app ] ||
+        die "components/extctl missing; run: git submodule update --init --recursive"
+    [ -d vendor/mkosi/mkosi ] ||
+        die "vendor/mkosi missing; run: git submodule update --init --recursive"
+}
+
+# --- build -------------------------------------------------------------
+
+local_profiles() {
+    if [ -f mkosi.local.conf ]; then
+        sed -n 's/^Profiles=//p' mkosi.local.conf | tail -n1 | tr -d '[:space:]'
+    fi
+}
+
+# The devel profile points the OTA transfers at the host's dev server. The
+# port is per worktree, so the transfer files are generated from tracked
+# templates instead of hardcoding one.
+gen_devel_profile() {
+    local profiles="$1" port templates out f
+    case ",$profiles," in
+    *,devel,*) ;;
+    *) return 0 ;;
+    esac
+    port="$(wt_port update)"
+    templates="$PWD/mkosi.profiles/devel/templates"
+    out="$PWD/mkosi.profiles/devel/mkosi.extra/usr/lib/sysupdate.d"
+    mkdir -p "$out"
+    for f in "$templates"/*.transfer; do
+        sed "s/@UPDATE_PORT@/$port/g" "$f" >"$out/$(basename "$f")"
+    done
+    note "devel update server: http://10.0.2.2:$port/ (make serve)"
+}
+
+mkosi_build() {
+    local profiles="$1" p x
+    shift
+    local args=()
+    [ -z "$profiles" ] && profiles="$(local_profiles)"
+    if [ -n "$profiles" ]; then
+        IFS=',' read -r -a p <<<"$profiles"
+        for x in "${p[@]}"; do [ -n "$x" ] && args+=("--profile=$x"); done
+    fi
+    [ -n "${OPERATOR_UNSIGNED:-}" ] && args+=("--profile=unsigned")
+    gen_devel_profile "$profiles"
+    uv run mkosi -B -f "${args[@]}" "$@"
+}
+
+ship_cert() {
+    [ -f mkosi.crt ] || die "mkosi.crt missing; run 'make keys'"
+    install -Dm0644 mkosi.crt components/operator-core/mkosi.extra/usr/lib/operator/mkosi.crt
+}
+
+# --- process tracking --------------------------------------------------
+
+record_pid() {
+    local f
+    f="$(state_dir)/$1.pid"
+    printf '%s\n' "$$" >"$f"
+    trap 'rm -f "$f"' EXIT INT TERM
+}
+
+stop_pids() {
+    local f pid stopped=0
+    shopt -s nullglob
+    for f in "$(state_dir)"/*.pid; do
+        pid="$(cat "$f" 2>/dev/null || true)"
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            kill "$pid" 2>/dev/null || true
+            note "stopped pid $pid ($(basename "$f" .pid))"
+            stopped=1
+        fi
+        rm -f "$f"
+    done
+    [ "$stopped" -eq 1 ] || note "nothing running in this worktree"
+}

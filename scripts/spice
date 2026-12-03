@@ -1,7 +1,0 @@
-#!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Boot in VM with SPICE display
-set -euo pipefail
-cd "$(dirname "$0")/.."
-
-uv run mkosi vm --qemu-args='-spice port=5900,disable-ticketing' "$@"

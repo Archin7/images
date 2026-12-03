@@ -3,7 +3,7 @@
 # Boot the Operator live image in a VM with a second, empty target disk,
 # to test the installer (docs/live-install.md).
 #
-#   vda = Operator-Live image (built by scripts/build-live)
+#   vda = Operator-Live image (built by make live)
 #   vdb = empty target disk, 40G, persisted to .test-target-*.raw
 #
 # Inside the VM: log in (autologin as `live`), then run
@@ -11,10 +11,11 @@
 # Confirm with YES; on reboot OVMF bootindex 0 picks the installed vdb.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+root="$PWD"
 
 if ! ls mkosi.output/Operator-Live_*.raw >/dev/null 2>&1; then
     echo "No live image found. Building it now (this also builds production) ..."
-    scripts/build-live
+    make -C "$root" --no-print-directory live
 fi
 
 # NOTE: mkosi vm recovers the *last built* config from its history and
@@ -25,7 +26,7 @@ if [ -f .mkosi-private/history/latest.json ] && \
     :
 elif [ -f .mkosi-private/history/latest.json ]; then
     echo "Error: the last build did not enable the live profile, so 'mkosi vm' would boot something else." >&2
-    echo "Run scripts/build-live first, or remove .mkosi-private/history/latest.json." >&2
+    echo "Run make live first, or remove .mkosi-private/history/latest.json." >&2
     exit 1
 fi
 

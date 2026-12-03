@@ -3,7 +3,7 @@
 # Sign a built "unsigned" Operator image (mkosi.profiles/unsigned) with the
 # production Secure Boot / verity key, on the signing host.
 #
-#   scripts/sign-image [--key FILE] [--cert FILE] [--dir DIR]
+#   make sign [--key FILE] [--cert FILE] [--dir DIR]
 #                      [--kind prod|live] [--check] [--verify] [VERSION]
 #
 # Finds the newest Operator_<version>_x86-64 build in DIR (default
@@ -18,7 +18,7 @@
 #
 # With --check, nothing is signed: the artifact is inspected and the script
 # exits 0 if its UKI carries a Secure Boot signature and the verity-sig split
-# artifact is present, else 1. This is what scripts/build-live uses to refuse
+# artifact is present, else 1. This is what make live uses to refuse
 # baking an unsigned production image into the live medium. No key is needed
 # in check mode.
 #
@@ -112,7 +112,7 @@ if $check; then
         exit 0
     fi
     echo "error: $prefix is NOT signed (unsigned UKI or no verity-sig artifact)" >&2
-    echo "  sign it first: scripts/sign-image $version" >&2
+    echo "  sign it first: make sign $version" >&2
     exit 1
 fi
 

@@ -1,8 +1,0 @@
-#!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Generate a dev update-signing keypair and stage its public key into the
-# devel profile (run once; re-running keeps the existing key)
-set -euo pipefail
-cd "$(dirname "$0")/.."
-
-./updates/genkey.sh

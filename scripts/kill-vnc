@@ -1,7 +1,0 @@
-#!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Kill anything on port 5900 (VNC/SPICE)
-set -euo pipefail
-cd "$(dirname "$0")/.."
-
-fuser -k 5900/tcp 2>/dev/null || true
