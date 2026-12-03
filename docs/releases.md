@@ -6,15 +6,15 @@ yourself.
 
 ## Building
 
-`scripts/build` builds the image and signs it at build time with
-`mkosi.key`/`mkosi.crt` (gitignored; make them once with `scripts/genkey`).
+`make build` builds the image and signs it at build time with
+`mkosi.key`/`mkosi.crt` (gitignored; make them once with `make keys`).
 That is fine for local development and boot testing.
 
 For a *release*, build the image **unsigned** so no key is needed at build
 time:
 
 ```sh
-OPERATOR_UNSIGNED=1 scripts/build
+OPERATOR_UNSIGNED=1 make build
 ```
 
 This enables `mkosi.profiles/unsigned` (`SecureBoot=no`, `Verity=defer`): the
@@ -32,9 +32,12 @@ On the signing host — which holds the keys and never shares them — sign the
 built image:
 
 ```sh
-scripts/sign-image [--key KEY] [--cert CRT] [--dir mkosi.output]
-                   [--kind prod|live] [--check] [--verify] [VERSION]
+make sign KIND=prod              # newest build in mkosi.output
+make sign KIND=live VERSION=...  # the live installer
 ```
+
+The underlying tool takes the full flag set (`--key`, `--cert`, `--dir`,
+`--check`, `--verify`); run `tools/sign-image --help`.
 
 It:
 
@@ -59,7 +62,7 @@ machine.
 
 ## Publishing
 
-`scripts/release` signs the update manifest and publishes the signed set.
+`make release` signs the update manifest and publishes the signed set.
 Publishing is a two-step, two-store flow (an unsigned build is staged first,
 then signed and published) so the signing key and bucket-write authority stay
 apart; see docs/update-server.md for the store configuration.
@@ -72,16 +75,16 @@ build on a key-holding host, a release spans two hosts:
 
 ```sh
 # build host (no keys)
-OPERATOR_UNSIGNED=1 scripts/build
+OPERATOR_UNSIGNED=1 make build
 # signing host
-scripts/sign-image
+make sign
 # build host — stage the signed production image, no rebuild
-scripts/build-live --payload mkosi.output/Operator_<version>_x86-64.raw
+make live PAYLOAD=mkosi.output/Operator_<version>_x86-64.raw
 # signing host
-scripts/sign-image --kind live
+make sign KIND=live
 ```
 
-`scripts/build-live` checks the payload with `sign-image --check` and refuses
+`make live` checks the payload with `tools/sign-image --check` and refuses
 one that is unsigned, so the old footgun — a live medium whose installed
 system never boots under `usr=signed` — is now a hard build error rather than
 a silent shipping bug. `--payload` is what lets the build host reuse the
@@ -90,4 +93,4 @@ signed artifact instead of overwriting it with a fresh unsigned build.
 ## What is still not wired up
 
 - **Automation.** Nothing schedules builds or signing, and the smoke tests
-  (`scripts/build` + `scripts/vm` + `scripts/test`) are run by hand.
+  (`make build` + `make vm` + `make test`) are run by hand.

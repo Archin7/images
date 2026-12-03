@@ -31,7 +31,7 @@
   entry
 
 ### Testing (partially done)
-- Image-level pytest smoke suite exists: `tests/`, run via `scripts/test`
+- Image-level pytest smoke suite exists: `tests/`, run via `make test`
   (journalctl allowlist, admin-user creation, failed units, extctl flows).
   Run by hand — it is not in any pipeline.
 - See docs/testing-strategy.md for the full catalog and remaining gaps
@@ -39,12 +39,12 @@
   assertions; the terminal wizard and the shared engine are unit-tested.
 
 ### Releases (manual; not scheduled)
-- Build **unsigned** (`OPERATOR_UNSIGNED=1 scripts/build`), sign the image on
-  the signing host (`scripts/sign-image`), then sign the manifest and publish
-  (`scripts/release`) — see docs/releases.md.
+- Build **unsigned** (`OPERATOR_UNSIGNED=1 make build`), sign the image on
+  the signing host (`make sign`), then sign the manifest and publish
+  (`make release`) — see docs/releases.md.
 - Image smoke tests are manual: an unsigned image can't boot under
   `usr=signed`.
-- The live installer's signing order is enforced now: `scripts/build-live`
+- The live installer's signing order is enforced now: `make live`
   refuses an unsigned production payload and accepts `--payload` so a signed
   build is staged without a rebuild (see docs/releases.md).
 - Remaining: the production signing keys (Secure Boot + update) and the
@@ -56,7 +56,7 @@
 - The baked-in transfers are already OTA-capable: components/operator-
   sysupdate ships four `Type=url-file` transfers pointing at
   `https://updates.operatorlinux.com/`; the `devel` profile overlays dev
-  URLs (`http://10.0.2.2:8081`) for testing against `scripts/serve-updates`
+  URLs (`http://10.0.2.2:8081`) for testing against `make serve`
 - GPG manifest verification is implemented end-to-end via
   `/usr/lib/systemd/import-pubring.pgp` (see docs/ota-updates.md)
 - Remaining: the production signing key/key ceremony and PKCS7-signed
@@ -138,7 +138,7 @@
   surprises when host-side scripts start depending on image behavior
 
 ### Secure Boot key management
-- Current: dev keys generated with `scripts/genkey` (mkosi.key, mkosi.crt);
+- Current: dev keys generated with `make keys` (mkosi.key, mkosi.crt);
   mkosi fails without them, so every build host must be given them (the keys
   are gitignored, so a fresh checkout lacks them)
 - Production: Operator signs with project key, shipped to users as a

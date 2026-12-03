@@ -76,8 +76,8 @@ part of this profile.
 ## Building and booting
 
 Enable `desktop,shell` in `mkosi.local.conf` (see
-`mkosi.local.conf.example`) and run `scripts/build`. The build needs network
-access to the COPR. Boot the result with the usual `scripts/vm` / `scripts/vnc`.
+`mkosi.local.conf.example`) and run `make build`. The build needs network
+access to the COPR. Boot the result with the usual `make vm` / `make vnc`.
 
 ## Not covered yet
 

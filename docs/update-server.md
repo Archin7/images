@@ -54,10 +54,10 @@ whatever produces the build, so a release is two steps:
 
 1. **Build & stage.** Build the image unsigned and upload its artifacts to a
    *staging store* under a per-version channel (`<version>/`) — for example
-   with `scripts/publish-prerelease`. The build host holds write access to
+   with `make prerelease`. The build host holds write access to
    the staging store only, never the signing key and never write access to
    the release store.
-2. **Sign & publish (on the signing host).** `scripts/release` pulls the
+2. **Sign & publish (on the signing host).** `make release` pulls the
    newest staged version, verifies the downloaded hashes, signs the manifest
    with the local update key, and publishes the signed set to the *release
    store*, where the always-on channel lives.
@@ -65,11 +65,11 @@ whatever produces the build, so a release is two steps:
 The staging store cannot serve as an update source directly: its objects are
 unsigned, so an image would reject them. It exists purely to move a build
 from the build host to the signing host, and keeps the signing key in exactly
-one place. `scripts/release` takes an optional version argument; with none it
+one place. `make release` takes an optional version argument; with none it
 uses the newest staged version.
 
 **Trust note.** The signing host signs whatever it downloads from the
-staging store. The `sha256sum -c` check in `scripts/release` verifies
+staging store. The `sha256sum -c` check in `make release` verifies
 transport integrity, not provenance: the manifest it checks against comes
 from the same store. A staging-store writer can therefore get arbitrary
 content signed, so the staging store must be trusted to the same degree as
@@ -86,7 +86,7 @@ release:
 2. upload the detached signature;
 3. upload the manifest **last**, with caching disabled.
 
-`scripts/publish-updates` (backed by `updates/publish.py`) implements this.
+`make publish` (backed by `updates/publish.py`) implements this.
 It is idempotent: artifacts already present are left untouched, so re-running
 a publish is cheap and only refreshes the manifest.
 
@@ -96,10 +96,10 @@ Each store is configured by environment variables under a prefix, so the
 same tooling drives both stores and moving provider is a config change, not
 a code change:
 
-- `UPDATE_S3_*` — the release store (`scripts/publish-updates`,
-  `scripts/release`).
-- `PRERELEASE_S3_*` — the staging store (`scripts/publish-prerelease`, and
-  what `scripts/release` fetches from).
+- `UPDATE_S3_*` — the release store (`make publish`,
+  `make release`).
+- `PRERELEASE_S3_*` — the staging store (`make prerelease`, and
+  what `make release` fetches from).
 
 Under each prefix the keys are the same: `BUCKET` (required), `ENDPOINT`
 (omit for AWS proper), `REGION` (default `auto`, which suits R2), `PREFIX`,
@@ -121,11 +121,14 @@ closes the "TLS on the update domain" gap — there is no server to run.
 
 ## Local testing
 
-`scripts/minio` runs a throwaway MinIO container. Point both store prefixes
-at it and the whole flow runs locally: `scripts/publish-prerelease` stages a
-version, then `scripts/release` pulls it, signs it, and publishes to the
-release store. The guest-side check is to fetch the manifest and signature
-back and verify them with the key ring that ships in the `devel` image.
+Any S3-compatible endpoint works: point `UPDATE_S3_*` and `PRERELEASE_S3_*`
+at it and the whole flow runs locally. `make prerelease` stages a version,
+then `make release` pulls it, signs it, and publishes to the release store.
+For the day-to-day OTA loop no object store is needed at all: `make serve`
+is a plain HTTP server over `mkosi.output`, which is what the `devel`
+profile points at. The guest-side check is to fetch the manifest and
+signature back and verify them with the key ring that ships in the `devel`
+image.
 
 ## Signing
 
@@ -133,19 +136,19 @@ The publisher never sees a private key, but it does verify: before uploading
 it checks `SHA256SUMS.gpg` against `SHA256SUMS` with `gpgv` (override the
 trusted keyring with `--keyring`) and refuses to publish a mismatched pair.
 The production signing key is the fleet's root of trust and never leaves the
-signing host; `scripts/release` runs it there. Today that is the dev key
-(`scripts/gen-update-key`); the production key awaits the ceremony in
+signing host; `make release` runs it there. Today that is the dev key
+(`make update-key`); the production key awaits the ceremony in
 `docs/production-readiness.md`.
 
 This is separate from the *image* signature (Secure Boot / dm-verity): the
-image is built unsigned, and `scripts/sign-image` signs the UKI and the
+image is built unsigned, and `make sign` signs the UKI and the
 verity root hash on the signing host before the manifest is signed. See
 `docs/releases.md`.
 
 ## Known gaps
 
 - Scheduled publishing is not wired up: a release is a manual
-  `scripts/release` run, signed by hand.
+  `make release` run, signed by hand.
 - No promotion or rollback automation, and no progressive rollout:
   sysupdate's `url-file` source has no cohort logic, so staged rollout means
   separate channels, not per-machine percentages.

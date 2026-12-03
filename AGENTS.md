@@ -15,8 +15,8 @@
   units, profiles and behaviours — not the literal flags (`NoAuto=1`,
   `Label=_empty`, …) or the full text of files. Never paste samples of code
   or config except one-liners, and use even those very sparingly. If a doc
-  reads like a copy of a `.conf`, it is wrong. (The build recipes in
-  `scripts/` are not covered by this; `scripts` may show real commands.)
+  reads like a copy of a `.conf`, it is wrong. (The `Makefile` and `tools/`
+  are not covered by this; they may show real commands.)
 - Human-facing Markdown files should be capped at 80 characters per line - agent-facing should not
 - Never do hard git resets unless explicitly asked
 - **Use plain POSIX tools** (grep, find, sed, awk, etc.). No ripgrep, no
@@ -30,8 +30,8 @@
   doesn't work?" — then diagnose from there (telemetry first), and only
   mention the obvious fix in passing, if at all.
 - Don't use `tail` to truncate the result of a command unless you are also logging it elsewhere (you should do it almost always in `.agent-notes/`)
-- If you expect a process (eg `scripts/build`) to have a lot of output, pipe it to a file and tail it. This is for context pollution reasons. **At most, tail the last 100 lines, then if you require any further information look inside the file.**
-- **NEVER EVER RUN pkill -f** if you are OpenCode. This is because that will kill your own tool process.
+- If you expect a process (eg `make build`) to have a lot of output, pipe it to a file and tail it. This is for context pollution reasons. **At most, tail the last 100 lines, then if you require any further information look inside the file.**
+- **Never kill processes by name pattern** (`pkill -f`, `fuser -k`): that kills another worktree's VM, and it can kill your own tool process. Kill the pids the Makefile recorded (`make stop`), or run the target again.
 
 These rules are for maintainability and to prevent future headaches. Following them will help you, as an agent, avoid a headache in the future.
 
@@ -44,45 +44,56 @@ For example, here are some failure cases:
 **THOSE RULES ARE ABSOLUTELY NON-OPTIONAL. FOLLOW THE RULES.**
 
 ## Build
-- **Submodules** - this repo uses git submodules (`vendor/mkosi`,
-  `components/extctl`). After a fresh clone run
-  `git submodule update --init --recursive`; never commit a submodule's
-  internal changes here - update the pinned commit in the submodule instead.
-  `vendor/mkosi` is pinned to our own fork
-  (`git@github.com:OperatorProject/op-mkosi.git`): local mkosi changes go
-  onto that fork's `main` (rebase upstream onto `operator` if the fork has
-  diverged), then bump the submodule pin here.
-- `scripts/setup` - build the wizard/engine binaries (operator-firstboot,
-  operator-provision) and stage them into their component trees; also build
-  the extctl RPM and stage it into `mkosi.packages/`
-- `scripts/build-rpm` - build the extctl RPM from the `components/extctl`
-  submodule and stage it into `mkosi.packages/` for image install
-- `scripts/build` - builds the image (`uv run mkosi -B -f`, runs setup first)
-- `scripts/build-live` - builds the production image, stages it as the live
-  image's payload, then builds the live installer image (`Operator-Live`)
-- `scripts/install-test` - boots the live image in a two-disk VM (vda=live,
-  vdb=empty target) to test `operator-install`
-- `scripts/vm` - boots via serial console
-- `scripts/vnc` - boots with VNC on `:0` using `-vga virtio`
-- `scripts/spice` - boots with SPICE display on port 5900
-- `scripts/shell` - boot shell in image
-- `scripts/run <cmd>` - run a command inside the image
-- `scripts/update` - update installed system via sysupdate
-- `scripts/ssh` - SSH into the running VM (vsock) via `mkosi ssh`. Pass the
-  remote command as one quoted argument (metacharacters are evaluated by the
-  remote shell, never the host).
-- `scripts/clean` - clean build artifacts
-- `scripts/clean-setup` - clean just the staged wizard binaries
-- `scripts/distclean` - clean everything (cache + Rust target dir)
-- `scripts/summary` - show config summary
-- `scripts/genkey` - generate secure boot keys (dev only; production images use pre-signed Operator key)
-- `scripts/burn <dev>` - burn image to USB device
-- `scripts/kill-vnc` - kill anything on port 5900
-- `scripts/output` - list build outputs (`mkosi.output/`)
 
-Note: there is NO task runner. Recipes are plain bash scripts in `scripts/`;
-args always flow through `"$@"` so nothing is ever re-parsed by a second
-shell. Do not reintroduce a runner.
+One entrypoint: the root `Makefile`. `make help` lists the targets; `make
+doctor` shows the resolved paths, ports and keys.
+
+- `make build` - build the image (`uv run mkosi -B -f`, runs `setup`
+  first). Profiles come from `mkosi.local.conf`; `make build
+  PROFILES=desktop,devel` overrides them for one build and lands in mkosi's
+  history, so a following `make vm` boots what you built.
+- `make setup` - build and stage the Rust binaries (operator-firstboot,
+  operator-provision) and the extctl RPM.
+- `make live` - build production, stage it as the live payload, then build
+  the live installer image (`Operator-Live`). `PAYLOAD=<signed .raw>` reuses
+  an existing build instead of rebuilding.
+- `make install-test` - boot the live image in a two-disk VM (vda=live,
+  vdb=empty target) to test `operator-install`.
+- `make vm` / `make vnc` - boot with a serial console, or VNC on this
+  worktree's port (printed on start).
+- `make ssh` - SSH over vsock via `mkosi ssh`. `SSH_CMD=...` runs one remote
+  command; metacharacters are evaluated by the remote shell, never the host.
+- `make shell` / `make run RUN_CMD=...` - a shell or one command inside the
+  image.
+- `make update` - update the installed system via sysupdate, then reboot.
+- `make stop` - stop VMs started by this worktree (recorded pids only).
+- `make lint`, `make test`, `make summary`, `make output`.
+- `make clean` / `make clean-setup` / `make distclean` (`SHARED=yes` also
+  drops the shared package cache; the test keys are kept).
+- `make burn DEV=/dev/sdX CONFIRM=yes` - write the image to a block device.
+- `make sign KIND=live` - sign a built image on the signing host.
+- Updates: `make update-key`, `make serve`, `make sign-updates`,
+  `make publish`, `make prerelease`, `make release`.
+
+Recipes are one bash process; make variables hold paths and flags only 
+and shell substitution is written `$$( ... )`. Do not add a target that
+re-parses a command string supplied by the user.
+
+## Worktrees
+
+The repo is worked on from several checkouts at once, so the tooling is
+worktree-aware:
+
+- `.state/` per worktree holds ports, pid files and test disks. Never
+  hardcode a port; use what the target prints or `make doctor`.
+- The mkosi package cache is shared at
+  `$XDG_CACHE_HOME/operator/mkosi-cache` and builds take a `flock` there, so
+  two worktrees' builds queue instead of corrupting it. VMs, tests and
+  editing stay parallel.
+- The test signing keypair is shared at
+  `$XDG_DATA_HOME/operator/test-keys` and symlinked into each checkout, so an
+  image or sysext built anywhere boots and verifies anywhere.
+- Kill processes by the pid the Makefile recorded, never by name pattern.
 
 ## Editing /etc
 Entires for new config files MUST be added to `components/operator-core/mkosi.extra/usr/lib/tmpfiles.d/etc.conf` (see @docs/architecture.md for the factory+tmpfiles mechanism). Component overlays live in `components/<name>/mkosi.extra/` and are wired via `Include=` (see @docs/architecture.md).

@@ -42,7 +42,7 @@ Boot the image, run `journalctl --boot --priority=err`, assert zero
 failures. Catches: missing etc.conf entries, broken PAM, wrong sudoers, bad
 service enablement, broken tmpfiles rules — all simultaneously.
 
-Implemented in `tests/` as pytest integration tests (`scripts/test`, or
+Implemented in `tests/` as pytest integration tests (`make test`, or
 `uv run pytest --run-image`). The `machine` fixture boots the built image
 once (ephemeral first boot, driven non-interactively via firstboot
 credentials) and the whole suite shares that single boot:
@@ -70,7 +70,7 @@ credentials) and the whole suite shares that single boot:
   path works
 - `test_pcrlock_policy_bound` — first boot leaves a pcrlock-bound root token
 
-The tests skip unless an image exists (`scripts/build` first) and unless
+The tests skip unless an image exists (`make build` first) and unless
 `--run-image` is passed, so plain `pytest` stays fast during development.
 
 **Shared-boot hygiene**: the session boots once, so tests that mutate
@@ -83,7 +83,7 @@ regenerating.
 
 ### Live installer (end-to-end)
 
-`scripts/build-live` + `scripts/install-test` exercise the full install
+`make live` + `make install-test` exercise the full install
 path in a two-disk VM: the live image boots on `vda` (autologin as `live`),
 `operator-install /dev/vdb` flashes the baked production image to the empty
 `vdb`, and after reboot the VM boots the installed system into its own
@@ -111,5 +111,5 @@ APIs) are not asserted by a test yet.
 
 ## Linting
 
-`scripts/lint` runs rustfmt + clippy on the Rust crates and shellcheck on
+`make lint` runs rustfmt + clippy on the Rust crates and shellcheck on
 the shell scripts (mkosi scripts, live setup/install scripts).

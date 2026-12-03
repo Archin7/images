@@ -44,20 +44,16 @@ The distribution and release are fixed in `mkosi.conf` (`Distribution=fedora`,
 
 The following command builds the final bootable disk image:
 
-```sh
-scripts/build
-```
+make build
 
 The generated image is at
 `mkosi.output/Operator_<version>_<arch>.raw`.
 
 ### Booting
 
-```sh
-scripts/vm          # serial console
-scripts/vnc         # VNC with virtio GPU
-scripts/ssh         # SSH into the running VM via vsock (mkosi ssh)
-```
+make vm             # serial console
+make vnc            # VNC with virtio GPU
+make ssh            # SSH into the running VM via vsock (mkosi ssh)
 
 The build is configured in `mkosi.conf`. Profile-specific configs are in
 `mkosi.profiles/`.
@@ -116,26 +112,30 @@ See `docs/` for more: [architecture](docs/architecture.md),
 
 Install with `uv sync`.
 
-## Scripts
+## Targets
+
+Every operation goes through the root `Makefile`. `make help` lists the
+full set; `make doctor` prints the resolved paths, ports and keys. The
+tooling is worktree-aware, so several checkouts can run at once; see the
+Worktrees section in `AGENTS.md`.
 
 | Command | Description |
 |---------|-------------|
-| `scripts/build` | Build the image (`uv run mkosi -B -f`) |
-| `scripts/build-live` | Build the production image + the live installer image (`Operator-Live`) |
-| `scripts/sign-image` | Sign a built `unsigned` image (UKI + verity signature) on the signing host (see `docs/releases.md`) |
-| `scripts/install-test` | Boot the live image in a two-disk VM (vda=live, vdb=target) to test `operator-install` |
-| `scripts/distclean` | Clean everything (`uv run mkosi -f clean && rm -rf mkosi.cache/`) |
-| `scripts/vm` | Boot via serial console |
-| `scripts/vnc` | Boot with VNC on `:0` (`-vga virtio`) |
-| `scripts/ssh` | SSH into the running VM via vsock (mkosi ssh) |
-| `scripts/update` | Update installed system via `mkosi sysupdate` (host-side) |
-| `scripts/serve-updates` | Serve update artifacts over HTTP for dev OTA |
-| `scripts/publish-updates` | Publish a signed update set to any S3-compatible store (provider-agnostic; see `docs/update-server.md`) |
-| `scripts/publish-prerelease` | Stage unsigned artifacts in the prerelease store for local signing |
-| `scripts/release` | Fetch a staged build, sign it locally, publish to the release store |
-| `scripts/minio` | Run a throwaway local MinIO (S3-compatible) server for testing publishes |
-| `scripts/sign-updates` | Sign the update manifest (SHA256SUMS + .gpg) |
-| `scripts/gen-update-key` | Create/stage the dev update-signing key |
+| `make build` | Build the image (`uv run mkosi -B -f`); `PROFILES=a,b` overrides `mkosi.local.conf` |
+| `make live` | Build the production image and the live installer (`Operator-Live`) |
+| `make sign KIND=live` | Sign a built `unsigned` image on the signing host (see `docs/releases.md`) |
+| `make install-test` | Boot the live image in a two-disk VM to test `operator-install` |
+| `make distclean` | Clean everything; `SHARED=yes` also drops the shared package cache |
+| `make vm` | Boot via serial console |
+| `make vnc` | Boot with VNC on this worktree's port (`-vga virtio`) |
+| `make ssh` | SSH into the running VM via vsock (mkosi ssh) |
+| `make update` | Update the installed system via `mkosi sysupdate` (host-side) |
+| `make serve` | Serve update artifacts over HTTP for dev OTA |
+| `make publish` | Publish a signed update set to any S3-compatible store (see `docs/update-server.md`) |
+| `make prerelease` | Stage unsigned artifacts in the prerelease store for local signing |
+| `make release` | Fetch a staged build, sign it locally, publish to the release store |
+| `make sign-updates` | Sign the update manifest (SHA256SUMS + .gpg) |
+| `make update-key` | Create/stage the dev update-signing key |
 
 ## License
 

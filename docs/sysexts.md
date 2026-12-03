@@ -69,7 +69,7 @@ match the image filename. `ID=` must match the host (or be `ID=_any`); if
 
 Operator ships its own package-based sysexts under `sysexts/` (`cockpit` —
 web console; `container-tools` — podman, docker, and distrobox), built with
-`scripts/build-sysext`:
+`make sysext`:
 
 1. **mkosi** builds each sysext as a *directory* tree against a minimal
    `base` tree — packages installed, extension manifest already placed

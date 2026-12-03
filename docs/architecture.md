@@ -10,12 +10,11 @@ Hyprland desktop.
 
 ## Build system
 
-The build is driven by the plain bash recipes in `scripts/` — see
-`README.md` and `AGENTS.md` for the one-line description of each. The two
-you reach for most are `scripts/build` (build the image) and `scripts/vm`
-/ `scripts/vnc` (boot it). `scripts/distclean` wipes build caches and the
-Rust target dirs. There is no task runner; recipes are plain scripts and
-everything flows through `"$@"`.
+The build is driven by the root `Makefile` — see `README.md` and
+`AGENTS.md` for the target list. The two you reach for most are `make
+build` (build the image) and `make vm` / `make vnc` (boot it). `make
+distclean` wipes build caches and the Rust target dirs. Recipes are bash and
+the longer-lived programs live in `tools/`.
 
 Profiles are selected in the untracked `mkosi.local.conf`
 (`Profiles=desktop,shell`, etc.); start from `mkosi.local.conf.example`.
@@ -77,7 +76,7 @@ always-on components; profile components are included by the profile's
   pointing at the production update server).
 
 A component is enabled simply by including its directory. `components/*/app`
-holds the Rust crates; `scripts/setup` builds them and stages the binaries
+holds the Rust crates; `make setup` builds them and stages the binaries
 into the component trees.
 
 The shared provisioning engine `operator-provision` lives in
@@ -87,7 +86,7 @@ helper; see `docs/auth.md`.
 
 `components/extctl` is **not** an overlay component — it is a git submodule
 pointing at the standalone [extctl](https://github.com/OperatorProject/extctl)
-repo. It ships as an RPM built by `scripts/build-rpm` (which delegates to
+repo. It ships as an RPM built by `make rpm` (which delegates to
 the submodule's own build), staged into `mkosi.packages/`, and installed
 into the image via `Packages=extctl` before dnf/rpm are stripped. Like all
 submodules, it must be checked out with

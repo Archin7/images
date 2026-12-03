@@ -53,7 +53,7 @@ are symlinks to `/usr/lib/fedora-release`, so they follow automatically.
 `Splash=` in the desktop profile points at
 `/usr/share/pixmaps/operator-wordmark.bmp`. systemd-stub (which renders the
 splash inside the UKI before the kernel starts) only supports **BMP**, so
-`scripts/setup` runs `scripts/gen-splash-bmp.py` to convert the wordmark
+`make setup` runs `tools/gen-splash-bmp.py` to convert the wordmark
 PNG and stage both into the operator-core pixmaps directory. The generated
 BMP is gitignored.
 

@@ -1,7 +1,7 @@
 # First-setup wizard packaging
 
 The first-setup wizard (`operator-firstboot`) is shipped into the image as
-an **extra tree**, not an RPM. `scripts/setup` builds the Rust binary with
+an **extra tree**, not an RPM. `make setup` builds the Rust binary with
 cargo and stages it into the `operator-firstboot` component's `mkosi.extra/`
 overlay; mkosi copies the whole tree onto the image.
 
@@ -28,7 +28,7 @@ applies overlays after package installation.
 
 ## Build flow
 
-`scripts/build` first runs `scripts/setup`, which `cargo build`s each crate
+`make build` first runs `make setup`, which `cargo build`s each crate
 in release mode and `install`s the binaries into their component overlays,
 then invokes mkosi. The always-on `operator-firstboot` component is pulled
 in from the root `mkosi.conf`, and mkosi copies the overlay onto the image.

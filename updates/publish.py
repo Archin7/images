@@ -194,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         manifest = directory / "SHA256SUMS"
         if not manifest.exists() or not signature.exists():
-            sys.exit("error: SHA256SUMS(.gpg) missing — run scripts/sign-updates first")
+            sys.exit("error: SHA256SUMS(.gpg) missing — run make sign-updates first")
 
     base = join_prefix(prefix, channel)
 

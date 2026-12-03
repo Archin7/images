@@ -70,7 +70,7 @@ def image() -> Path:
     """The most recently built disk image, or a skip if none has been built."""
     images = sorted(ROOT.glob("mkosi.output/Operator_*_x86-64.raw"))
     if not images:
-        pytest.skip("no built image in mkosi.output/ — run `scripts/build` first")
+        pytest.skip("no built image in mkosi.output/ — run `make build` first")
     return images[-1]
 
 

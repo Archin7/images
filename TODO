@@ -21,14 +21,18 @@ todo:
   not extend NvPCR"). Embed the definitions and use ukify's
   --sign-initrd-pcrs; the volume still unlocks via the pcrlock token
 • CD: the release flow is wired but entirely manual (build the image
-  **unsigned**, stage it to the prerelease store with scripts/publish-prerelease;
-  scripts/sign-image signs the UKI + verity signature on the signing host,
-  then scripts/release signs the manifest and publishes) and nothing schedules
+  **unsigned**, stage it to the prerelease store with make prerelease;
+  make sign signs the UKI + verity signature on the signing host,
+  then make release signs the manifest and publishes) and nothing schedules
   it — promotion/rollback automation and the production signing key still
   await the ceremony. Image smoke tests are manual too (an unsigned image
   can't boot under usr=signed)
 
 done:
+• build: `scripts/` collapsed into a root Makefile; the programs with
+  real logic live in `tools/`. Worktree-aware: `.state/` per checkout, a
+  shared package cache behind a flock, one shared test keypair, and ports
+  derived per worktree (no fixed 5900/8081, no `kill-vnc`).
 • base: bumped to Fedora 45 (systemd 262). Adapted to the new initrd
   cryptenroll-firstboot wizard (systemd.firstboot=no), the sysupdate
   update/reboot timer split (enable systemd-sysupdate-update.timer), and
@@ -39,10 +43,10 @@ done:
   Hyprland shell is the only desktop profile and operator-firstboot the only
   first-boot path; shared settings/user/ssh-key logic stays in the
   operator-provision engine.
-• CD: the live payload is signed before it is baked — scripts/build-live
-  now verifies the production .raw with `sign-image --check` and refuses an
+• CD: the live payload is signed before it is baked — make live
+  now verifies the production .raw with `tools/sign-image --check` and refuses an
   unsigned one, and accepts --payload so the signed build can be staged
-  without a rebuild; scripts/sign-image gained --kind live, --check and
+  without a rebuild; the signing tool gained --kind live, --check and
   --verify (plus a double-sign refusal). Release order documented in
   docs/releases.md.
 • firstboot: kbd mapping preselects the console keymap (else the kernel/
@@ -51,11 +55,11 @@ done:
   the keymap fallback is a proxy rather than a firmware query]
 • CI/CD: GitHub Actions added — lint (hosted) + image build + VM smoke suite
   (self-hosted Fedora/KVM runner) on every PR/push; manual release build
-  workflow; scripts/setup-ci-runner. [later removed — builds/signing are
+  workflow; a setup-ci-runner script. [later removed — builds/signing are
   manual again; see docs/releases.md] Release *signing* still awaits the
   production key ceremony [see docs/production-readiness.md]
 • CI/CD: S3-agnostic update publisher + offline release flow — CI staged
-  unsigned artifacts to a prerelease store, scripts/release pulls a staged
+  unsigned artifacts to a prerelease store, make release pulls a staged
   version, verifies it, signs the manifest locally (key never in CI) and
   publishes the signed set to the release store; publish ordering and
   cache-control (manifest last + no-cache, artifacts immutable), idempotent
@@ -93,7 +97,7 @@ done:
   SecureBootAutoEnroll= defaults to yes, so `bootctl install
   --secure-boot-auto-enroll=yes` already places PK/KEK/db .auth into
   \loader\keys\auto on the ESP; the /usr/lib/operator/auto staging in
-  scripts/build was redundant dead weight and has been removed
+  the build script was redundant dead weight and has been removed
 • boot counting — /etc/kernel/tries=3, UKI format +@l-@d, sysupdate transfers have TriesLeft=3
 • dangerous boot entries excluded from auto-selection — moved out of multi-profile UKI, then removed entirely
 

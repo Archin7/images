@@ -13,8 +13,8 @@ pre-existing tokens, and there is no recovery key yet (the first boot that
 would have generated one already happened on the original machine).
 
 **Fix**: Always flash a **pristine** production image (ESP + /usr + verity
-only — no root/swap/home). `scripts/build` produces pristine images;
-`scripts/build-live` now verifies the staged payload and refuses a grown
+only — no root/swap/home). `make build` produces pristine images;
+`make live` now verifies the staged payload and refuses a grown
 image. See docs/live-install.md.
 
 **Discriminator**: check the payload's partition table — the presence of
@@ -36,13 +36,13 @@ abrt/libreport, rsyslog, gssproxy, at, sysconfig, firewalld, …) to
 new service needing config in `/etc` must be added there too (see
 `AGENTS.md`).
 
-## VNC black screen on `scripts/vnc`
+## VNC black screen on `make vnc`
 
 **Root cause**: `-vga virtio` provides a basic framebuffer. Wayland
 compositors need DRM/KMS with a GPU device; it works because virtio-gpu
 exposes a DRM device. If it doesn't, check kernel modules and QEMU GPU args.
 
-## `scripts/distclean` was broken
+## `make distclean` was broken
 
 **Root cause**: The old justfile had `mkosi -f clean --all` but `--all` is
 not a valid flag for `mkosi clean`.

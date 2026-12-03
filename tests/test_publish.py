@@ -2,7 +2,7 @@
 
 """Unit tests for the update-publisher/fetcher helpers.
 
-The network path is exercised manually against MinIO (scripts/minio,
+The network path is exercised manually against an S3 endpoint (see
 docs/update-server.md); these cover the pure helpers only.
 """
 

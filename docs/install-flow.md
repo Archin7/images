@@ -15,7 +15,7 @@ itself, with keys generated locally.
 Both are the same operation. The "install flow" is really the "first
 boot flow".
 
-A convenience live installer exists on top of this: `scripts/build-live`
+A convenience live installer exists on top of this: `make live`
 produces an `Operator-Live` image that boots a live session and runs
 `operator-install`, which flashes the baked production image to a target
 disk (so the installed system is byte-identical to a normal flash). See
@@ -91,7 +91,7 @@ It does everything systemd-firstboot did on the console — locale, keymap,
 timezone, hostname — **except** setting a root password (root stays locked;
 admins log in via the wheel group), and adds admin-user creation. The UI is
 a crossterm-based fullscreen dialog in the Operator orange-and-black theme;
-the crate lives in `components/operator-firstboot/app` and `scripts/setup`
+the crate lives in `components/operator-firstboot/app` and `make setup`
 stages the binary into the component tree.
 
 The stock `systemd-firstboot.service` is removed from every image (in the

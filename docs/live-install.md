@@ -17,7 +17,7 @@ boot entry + installer tooling into installed disks.
 
 Instead, `live` is a **separate build profile**:
 `mkosi.profiles/live/mkosi.conf`. It is only active when building with
-`Profiles=...,live`, so production builds (`scripts/build`) never include it.
+`Profiles=...,live`, so production builds (`make build`) never include it.
 The live image is a distinct artifact (`Operator-Live_*.raw`).
 
 ## The live image
@@ -44,18 +44,18 @@ The live image is a distinct artifact (`Operator-Live_*.raw`).
 
 1. Build the live image:
    ```sh
-   scripts/build-live
+   make live
    ```
    This builds the production image (your `mkosi.local.conf` profiles),
    stages it as the payload, then builds the live image. For a release, pass
-   `--payload <signed production .raw>` instead of rebuilding: the payload
+   `PAYLOAD=<signed production .raw>` instead of rebuilding: the payload
    must be signed, because the target boots it under `usr=signed`, and
    `build-live` refuses to stage an unsigned image. See
    [releases.md](releases.md) for the two-host signing order.
 
 2. Burn the live image to a USB drive:
    ```sh
-   scripts/burn /dev/sdX    # with the Operator-Live .raw selected
+   make burn /dev/sdX    # with the Operator-Live .raw selected
    ```
 
 3. Boot the machine from the USB. It loads Operator's live session and
@@ -75,14 +75,14 @@ The live image is a distinct artifact (`Operator-Live_*.raw`).
 
 ## Testing in a VM
 
-`scripts/install-test` boots the live image in a two-disk VM:
+`make install-test` boots the live image in a two-disk VM:
 `vda` = the live image, `vdb` = an empty 40G target. `vdb` has
 `bootindex=0`, so after `operator-install /dev/vdb` and a reboot, the VM
 boots the installed system.
 
 ```sh
-scripts/build-live
-scripts/install-test    # then, in the VM: operator-install /dev/vdb
+make live
+make install-test    # then, in the VM: operator-install /dev/vdb
 ```
 
 The installer is driven interactively on the serial console (or via
@@ -106,13 +106,13 @@ prompt) boots the installed disk.
   depth: a `.raw` that predates the `.mutable` mechanism (or was booted with
   an older mkosi) may carry root/swap/home partitions with LUKS tokens bound
   to a gone TPM; flashing it would demand a recovery key on first boot.
-  `scripts/build-live` verifies the payload is pristine (no root/swap/home
-  partitions) and refuses to stage a grown image. `scripts/build` always
+  `make live` verifies the payload is pristine (no root/swap/home
+  partitions) and refuses to stage a grown image. `make build` always
   produces a pristine `.raw`.
 - **mkosi build history**: `mkosi summary` / `mkosi vm` recover the *last
   built* config from `.mkosi-private/history/latest.json`. After
-  `scripts/build-live`, `scripts/vm` boots the live image. Running
-  `scripts/build` again restores production history. `scripts/build` itself
+  `make live`, `make vm` boots the live image. Running
+  `make build` again restores production history. `make build` itself
   never reads history, so production images are always clean.
 - **TPM in VMs**: swtpm *can* unseal a freshly-created LUKS volume, and it
   implements the `PolicyAuthorizeNV` command systemd-pcrlock needs, so the

@@ -46,11 +46,11 @@ Generate the dev key once, build a `devel` image, boot it, build a second
 `devel` image with a newer version, serve the artifacts, and run the
 update inside the guest:
 
-- `scripts/gen-update-key` — once: create the dev keyring and stage the
+- `make update-key` — once: create the dev keyring and stage the
   public key into the devel profile
-- `scripts/build --profile=devel` (or add `devel` to `mkosi.local.conf`)
-- `scripts/serve-updates` — sign the manifest + serve on the dev port
-- alternatively `scripts/publish-updates` signs and uploads the same
+- `make build PROFILES=devel` (or add `devel` to `mkosi.local.conf`)
+- `make serve` — sign the manifest + serve on the dev port
+- alternatively `make publish` signs and uploads the same
   artifacts to an S3-compatible object store (`docs/update-server.md`)
 - inside the guest: `systemd-sysupdate list`, then `systemd-sysupdate
   update`, then reboot to activate

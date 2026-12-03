@@ -6,8 +6,8 @@
 # Provider configuration comes entirely from environment variables under a
 # configurable prefix, so the same code drives any provider and any store:
 #
-#   UPDATE_S3_*       the release store (scripts/publish-updates)
-#   PRERELEASE_S3_*   the staging store (scripts/publish-prerelease)
+#   UPDATE_S3_*       the release store (make publish)
+#   PRERELEASE_S3_*   the staging store (make prerelease)
 #
 # Under each prefix: BUCKET, ENDPOINT, REGION, PREFIX, CHANNEL,
 # ADDRESSING_STYLE. Credentials use the standard AWS_ACCESS_KEY_ID /
@@ -37,7 +37,7 @@ def env_config(prefix: str) -> dict[str, str | None]:
 
 def make_client(endpoint: str | None, region: str, addressing_style: str):
     if boto3 is None:
-        raise RuntimeError("boto3 is required — run via scripts/publish-* (uv run --group publish)")
+        raise RuntimeError("boto3 is required — run via make publish / make prerelease (uv run --group publish)")
     config = Config(
         retries={"max_attempts": 10, "mode": "standard"},
         s3={"addressing_style": addressing_style},
