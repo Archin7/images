@@ -5,8 +5,8 @@
 //! Credentials imported by a unit via `ImportCredential=` land in the
 //! directory named by `$CREDENTIALS_DIRECTORY`. The environment is inherited
 //! by child processes, so an engine spawned from e.g. operator-firstboot
-//! sees that unit's credentials too — this is what lets the wizards wrap
-//! the engine without re-plumbing credentials themselves.
+//! sees that unit's credentials too — this is what lets the wizard wrap the
+//! engine without re-plumbing credentials itself.
 
 use std::env;
 use std::fs;

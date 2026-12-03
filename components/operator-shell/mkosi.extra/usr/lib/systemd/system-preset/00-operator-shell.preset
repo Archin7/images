@@ -6,5 +6,4 @@
 enable greetd.service
 
 # Credential-driven provisioning is handled by the terminal operator-firstboot
-# wizard on this profile (it is not gated off the way cosmic/gnome are), so
-# operator-provision.service is intentionally not enabled here.
+# wizard on this profile.

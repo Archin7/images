@@ -4,20 +4,19 @@
 > lands on. It builds a Hyprland Wayland session (greetd + tuigreet, no full
 > desktop environment). It is the profile most likely to have rough edges
 > because it depends on a third-party COPR for Hyprland (see below), but it is
-> the default, not an experiment. GNOME (see `docs/gnome.md`) and COSMIC (see
-> `docs/cosmic.md`) are the alternatives.
+> the default, not an experiment.
 
 ## What it is
 
-The `shell` profile is a third desktop-family profile (enable `desktop,shell`
-in `mkosi.local.conf`). It layers on top of `desktop` and swaps the full
-desktop environment for a bare Wayland compositor session: **greetd** +
-**tuigreet** is the login screen and **Hyprland** is the session. There is no
-GNOME or COSMIC stack involved.
+The `shell` profile is the desktop-family profile that ships a UI (enable
+`desktop,shell` in `mkosi.local.conf`). It layers on top of `desktop` and
+adds a bare Wayland compositor session: **greetd** + **tuigreet** is the
+login screen and **Hyprland** is the session. There is no full desktop
+environment involved.
 
-First boot uses the terminal `operator-firstboot` wizard like the base
-desktop image — not a graphical wizard — so a fresh machine
-collects its admin account on the console and then hands off to the greeter.
+First boot uses the terminal `operator-firstboot` wizard, so a fresh machine
+collects its settings and admin account on the console and then hands off to
+the greeter.
 The admin user is a systemd-homed user on the dedicated home partition, as on
 every desktop-family profile.
 
@@ -26,7 +25,7 @@ Naming: profile `shell`, component `operator-shell`, session `Hyprland`.
 ## Packages and the third-party COPR
 
 Hyprland was dropped from Fedora after release 41 and is not shipped by
-Fedora 43/44. The profile therefore pulls `hyprland`, `hyprlock`, `hypridle`
+Fedora 44/45. The profile therefore pulls `hyprland`, `hyprlock`, `hypridle`
 and `xdg-desktop-portal-hyprland` from the third-party
 `ashbuk/Hyprland-Fedora` COPR.
 
@@ -46,16 +45,15 @@ Fedora proper.
 
 greetd is the display manager and tuigreet is its greeter, both running on
 VT 1. The greetd config selects a profile-specific PAM service
-(`operator-shell`) with `[general] service`, exactly as the COSMIC greeter
-does. That PAM stack is homed-aware in the same two ways: a sacrificial
+(`operator-shell`) with `[general] service`. That PAM stack is homed-aware in
+the same two ways: a sacrificial
 `pam_systemd_home` auth call absorbs systemd#20619 and primes stored-key
 activation, and the account phase uses `pam_permit` because greetd's
 IPC-based PAM conversation cannot answer homed's account-phase prompts. See
 `docs/auth.md`.
 
-Because this profile keeps the terminal first-boot wizard, credential-driven
-provisioning is handled by `operator-firstboot`; `operator-provision.service`
-is deliberately not enabled here.
+Credential-driven provisioning is handled by `operator-firstboot`, before
+greetd starts.
 
 ## Default session
 

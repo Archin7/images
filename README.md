@@ -40,7 +40,7 @@ This repository hosts the mkosi configurations for Operator.
 
 The Operator image is built using [mkosi](https://github.com/systemd/mkosi).
 The distribution and release are fixed in `mkosi.conf` (`Distribution=fedora`,
-`Release=44`).
+`Release=45`).
 
 The following command builds the final bootable disk image:
 
@@ -87,42 +87,13 @@ UI).
 > lands on. See `docs/shell.md`.
 
 The `shell` profile (enable `desktop,shell`) provides greetd + tuigreet and a
-Hyprland session. Hyprland is not packaged by Fedora 43/44, so it is pulled
+Hyprland session. Hyprland is not packaged by Fedora 44/45, so it is pulled
 from a third-party COPR at build time — read `docs/shell.md` before building.
 
-### COSMIC desktop
-
-> **Experimental.** COSMIC is not yet fully supported. It builds and boots,
-> but the default desktop is **Hyprland** for now — expect rough edges,
-> missing features and bugs here, and know that new desktop work lands on the
-> Hyprland profile first.
-
-To build with the COSMIC desktop, enable the `desktop` and `cosmic` profiles
-in `mkosi.local.conf` (see
-[`mkosi.local.conf.example`](mkosi.local.conf.example)).
-
-### GNOME desktop
-
-> **Supported, but not fully.** GNOME is a supported alternative to the default
-> Hyprland desktop, but it does not receive the same level of testing and
-> polish — some features may be missing or rough around the edges. New desktop
-> work lands on the Hyprland profile first.
-
-To build with the GNOME desktop, enable the `desktop` and `gnome` profiles
-in `mkosi.local.conf` (see
-[`mkosi.local.conf.example`](mkosi.local.conf.example)).
-
-GDM runs the login screen, and on a machine with no accounts it boots into
-Operator's own GTK4/libadwaita first-setup wizard (via GDM's initial-setup
-session), which creates a systemd-homed user. The same
-systemd credentials as the other profiles provision it unattended. See
-`docs/gnome.md`.
-
-All desktop-family profiles (desktop, cosmic, gnome, shell) create
-**systemd-homed** users with per-user LUKS-encrypted homes on a dedicated
-home partition. First boot runs the terminal `operator-firstboot` wizard
-(desktop, shell) or a graphical wizard (cosmic, gnome). See
-`docs/install-flow.md` for the full first-boot flow.
+All desktop-family profiles (desktop, shell) create **systemd-homed** users
+with per-user LUKS-encrypted homes on a dedicated home partition. First boot
+runs the terminal `operator-firstboot` wizard. See `docs/install-flow.md` for
+the full first-boot flow.
 
 If you get stuck at "authenticating...", see `docs/known-issues.md`.
 
@@ -133,7 +104,7 @@ See `docs/` for more: [architecture](docs/architecture.md),
 [boot counting](docs/boot-counting.md),
 [OTA updates](docs/ota-updates.md), [update server](docs/update-server.md),
 [testing](docs/testing-strategy.md),
-[GNOME](docs/gnome.md), [Hyprland shell](docs/shell.md),
+[Hyprland shell](docs/shell.md),
 [release pinning](docs/rawhide.md), [releases](docs/releases.md).
 
 ## Dependencies

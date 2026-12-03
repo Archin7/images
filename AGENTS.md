@@ -52,10 +52,9 @@ For example, here are some failure cases:
   (`git@github.com:OperatorProject/op-mkosi.git`): local mkosi changes go
   onto that fork's `main` (rebase upstream onto `operator` if the fork has
   diverged), then bump the submodule pin here.
-- `scripts/setup` - build the wizard/engine binaries (operator-first-setup,
-  operator-firstboot, operator-provision) and stage them into their
-  component trees; also build the extctl RPM and stage it into
-  `mkosi.packages/`
+- `scripts/setup` - build the wizard/engine binaries (operator-firstboot,
+  operator-provision) and stage them into their component trees; also build
+  the extctl RPM and stage it into `mkosi.packages/`
 - `scripts/build-rpm` - build the extctl RPM from the `components/extctl`
   submodule and stage it into `mkosi.packages/` for image install
 - `scripts/build` - builds the image (`uv run mkosi -B -f`, runs setup first)

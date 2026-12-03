@@ -32,7 +32,10 @@ for part in Operator-root Operator-swap; do
         # "already done" state) must mean the policy token is really there.
         # Capture first so `grep -q` closing the pipe early cannot trip
         # pipefail.
-        dump="$(cryptsetup luksDump "$dev")"
+        # cryptsetup writes luksDump output to stderr (true since 2.8), so
+        # capture it there — a plain `$(...)` sees an empty string and the
+        # success check would fail even when the token is bound.
+        dump="$(cryptsetup luksDump "$dev" 2>&1)"
         if ! grep -Eq 'tpm2-pcrlock:[[:space:]]+true' <<<"$dump"; then
             echo "Error: $part has no pcrlock-bound token after enrollment." >&2
             exit 1

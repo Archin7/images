@@ -40,6 +40,13 @@ ALLOWLIST = [
     # later ("block device ... has been removed"), so this is cosmetic and
     # outside Operator's code. Only occurs on homed (desktop-family) builds.
     re.compile(r"systemd-homework.*remove ioctl on home-\S+\s+failed: Device or resource busy"),
+    # systemd 262 measures disk/verity state into NvPCRs. Their definitions
+    # are not embedded in the UKI yet, so runtime extension fails; the volume
+    # still unlocks through the pcrlock token. Tracked as hardening in TODO.
+    re.compile(r"systemd-cryptsetup.*Could not extend NvPCR"),
+    # F45's kernel module metadata references vdpa.ko.xz but the file is not
+    # shipped; harmless VM autoload noise.
+    re.compile(r"vdpa\.ko\.xz"),
 ]
 
 pytestmark = pytest.mark.image
@@ -100,12 +107,14 @@ def test_sysupdate_timer_enabled(machine) -> None:
     Installs still only activate on reboot (boot counting); this asserts the
     poll/download side of OTA (docs/ota-updates.md).
     """
-    result = machine.ssh("systemctl", "is-enabled", "systemd-sysupdate.timer")
+    # systemd 262 split sysupdate into update/reboot timers; the poll timer is
+    # systemd-sysupdate-update.timer (systemd-sysupdate.timer is only an alias).
+    result = machine.ssh("systemctl", "is-enabled", "systemd-sysupdate-update.timer")
     assert result.stdout.strip() == "enabled", (
         f"timer not enabled: {result.stdout}\n{result.stderr}"
     )
 
-    result = machine.ssh("systemctl", "is-active", "systemd-sysupdate.timer")
+    result = machine.ssh("systemctl", "is-active", "systemd-sysupdate-update.timer")
     assert result.stdout.strip() == "active", (
         f"timer not active: {result.stdout}\n{result.stderr}"
     )
@@ -285,16 +294,19 @@ def test_homed_and_home_partition(machine) -> None:
 
 def test_sysupdate_transfers_configured(machine) -> None:
     """All four OTA transfers ship and fetch over HTTPS from the same host."""
-    listing = machine.ssh("sh", "-c", "ls /usr/lib/sysupdate.d/*.transfer")
+    listing = machine.ssh("ls", "/usr/lib/sysupdate.d")
     assert listing.returncode == 0, listing.stderr
-    transfers = listing.stdout.split()
+    transfers = [
+        name for name in listing.stdout.split() if name.endswith(".transfer")
+    ]
     assert len(transfers) == 4, f"expected 4 transfers, got: {transfers}"
 
-    urls = machine.ssh(
-        "sh", "-c", "grep -h '^Type=url-file' /usr/lib/sysupdate.d/*.transfer"
-    )
-    assert urls.returncode == 0, urls.stderr
-    assert urls.stdout.count("Type=url-file") == 4, urls.stdout
+    url_count = 0
+    for name in transfers:
+        content = machine.ssh("cat", f"/usr/lib/sysupdate.d/{name}")
+        assert content.returncode == 0, content.stderr
+        url_count += content.stdout.count("Type=url-file")
+    assert url_count == 4, f"expected 4 url-file transfers, got {url_count}"
 
 
 def test_pcrlock_policy_bound(machine) -> None:
@@ -309,6 +321,9 @@ def test_pcrlock_policy_bound(machine) -> None:
 
     dump = machine.ssh("cryptsetup", "luksDump", "/dev/disk/by-partlabel/Operator-root")
     assert dump.returncode == 0, f"luksDump failed: {dump.stderr}"
-    assert re.search(r"tpm2-pcrlock:\s+true", dump.stdout), (
-        "root has no pcrlock-bound token:\n" + dump.stdout
+    # cryptsetup 2.8 splits luksDump between stdout (header) and stderr
+    # (keyslot/token details), so inspect both.
+    dump_text = dump.stdout + dump.stderr
+    assert re.search(r"tpm2-pcrlock:\s+true", dump_text), (
+        "root has no pcrlock-bound token:\n" + dump_text
     )

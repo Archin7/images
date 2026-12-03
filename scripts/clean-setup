@@ -5,6 +5,4 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 rm -f components/operator-core/mkosi.extra/usr/lib/operator/operator-provision
-rm -f components/operator-cosmic/mkosi.extra/usr/lib/operator/operator-first-setup
 rm -f components/operator-firstboot/mkosi.extra/usr/lib/operator/operator-firstboot
-rm -f components/operator-gnome/mkosi.extra/usr/libexec/operator-gnome-first-setup

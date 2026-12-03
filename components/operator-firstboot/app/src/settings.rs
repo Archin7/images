@@ -136,9 +136,9 @@ pub fn valid_username(username: &str) -> bool {
         Some(c) if c.is_ascii_lowercase() || c == '_' => {}
         _ => return false,
     }
-    // The 32-char cap mirrors the engine and the GUI wizards; without it the
-    // wizard marks an over-long name available and the engine rejects it
-    // only after settings have already been applied.
+    // The 32-char cap mirrors the engine; without it the wizard marks an
+    // over-long name available and the engine rejects it only after settings
+    // have already been applied.
     username.len() <= 32
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
 }

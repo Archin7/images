@@ -2,11 +2,11 @@
 
 ## Overview
 
-Operator is a Fedora 44 image built with
+Operator is a Fedora 45 image built with
 [mkosi](https://github.com/systemd/mkosi). It produces a bootable disk
 image with dm-verity signed `/usr`, LUKS-encrypted swap, a dedicated
 systemd-homed home partition on desktop-family profiles, and a default
-Hyprland desktop (with optional COSMIC or GNOME alternatives).
+Hyprland desktop.
 
 ## Build system
 
@@ -18,7 +18,7 @@ Rust target dirs. There is no task runner; recipes are plain scripts and
 everything flows through `"$@"`.
 
 Profiles are selected in the untracked `mkosi.local.conf`
-(`Profiles=desktop,gnome`, etc.); start from `mkosi.local.conf.example`.
+(`Profiles=desktop,shell`, etc.); start from `mkosi.local.conf.example`.
 
 ## Profiles
 
@@ -27,11 +27,7 @@ Profiles are selected in the untracked `mkosi.local.conf`
 | `desktop` | The base desktop profile: kernel/plymouth setup, GPU userspace
   (mesa), pipewire/bluez/portal plumbing, NetworkManager, the Flathub
   remote, and the `operator-desktop` component (home partition +
-  systemd-homed). The DE profiles build on top of this one. |
-| `cosmic` | COSMIC DE packages and the COSMIC first-setup wizard
-  (experimental). |
-| `gnome` | GNOME DE packages and the GNOME first-setup wizard (an
-  alternative to the default desktop). |
+  systemd-homed). The `shell` profile builds on top of this one. |
 | `shell` | Hyprland session — **the default desktop** (greetd + tuigreet,
   no full DE), layered on `desktop`. Hyprland comes from a third-party COPR
   wired into the build sandbox only — see docs/shell.md. |
@@ -42,8 +38,8 @@ Profiles are selected in the untracked `mkosi.local.conf`
   via `operator-install`. Never enabled in production builds — see
   docs/live-install.md |
 
-Profiles are additive: enabling `desktop,gnome` merges both config trees.
-The `desktop` profile is a prerequisite for `cosmic`, `gnome` and `shell`.
+Profiles are additive: enabling `desktop,shell` merges both config trees.
+The `desktop` profile is a prerequisite for `shell`.
 
 The base image (every profile) carries the full kernel module tree and the
 common `linux-firmware` blobs, so bare-metal installs get NIC/storage/
@@ -61,13 +57,11 @@ always-on components; profile components are included by the profile's
 
 - `operator-core` — base plumbing present on every profile: repart,
   tmpfiles, networking presets, bootloader config, the shared
-  provisioning engine and its units, console LUKS recovery-key
-  enrollment, and removal of the stock `systemd-firstboot` (the wizards
-  replace it everywhere). Also disables systemd-homed by default — it is a
-  desktop-family feature re-enabled by `operator-desktop`.
-- `operator-firstboot` — the terminal first-boot wizard (Rust). Used on
-  non-DE profiles; gated off wholesale on the cosmic and gnome profiles,
-  which have their own graphical first boot.
+  provisioning engine, and removal of the stock `systemd-firstboot` (the
+  wizard replaces it everywhere). Also disables systemd-homed by default —
+  it is a desktop-family feature re-enabled by `operator-desktop`.
+- `operator-firstboot` — the terminal first-boot wizard (Rust), the only
+  first-boot frontend.
 - `operator-security` — TPM pcrlock first-boot policy enrollment and the
   udev rule that hides the system partitions.
 - `operator-desktop` — desktop-family extras: the dedicated home partition
@@ -75,11 +69,6 @@ always-on components; profile components are included by the profile's
   policy, and first-boot activation of the default Flatpak apps (the
   offline Epiphany bundles baked in by the postinst and cached on the
   build host by upstream commit, so an unchanged Flathub is cheap).
-- `operator-cosmic` — COSMIC first-setup wizard and the greetd/PAM/sudoers
-  integration tree.
-- `operator-gnome` — GNOME integration: GDM plus a GTK4/libadwaita
-  first-setup wizard that GDM launches through its initial-setup session
-  (creates systemd-homed users).
 - `operator-shell` — the default Hyprland session: the greetd/tuigreet
   config, the homed-aware PAM service, the greeter preset, and the
   `/etc/skel` Hyprland/waybar defaults. It carries no Rust crate — the
@@ -87,17 +76,14 @@ always-on components; profile components are included by the profile's
 - `operator-sysupdate` — the production OTA config (sysupdate transfers
   pointing at the production update server).
 
-A component is enabled simply by including its directory. Profile-gated
-components carry a `[Match]` gate in their own `mkosi.conf` (e.g. the
-terminal wizard is excluded from the DE profiles). `components/*/app`
+A component is enabled simply by including its directory. `components/*/app`
 holds the Rust crates; `scripts/setup` builds them and stages the binaries
 into the component trees.
 
 The shared provisioning engine `operator-provision` lives in
-`operator-core` (as the `provisioner/` crate) so every first-boot consumer
-— both graphical wizards and the DE profiles' credential-provisioning unit
-— wrap one implementation. It replaced the old `operator-create-user`
-shell helper; see `docs/auth.md`.
+`operator-core` (as the `provisioner/` crate) so the terminal wizard wraps
+one implementation. It replaced the old `operator-create-user` shell
+helper; see `docs/auth.md`.
 
 `components/extctl` is **not** an overlay component — it is a git submodule
 pointing at the standalone [extctl](https://github.com/OperatorProject/extctl)
@@ -158,15 +144,8 @@ for how the image is de-branded and why dnf/rpm are removed.
 | `components/operator-desktop/mkosi.extra/usr/lib/repart.d/50-home.conf` | Dedicated home partition (desktop-family only) |
 | `components/operator-desktop/mkosi.extra/usr/lib/systemd/system-preset/05-operator-desktop.preset` | Enables systemd-homed + default-flatpaks on
   desktop-family profiles |
-| `components/operator-cosmic/mkosi.extra/etc/greetd/cosmic-greeter.toml` | Greetd config for the COSMIC greeter |
-| `components/operator-cosmic/mkosi.extra/etc/pam.d/cosmic-greeter` | PAM service for COSMIC greeter login (homed-aware) |
-| `components/operator-gnome/mkosi.extra/usr/share/gnome-session/sessions/gnome-initial-setup.session` | GDM's trigger for the initial-setup session
-  (must keep this name) |
-| `components/operator-gnome/mkosi.extra/usr/lib/systemd/system-preset/00-operator-gnome.preset` | GNOME profile service enablement (gdm,
-  operator-provision, recovery-enroll) |
+| `components/operator-shell/mkosi.extra/etc/greetd/config.toml` | Greetd config for the shell profile |
+| `components/operator-shell/mkosi.extra/etc/pam.d/operator-shell` | PAM service for greetd login (homed-aware) |
 | `components/operator-security/mkosi.extra/usr/lib/systemd/system/operator-pcrlock-enroll.service` | First-boot TPM PCR policy binding |
-| `components/operator-core/mkosi.extra/usr/lib/systemd/system/operator-provision.service` | Sysinit credential-provisioning (cosmic + gnome) |
-| `components/operator-core/mkosi.extra/usr/bin/operator-luks-recovery-enroll` + its unit | Console LUKS recovery-key enrollment (cosmic + gnome; the
-  terminal wizard folds this in on base profiles) |
 | `components/operator-firstboot/app/src/recovery.rs` | Recovery key
-  enrollment shown in the terminal wizard (non-DE profiles) |
+  enrollment shown in the terminal wizard |

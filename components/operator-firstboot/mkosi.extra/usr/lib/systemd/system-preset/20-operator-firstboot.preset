@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 # Terminal first-boot wizard: creates the admin user after systemd-firstboot
-# has handled locale/keymap/timezone/root password (non-cosmic profiles).
+# has handled locale/keymap/timezone/root password.
 enable operator-firstboot.service

@@ -12,8 +12,12 @@
   (PCR 7) and system-extension/shim measurements (PCRs 13-14). PCR 11
   (kernel) is not yet covered — the UKI carries no pcrlock description —
   so Secure Boot's signature is what pins the kernel
-- A recovery key is enrolled by the first-boot wizard /
-  `operator-luks-recovery-enroll.service`
+- systemd 262 also measures disk/verity state into NvPCRs, but the
+  definitions are not embedded in the UKI yet, so runtime extension fails
+  (allowlisted in the smoke test); unlocking is unaffected
+- A recovery key is enrolled by the first-boot wizard
+- The initrd's systemd-cryptenroll first-boot wizard is disabled with
+  `systemd.firstboot=no`; Operator's wizard owns recovery-key enrollment
 
 ### Boot counting (configured; see docs/boot-counting.md)
 - /etc/kernel/tries = 3, +@l-@d in UKI format, **no** `default` line in
@@ -31,8 +35,8 @@
   (journalctl allowlist, admin-user creation, failed units, extctl flows).
   Run by hand — it is not in any pipeline.
 - See docs/testing-strategy.md for the full catalog and remaining gaps
-- Still missing: state-machine tests for the COSMIC and GNOME wizards
-  (`app.rs`); the terminal wizard and the shared engine are unit-tested.
+- Still missing: tests for the greeter wrapper and the build-time postinst
+  assertions; the terminal wizard and the shared engine are unit-tested.
 
 ### Releases (manual; not scheduled)
 - Build **unsigned** (`OPERATOR_UNSIGNED=1 scripts/build`), sign the image on
@@ -68,17 +72,12 @@
   systemd derives by expanding `DEFAULT_HOSTNAME`'s `?` wildcards from the
   machine ID; the user edits it rather than inventing one.
 - LUKS recovery key: `operator-firstboot` enrolls and shows the key + QR code
-  inside the terminal wizard on first boot (non-DE profiles); the cosmic and
-  gnome profiles use `operator-luks-recovery-enroll.service` on the console.
-  Either way the user sees the key and must save it.
-- Firstboot UX: user creation happens exclusively through Operator's own
-  first-boot paths — `operator-firstboot` (base desktop/shell), the COSMIC
-  wizard, or GDM's initial-setup session running the GNOME wizard. All
+  inside the terminal wizard on first boot. The user sees the key and must
+  save it.
+- Firstboot UX: user creation happens through `operator-firstboot`. All
   desktop-family profiles create **systemd-homed** users; there is no
   fallback account.
-- Terminal `operator-firstboot` already covers keyboard, hostname and
-  timezone; the COSMIC DE wizard still only creates the user and could
-  be extended to match
+- Terminal `operator-firstboot` covers keyboard, hostname and timezone.
 
 ### Secure Boot menu hardening
 - Only the `99-debug` UKI profile remains besides the default entry; it is
@@ -118,30 +117,25 @@
 - Helps with fleet management and "is this device on the latest update?"
 
 ### i18n
-- Fluent framework is wired up (i18n.rs, .ftl file) but only English exists
+- The terminal wizard is English-only; there is no translation
+  infrastructure yet
 - Need: at minimum provide the infrastructure for community translations;
   consider top-N languages based on target audience
 
 ### Cleanup cruft
-- [x] ~~homed-prewarm.service shipped in cosmic profile but documented as
-  obsolete~~
+- [x] ~~homed-prewarm.service shipped in an old desktop profile but
+  documented as obsolete~~
 - [x] ~~Multiple particleos-name leftovers in configs (10-particleos.preset,
   particleos-network-online-mask.conf, particleos-sway.conf)~~ (renamed to
   operator equivalents in the components refactor; particleos-sway.conf
   lived in the removed sway profile)
-- oss-fuzz or audit for dependency freshness (libcosmic pulled from git main,
-  not a tag)
 
 ## Architecture notes (for discussion, not bugs)
 
-### Cargo dependency pinning
-- libcosmic is pulled from `git = "https://github.com/pop-os/libcosmic.git"`
-  with no rev/tag — builds whatever HEAD is at checkout time
-- Production images need a pinned revision for reproducibility
-
 ### Python version pin
-- `.python-version` says 3.14 — fine for now but should track Fedora's
-  default Python at build time to avoid mismatch between host (uv) and image
+- `.python-version` still pins 3.14 while Fedora 45 ships 3.15; the host
+  tooling is independent of the image, but keep them aligned to avoid
+  surprises when host-side scripts start depending on image behavior
 
 ### Secure Boot key management
 - Current: dev keys generated with `scripts/genkey` (mkosi.key, mkosi.crt);

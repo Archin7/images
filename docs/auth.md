@@ -8,27 +8,16 @@ in `operator-core`, installed as `/usr/lib/operator/operator-provision`).
 The engine picks the account backend at runtime — **systemd-homed when it
 is running, classic passwd otherwise** — so the same `create-user` call is
 backend-agnostic. The classic path is a defensive fallback; every shipped
-profile runs homed. All first-boot consumers wrap it:
-
-- `operator-first-setup` (the COSMIC graphical wizard) calls the engine as
-  root; a sudoers rule shipped in the cosmic component lets the
-  `cosmic-greeter` user do so without a password.
-- `operator-gnome-first-setup` (the GNOME graphical wizard) does the same
-  for the `gnome-initial-setup` user — see docs/gnome.md.
-- `operator-firstboot` (the terminal wizard, non-DE profiles) collects
-  values in its TUI and delegates every mutation to the engine's settings
-  / user / ssh-key subcommands.
-- `operator-provision.service` (cosmic and gnome) runs the engine during
-  sysinit: when the machine was provisioned via systemd credentials, the
-  admin user is created before the display manager starts. The shell
-  profile (the default desktop) keeps the terminal wizard instead, so
-  `operator-firstboot` handles its credential-driven provisioning.
+profile runs homed. The only consumer is `operator-firstboot` (the terminal wizard): it
+collects values in its TUI and delegates every mutation to the engine's
+settings / user / ssh-key subcommands, and handles credential-driven
+provisioning without prompting.
 
 ## systemd-homed users (desktop-family profiles)
 
-`desktop`, `cosmic`, `gnome` and `shell` all include the `operator-desktop`
-component, which enables systemd-homed; the core preset disables it
-everywhere first, and the desktop-family preset re-enables it.
+`desktop` and `shell` include the `operator-desktop` component, which
+enables systemd-homed; the core preset disables it everywhere first, and the
+desktop-family preset re-enables it.
 
 - **Storage**: per-user LUKS loopback image (`/home/<user>.home`) on the
   dedicated home partition. The partition itself is unencrypted; the
@@ -45,15 +34,12 @@ everywhere first, and the desktop-family preset re-enables it.
   into the mounted home; on re-runs it falls back to an empty-secret
   activation for homes that went back to sleep.
 - **AccountsService**: homed users are not in `/etc/passwd`, so
-  accountsservice does not auto-cache them and GDM's "should I run initial
-  setup?" check would keep firing. The engine therefore calls
-  `Accounts.CacheUser` after `CreateHome` (and on the already-exists
-  path), which persists the user in AccountsService and lets GDM boot
-  straight to the login screen.
+  accountsservice does not auto-cache them. The engine therefore calls
+  `Accounts.CacheUser` after `CreateHome` (and on the already-exists path),
+  which persists the user in AccountsService for account UIs and greeters.
 - **Authentication**: `pam_systemd_home.so` (via the authselect
-  `with-systemd-homed` feature) unlocks the home at login. GDM handles
-  homed users natively, including secure locking (home re-encrypted, key
-  evicted) on suspend.
+  `with-systemd-homed` feature) unlocks the home at login, and greetd's
+  PAM stack handles the greetd session (see below).
 
 Homed users are visible through NSS via nss-systemd even while inactive, so
 `getent passwd` and the wizards' "is there a real user?" checks all keep
@@ -68,11 +54,9 @@ per-user LUKS key from — so use `passwd.plaintext-password.*`.
 
 ## No fallback account
 
-There is no fallback/bootstrap account anywhere anymore. The old `wizard`
-bootstrap account (cosmic) was removed: the greeter runs under the
-`cosmic-greeter` user, which is separate and unaffected. A first boot with
-no users always leads to a wizard (terminal, cosmic GUI, or GNOME GUI) that
-creates the primary admin account.
+There is no fallback/bootstrap account anywhere. A first boot with no users
+always leads to the terminal wizard, which creates the primary admin
+account.
 
 ## PAM stack
 
@@ -86,18 +70,15 @@ homed, `pam_systemd_home.so` handles logins.
 
 During build, `mkosi.postinst.chroot` moves the whole `/etc/pam.d/` tree to
 `/usr/lib/pam.d/`. At runtime PAM falls back from `/etc/pam.d/` to
-`/usr/lib/pam.d/`, so PAM is immutable. Our custom PAM config for the COSMIC
-greeter reaches `/usr/lib/pam.d/cosmic-greeter` this way (it is shipped in
-the cosmic component's `etc/pam.d/` overlay, which the postinst picks up);
-the shell (default desktop) profile does the same with its
-`/usr/lib/pam.d/operator-shell` service. The stock greetd PAM service ships
-with the `greetd` package as usual.
+`/usr/lib/pam.d/`, so PAM is immutable. Our custom PAM config for the shell
+profile reaches `/usr/lib/pam.d/operator-shell` this way (it is shipped in
+the shell component's `etc/pam.d/` overlay, which the postinst picks up).
+The stock greetd PAM service ships with the `greetd` package as usual.
 
-## The COSMIC greeter PAM config
+## The shell greeter PAM config
 
-Located in the cosmic component tree as `etc/pam.d/cosmic-greeter` (the
-shell profile ships an equivalent `operator-shell` service). It differs from
-a stock greetd config in two homed-driven ways:
+Located in the shell component tree as `etc/pam.d/operator-shell`. It
+differs from a stock greetd config in two homed-driven ways:
 
 1. **Sacrificial auth call** (`pam_systemd_home.so` with a default-ignore
    rule): absorbs systemd#20619 (first PAM prompt drops the password). The
@@ -116,10 +97,9 @@ screen.
 
 ## greetd config requirement
 
-greetd reads the PAM service name to use for authentication from its
-config (`[general] service` in the component's greetd TOML: `cosmic-greeter`
-for COSMIC, `operator-shell` for the shell profile). Without it, greetd
-defaults to `greetd`.
+greetd reads the PAM service name to use for authentication from its config
+(`[general] service` in the shell component's greetd TOML: `operator-shell`).
+Without it, greetd defaults to `greetd`.
 
 ## greetd session-before-auth architecture
 
@@ -134,12 +114,12 @@ starts.
 
 ## Greeter IPC flow
 
-1. User enters credentials in the COSMIC greeter UI
-2. Cosmic-greeter sends them to greetd over its socket
-3. greetd creates a PAM session using the `cosmic-greeter` service
+1. User enters credentials in the tuigreet UI
+2. tuigreet sends them to greetd over its socket
+3. greetd creates a PAM session using the `operator-shell` service
 4. greetd calls `pam_authenticate()`, forwarding PAM conversation prompts
    to the greeter UI over IPC
 5. On success, greetd starts the user session (home already active)
 
 The IPC conversation handles auth-phase prompts correctly when greetd is
-configured with the `cosmic-greeter` PAM service, per above.
+configured with the `operator-shell` PAM service, per above.

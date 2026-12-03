@@ -27,9 +27,8 @@ ESP + /usr + verity (+ B-slot placeholders).
 `abrtd`, `rsyslog`, `sudo`, `shutdown`.
 
 **Root cause**: The tmpfiles `/etc` whitelist is a **whitelist** of what
-gets symlinked from the factory into `/etc` at boot. The original list only
-covered the GNOME profile. Adding COSMIC and additional packages
-introduced config files not in the list.
+gets symlinked from the factory into `/etc` at boot. The original list was
+incomplete, and later packages introduced config files not in the list.
 
 **Fix**: Added the missing entries (sudo, polkit, chrony, avahi, greetd,
 abrt/libreport, rsyslog, gssproxy, at, sysconfig, firewalld, …) to
@@ -39,9 +38,9 @@ new service needing config in `/etc` must be added there too (see
 
 ## VNC black screen on `scripts/vnc`
 
-**Root cause**: `-vga virtio` provides a basic framebuffer. COSMIC needs
-DRM/KMS with a GPU device. It works because virtio-gpu exposes a DRM
-device. If it doesn't, check kernel modules and QEMU GPU args.
+**Root cause**: `-vga virtio` provides a basic framebuffer. Wayland
+compositors need DRM/KMS with a GPU device; it works because virtio-gpu
+exposes a DRM device. If it doesn't, check kernel modules and QEMU GPU args.
 
 ## `scripts/distclean` was broken
 
@@ -87,6 +86,60 @@ file. No token was ever bound to the policy.
    event-log records are unrecognised and dropped from the policy.
 3. `SignExpectedPcr=no` in `mkosi.conf` is unchanged: the policy is
    generated on first boot rather than embedded in the UKI.
+
+## systemd 262's initrd cryptenroll wizard blocks first boot (fixed)
+
+**Symptom**: On Fedora 45 the VM stops in the initrd before switching root,
+showing "Interactive Disk Encryption Setup" and a menu ("Enroll a recovery
+key", "Enroll a passphrase", …). SSH never becomes reachable.
+
+**Root cause**: systemd 262 added `systemd-cryptenroll-firstboot.service`,
+enabled in the initrd. It runs `systemd-cryptenroll --firstboot` on the
+first boot of an uninitialised encrypted system.
+
+**Fix**: Operator enrolls the recovery key later, in `operator-firstboot`,
+so the baked kernel command line carries `systemd.firstboot=no`. That is the
+supported switch the cryptenroll wizard honours; it turns off systemd's
+first-boot machinery without affecting Operator's wizard.
+
+## Pcrlock enrol falsely reports a missing token (fixed)
+
+**Symptom**: `operator-pcrlock-enroll.service` fails with "Operator-root has
+no pcrlock-bound token after enrollment", even though `cryptsetup luksDump`
+shows `tpm2-pcrlock: true`.
+
+**Root cause**: cryptsetup 2.8 (Fedora 45) writes `luksDump` output to
+**stderr**, not stdout. The script captured stdout with a plain `$(...)`, so
+its success grep saw an empty string.
+
+**Fix**: capture stderr too (`cryptsetup luksDump "$dev" 2>&1`) before
+grepping for the token.
+
+## "Could not extend NvPCR" at boot (known, harmless)
+
+**Symptom**: `journalctl -p err` shows `systemd-cryptsetup[…]: Could not
+extend NvPCR: Invalid request descriptor`.
+
+**Root cause**: systemd 262 measures disk/verity state into NvPCRs, whose
+definitions must ship in the UKI (and the UKI must embed a signed initrd PCR
+policy). Operator's UKI does not embed them yet.
+
+**Fix**: none yet. The volumes still unlock through the pcrlock token; only
+the extra NvPCR measurement is missing. Tracked as hardening in `TODO`. The
+image smoke test allowlists the message.
+
+## `systemd-sysupdate.timer` is only an alias in systemd 262 (fixed)
+
+**Symptom**: `systemctl is-enabled systemd-sysupdate.timer` prints `alias`,
+and the timer never becomes active.
+
+**Root cause**: systemd 262 split sysupdate into `-update` and `-reboot`
+timers and kept `systemd-sysupdate.timer` as a compatibility alias. Enabling
+the alias does not enable the real unit.
+
+**Fix**: the operator-sysupdate preset enables
+`systemd-sysupdate-update.timer` directly; the reboot timer stays disabled
+(see docs/ota-updates.md).
 
 ## `systemctl suspend` hangs the VM and won't wake
 
@@ -138,10 +191,10 @@ key token, so this affects only the stored verifier, not normal login.
 higher-round SHA-crypt implementation when the engine gains that
 dependency. Tracked as hardening, not a regression.
 
-## Password auth in COSMIC greeter
+## Password auth in the shell greeter
 
-First-boot COSMIC greeter login goes through `pam_systemd_home.so` (homed
-users). The sacrificial auth call in the `cosmic-greeter` PAM absorbs
+greetd login goes through `pam_systemd_home.so` (homed users). The
+sacrificial auth call in the `operator-shell` PAM service absorbs
 systemd#20619 (first PAM prompt dropping the password) and the account phase
 uses `pam_permit.so` because greetd's IPC conversation can't handle a
 password prompt there. See docs/auth.md for the full stack.

@@ -121,7 +121,7 @@ directories and reports the concrete reason any are inactive:
 $ extctl status
 demo.raw   merged
 demo2.raw  NOT merged:
-    - VERSION_ID='99' does not match host '44' (set SYSEXT_LEVEL to bypass)
+    - VERSION_ID='99' does not match host '45' (set SYSEXT_LEVEL to bypass)
 ```
 
 Reasons it can report: filename does not match `NAME`, `ID` /

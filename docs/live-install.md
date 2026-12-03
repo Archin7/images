@@ -121,4 +121,4 @@ prompt) boots the installed disk.
   unlocks root and boots to the wizard. A recovery-key prompt indicates a
   pre-provisioned (used) image was flashed, not that VM TPMs are
   fundamentally broken. The normal first boot generates and shows its own
-  recovery key via `operator-luks-recovery-enroll.service`.
+  recovery key in the `operator-firstboot` wizard.

@@ -1,9 +1,0 @@
-.cargo/
-*.pdb
-**/*.rs.bk
-debug/
-target
-rpms
-*.list/
-vendor/
-vendor.tar

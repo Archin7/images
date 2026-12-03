@@ -1,29 +1,12 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Lint all code: rustfmt + clippy on the Rust wizards, shellcheck on the
+# Lint all code: rustfmt + clippy on the Rust crates, shellcheck on the
 # shell scripts.
-#
-# With --no-gui, clippy skips the desktop wizards (cosmic, gnome), which need
-# the Fedora GUI build deps (libcosmic, GTK4/libadwaita) to compile — run it
-# on a host that lacks that toolchain; otherwise run the full lint.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-gui=true
-for arg in "$@"; do
-    [ "$arg" = "--no-gui" ] && gui=false
-done
-
 for app in components/operator-core/provisioner components/operator-firstboot/app components/extctl/app; do
     (cd "$app" && cargo fmt --check && cargo clippy --all-features --locked -- -D warnings)
-done
-
-for app in components/operator-cosmic/app components/operator-gnome/app; do
-    if $gui; then
-        (cd "$app" && cargo fmt --check && cargo clippy --all-features --locked -- -D warnings)
-    else
-        (cd "$app" && cargo fmt --check)
-    fi
 done
 
 uv run shellcheck -S warning \
@@ -39,8 +22,6 @@ uv run shellcheck -S warning \
     scripts/sign-updates scripts/spice scripts/summary scripts/test scripts/update \
     scripts/vm scripts/vnc \
     scripts/sign-image \
-    components/operator-cosmic/mkosi.extra/usr/lib/operator/operator-greeter-wrapper \
-    components/operator-core/mkosi.extra/usr/bin/operator-luks-recovery-enroll \
     components/operator-desktop/mkosi.extra/usr/lib/operator/operator-install-default-flatpaks.sh \
     components/operator-security/mkosi.extra/usr/lib/operator/operator-pcrlock-enroll.sh \
     mkosi.profiles/live/mkosi.extra/usr/bin/operator-install \

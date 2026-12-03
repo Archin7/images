@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Recovery-key enrollment, folded in from the old
-//! `operator-luks-recovery-enroll.service`.
+//! Recovery-key enrollment for the first-boot wizard.
 //!
 //! On first boot the root partition is LUKS (created by systemd-repart) and
-//! already unlocked by the TPM, so we can enroll a human recovery key the same
-//! way the old standalone unit did: ask systemd-cryptenroll to generate one
-//! and add it as a new keyslot. `systemd-cryptenroll --recovery-key` prints
-//! the freshly generated key to stdout; we capture it and render key + QR
-//! inside the wizard so the user can actually see and store it.
+//! already unlocked by the TPM, so we can enroll a human recovery key: ask
+//! systemd-cryptenroll to generate one and add it as a new keyslot.
+//! `systemd-cryptenroll --recovery-key` prints the freshly generated key to
+//! stdout; we capture it and render key + QR inside the wizard so the user
+//! can actually see and store it.
 
 use std::io;
 use std::path::Path;
@@ -46,9 +45,14 @@ fn has_recovery_key() -> bool {
     else {
         return false;
     };
-    String::from_utf8_lossy(&out.stdout)
-        .to_lowercase()
-        .contains("systemd-recovery")
+    // cryptsetup 2.8 splits luksDump: the header goes to stdout, the token and
+    // keyslot details (where systemd-recovery appears) go to stderr.
+    let dump = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    dump.to_lowercase().contains("systemd-recovery")
 }
 
 /// Does the machine still need a recovery key enrolled?

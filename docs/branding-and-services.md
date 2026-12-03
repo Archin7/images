@@ -7,7 +7,7 @@ component trees.
 
 ## De-branding
 
-Operator is built from Fedora 44 but presents itself as Operator. The
+Operator is built from Fedora 45 but presents itself as Operator. The
 post-install script rewrites the release metadata so the running system
 identifies as Operator while keeping `ID_LIKE=fedora` for compatibility
 with Fedora-derived tooling.
@@ -28,10 +28,9 @@ user-visible becomes Operator:
   expanded name so the user edits rather than invents one
 - `FANCY_NAME`/`ANSI_COLOR` use the Operator orange
 - `VARIANT` carries a human-readable label for the profiles the build
-  enabled — `Desktop Minimal`, `Desktop GNOME` or `Desktop COSMIC` — with
-  the matching machine-readable `VARIANT_ID` (`desktop-minimal`, `gnome`,
-  `cosmic`). A build with no desktop-family profile (the live installer is
-  one such tool image) declares no variant.
+  enabled — currently `Desktop Minimal` with `VARIANT_ID=desktop-minimal`.
+  A build with no desktop-family profile (the live installer is one such
+  tool image) declares no variant.
 
 The initrd has its own os-release (the initrd is a separate mkosi build).
 There the polarity is reversed: `mkosi.postinst.initrd.chroot` keeps the
@@ -71,32 +70,6 @@ prefix (so it sorts before `bash-color-prompt.sh` and its `PROMPT_COLOR`
 preset is honored instead of the default). The prompt format itself is left
 untouched.
 
-### Desktop (GDM / GNOME)
-
-Fedora's desktop packages carry branding that the base de-branding above
-does not touch:
-
-- **`fedora-logos`**: `gdm` hard-requires it, so Fedora's logo pixmaps land
-  in every desktop image. The postinst erases `fedora-logos` and
-  `fedora-logos-httpd` (same pattern as the dnf5/rpm removal); the dangling
-  `Requires` on gdm is harmless.
-- **GDM login-screen logo**: Fedora's `gdm` ships a gsettings override
-  pointing the login screen at Fedora's logo. operator-gnome replaces that
-  override with one that drops the logo entirely (and the logos package
-  itself is gone), so the login screen shows no Fedora branding.
-- **gnome-software**: Fedora's package ships an override listing Fedora's
-  RPM and Flatpak repos as official. operator-gnome replaces it with Flathub
-  only, matching the image's Flatpak-only app model.
-- **Default wallpaper**: operator-gnome ships a background override pointing
-  the light/dark `picture-uri` at Operator's own 2560×1440 PNGs in
-  `usr/share/backgrounds/operator/`, keeping `zoom` so one image fits any
-  resolution. The GDM greeter reuses this schema, so the login screen
-  inherits the same wallpaper.
-
-These override files live in the operator-gnome component tree, so they are
-in place before the postinst reruns `glib-compile-schemas` (the packages'
-own `%post` compile step runs before mkosi applies the component overlays).
-
 ### What is deliberately kept Fedora
 
 - `ID_LIKE=fedora` in the root os-release, and the distro's `ID` in the
@@ -114,14 +87,10 @@ image. See `mkosi.postinst.chroot`.
 
 This removal is done with `rpm -e --nodeps` over the whole dnf5/rpm stack
 rather than `dnf5 remove`: dnf5's dependency solver would cascade into
-removing the desktop stack it no longer wants to keep around (on the gnome
-profile, `rpm -> color-filesystem -> colord -> gnome-settings-daemon ->
-gnome-shell -> gdm`, plus gnome-software's hard dependency on the dnf5
-daemon). Erasing the stack explicitly leaves the desktop and
-`gnome-software` (which then runs Flatpak-only) intact. The dangling
-`Requires` left on remaining packages are harmless because mkosi strips the
-rpm database afterwards. Packages a profile does not install are simply
-skipped.
+unrelated parts of the installed system. Erasing the stack explicitly
+leaves the rest of the image intact. The dangling `Requires` left on
+remaining packages are harmless because mkosi strips the rpm database
+afterwards. Packages a profile does not install are simply skipped.
 
 `dnf5` marks some of its files as `%config`, so rpm preserves them on
 removal; the postinst cleans up the leftover config/state and the
@@ -148,8 +117,8 @@ skips dnf5's dependency cascade into the desktop) is the supported path.
 
 `firewalld` is installed in the base image but **not enabled by default**.
 It is the Fedora-native firewall (zone-based,
-nftables backend, D-Bus API at `org.fedoraproject.FirewallD1`) and is what
-GNOME Settings and similar DE panels talk to.
+nftables backend, D-Bus API at `org.fedoraproject.FirewallD1`) and is the
+interface desktop network tools use.
 
 - Installed via `mkosi.conf` `Packages=` (pulls in `python3-firewall`,
   `nftables` and `libnftnl`)

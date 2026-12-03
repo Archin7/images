@@ -6,13 +6,13 @@
 
 [Config]
 # Enable build profiles. Available profiles (see mkosi.profiles/):
-#   desktop, cosmic, gnome, shell, devel
+#   desktop, shell, devel
 # `devel` points OTA updates at the local dev server instead of
 #   updates.operatorlinux.com (see docs/ota-updates.md). `shell` is the
 #   default Hyprland desktop and pulls Hyprland from a third-party COPR
 #   (see docs/shell.md).
 # Multiple profiles are comma-separated.
-Profiles=desktop,cosmic
+Profiles=desktop,shell
 
 [Runtime]
 # Run the VM ephemerally: discard all disk changes on exit.

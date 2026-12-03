@@ -122,8 +122,8 @@ fn print_recovery_key() {
     }
 }
 
-/// Does the system have a real user? Mirrors operator-greeter-wrapper so the
-/// two wizards never fight. Asks the system via NSS (`getent passwd`), which
+/// Does the system have a real user? Used to decide whether first boot still
+/// needs to run. Asks the system via NSS (`getent passwd`), which
 /// merges `/etc/passwd` with any `systemd-nspawn --bind-user` records served
 /// from `/run/host/userdb/` — a user bound in from the host therefore counts
 /// as already provisioned. Homed users are visible here via nss-systemd too.
@@ -162,7 +162,7 @@ mod tests {
         // nobody and systemd dynamic users are not real users.
         assert!(!real_user("nobody:x:65534:65534::/:/usr/sbin/nologin"));
         assert!(!real_user(
-            "gnome-initial-setup:x:61184:986::/:/usr/bin/nologin"
+            "operator-test-sysuser:x:61184:986::/:/usr/bin/nologin"
         ));
         assert!(!real_user("systemd-coredump:x:992:992::/:/sbin/nologin"));
         assert!(!real_user("garbage"));

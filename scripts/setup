@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# The shared provisioning engine both first-boot wizards wrap.
+# The shared provisioning engine the first-boot wizard wraps.
 cd components/operator-core/provisioner
 cargo build --release --locked
 cd -
@@ -11,28 +11,12 @@ cd -
 install -Dm0755 components/operator-core/provisioner/target/release/operator-provision \
     components/operator-core/mkosi.extra/usr/lib/operator/operator-provision
 
-cd components/operator-cosmic/app
-cargo build --release --locked
-cd -
-
-install -Dm0755 components/operator-cosmic/app/target/release/operator-first-setup \
-    components/operator-cosmic/mkosi.extra/usr/lib/operator/operator-first-setup
-
 cd components/operator-firstboot/app
 cargo build --release --locked
 cd -
 
 install -Dm0755 components/operator-firstboot/app/target/release/operator-firstboot \
     components/operator-firstboot/mkosi.extra/usr/lib/operator/operator-firstboot
-
-# The GNOME first-setup wizard (GTK4/libadwaita, runs in GDM's initial-setup
-# session). Needs gtk4-devel + libadwaita-devel on the build host.
-cd components/operator-gnome/app
-cargo build --release --locked
-cd -
-
-install -Dm0755 components/operator-gnome/app/target/release/operator-gnome-first-setup \
-    components/operator-gnome/mkosi.extra/usr/libexec/operator-gnome-first-setup
 
 # Build extctl as an RPM and stage it into mkosi.packages/ so mkosi can
 # install it into the image at build time (before dnf/rpm are stripped).

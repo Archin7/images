@@ -28,34 +28,13 @@ way to abort, case-insensitive filters, single account form with password
 policy and gated submit), username/password validation rules, skip-when-user-
 exists, and factory-symlink-aware settings writes.
 
-### COSMIC wizard (`operator-first-setup`)
-
-Planned/partial: the app state machine (welcome/account/creating/done),
-`can_proceed` gating, and i18n key coverage (every `fl!()` call has a
-matching Fluent key, no orphan keys, file parses). This is the "wizard
-unit tests" gap tracked in docs/production-readiness.md.
-
-### GNOME wizard (`operator-gnome-first-setup`)
-
-Unit tests cover the user-exists/NSS logic and the engine invocation path
-(the sudoers-gated `operator-provision create-user` call).
-
-### Greeter wrapper (`operator-greeter-wrapper`) — not automated
-
-First-boot routing is determined by the real-user NSS check: no real users
-→ run the graphical wizard; users exist → start the greeter. The wrapper
-itself is a short shell script; its NSS check mirrors the one unit-tested in
-the wizards. There is no dedicated test yet; see docs/cosmic.md.
-
 ### System presets — service enablement
 
 The preset files drive enablement on each profile. Key invariants worth
 verifying per profile: `systemd-homed` enabled with a `home` partition on
-desktop-family builds; `operator-firstboot` present and enabled on non-DE
-profiles and absent on cosmic/gnome (the component is gated off there);
-`gdm` / `operator-provision` / `operator-luks-recovery-enroll` enabled on
-the DE profiles. The smoke test boots one profile, so these are mostly
-build-level assertions.
+desktop-family builds; `operator-firstboot` present and enabled; `greetd`
+enabled on the shell profile. The smoke test boots one profile, so these are
+mostly build-level assertions.
 
 ### Image-level smoke test (highest-RoI single test)
 
@@ -80,7 +59,8 @@ credentials) and the whole suite shares that single boot:
   into the immutable factory, not mutable copies or missing files
 - `test_boot_counting_configuration` — `/etc/kernel/tries` is 3 and
   `loader.conf` carries no `default` line
-- `test_sysupdate_timer_enabled` — the OTA poll timer is enabled and active
+- `test_sysupdate_timer_enabled` — the OTA poll timer
+  (`systemd-sysupdate-update.timer`) is enabled and active
 - `test_sysupdate_transfers_configured` — all four transfers are present and
   fetch over HTTPS
 - `test_homed_and_home_partition` — skipped unless the image is
@@ -126,14 +106,10 @@ described but not implemented as tests yet.
 
 ### Sudoers — planned, not automated
 
-The DE-profile sudoers rules (greeter/initial-setup may run
-`operator-provision` without a password; wheel may call the
-time/hostname/locale D-Bus APIs) are not asserted by a test yet.
+The wheel sudoers rules (wheel may call the time/hostname/locale D-Bus
+APIs) are not asserted by a test yet.
 
 ## Linting
 
 `scripts/lint` runs rustfmt + clippy on the Rust crates and shellcheck on
-the shell scripts (mkosi scripts, wrapper, live setup/install scripts).
-With `--no-gui`, clippy skips the desktop wizards (cosmic, gnome), which
-need the Fedora GUI toolchain to compile — run the full lint on a Fedora
-host that has it; `--no-gui` is for hosts that don't.
+the shell scripts (mkosi scripts, live setup/install scripts).

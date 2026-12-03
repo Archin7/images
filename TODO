@@ -8,7 +8,6 @@ todo:
   live-only tooling without leaking it into production /usr. Revisit only if
   the byte-for-byte install contract changes (or the live tooling moves to
   an initrd sysext).
-• live: add a GUI installer (GTK) alongside the terminal operator-install
 • live: verify installed first boot on real hardware (a real TPM unseal
   with no recovery-key prompt; swtpm now exercises pcrlock end-to-end in the
   VM, but real firmware/TPM quirks still need metal)
@@ -16,13 +15,11 @@ todo:
   but not PCR 11 (kernel), because the UKI carries no pcrlock description;
   consider embedding one (needs mkosi/ukify support) if we want the TPM
   policy — not just the Secure Boot signature — to pin the kernel
-• gnome: confirm suspend secure-locking on real display hardware
-  (systemd-homed should lock homes on suspend; the VM can't suspend under
-  secure boot, see docs/known-issues.md)
-• gnome: consider GDM logo/themability branding (custom.conf) once the
-  rest is proven
-• gnome: a second/future setup wizard running in the first user session
-  (post-account pages like locale/keyboard/timezone) — account-only today
+• security: systemd 262 measures disk/verity state into NvPCRs, but the
+  definitions (/usr/lib/nvpcr/*.nvpcr) are not embedded in the UKI and the
+  UKI has no signed initrd PCR policy, so runtime extension fails ("Could
+  not extend NvPCR"). Embed the definitions and use ukify's
+  --sign-initrd-pcrs; the volume still unlocks via the pcrlock token
 • CD: the release flow is wired but entirely manual (build the image
   **unsigned**, stage it to the prerelease store with scripts/publish-prerelease;
   scripts/sign-image signs the UKI + verity signature on the signing host,
@@ -32,6 +29,16 @@ todo:
   can't boot under usr=signed)
 
 done:
+• base: bumped to Fedora 45 (systemd 262). Adapted to the new initrd
+  cryptenroll-firstboot wizard (systemd.firstboot=no), the sysupdate
+  update/reboot timer split (enable systemd-sysupdate-update.timer), and
+  cryptsetup 2.8 writing luksDump to stderr (pcrlock enrol check). Smoke
+  suite green after the changes.
+• dropped the COSMIC and GNOME profiles, their graphical first-setup
+  wizards, and the DE-only provisioning / console recovery units. The
+  Hyprland shell is the only desktop profile and operator-firstboot the only
+  first-boot path; shared settings/user/ssh-key logic stays in the
+  operator-provision engine.
 • CD: the live payload is signed before it is baked — scripts/build-live
   now verifies the production .raw with `sign-image --check` and refuses an
   unsigned one, and accepts --payload so the signed build can be staged
@@ -42,10 +49,6 @@ done:
   firmware default `us`), and the hostname field is prefilled with the
   machine's wildcard-expanded default [UEFI exposes no layout to the OS, so
   the keymap fallback is a proxy rather than a firmware query]
-• gnome: real-display-hardware verification of the GTK wizard click-through
-  (full interactive flow), a real-session gnome-software launch
-  (Flatpak-only, no dnf5 daemon), and GDM homed user listing + login
-  [suspend secure-locking still open]
 • CI/CD: GitHub Actions added — lint (hosted) + image build + VM smoke suite
   (self-hosted Fedora/KVM runner) on every PR/push; manual release build
   workflow; scripts/setup-ci-runner. [later removed — builds/signing are
@@ -59,31 +62,18 @@ done:
   re-runs, MinIO harness, docs/update-server.md [verified end-to-end
   against MinIO: stage -> fetch -> sign -> publish, guest-side gpgv and
   sha256sum -c] [CI later removed — staging/signing are manual again]
-• lint: scripts/lint gained --no-gui (skip clippy on the desktop wizards) so
-  hosted runners without the Fedora GUI toolchain can lint the rest
-• gnome: wizard no longer strands the machine on a blank display and
-  re-runs initial-setup — the engine now calls Accounts.CacheUser after
-  CreateHome so GDM's wants_initial_setup sees the homed user and boots to
-  the login screen [reproduced the blank-tty loop in VM, fixed, verified:
-  gnome-shell --mode=gdm greeter starts after the wizard exits]
-• homed refactor: desktop-family profiles
-  (desktop/shell/cosmic/gnome) now create systemd-homed users (D-Bus
-  CreateHome via operator-provision) with per-user LUKS homes on a dedicated
-  home partition (50-home.conf in operator-desktop)
-  [verified in VM on all four desktop-family profiles; smoke tests green]
-• gnome: gnome-initial-setup removed and replaced with Operator's own
-  GTK4/libadwaita wizard that runs through GDM's initial-setup session and
-  creates homed users [session launch + rendering + create path verified in VM]
-• gnome: interactive first boot (no users) boots into the initial-setup
-  session; credentialed first boot provisions via operator-provision and
-  lands on the login screen [verified in VM]
-• gnome: dnf5/rpm strip no longer cascades into removing the desktop
-  (postinst now uses rpm -e --nodeps; gnome-software kept, Flatpak-only)
+• homed refactor: desktop-family profiles (desktop/shell) now create
+  systemd-homed users (D-Bus CreateHome via operator-provision) with
+  per-user LUKS homes on a dedicated home partition (50-home.conf in
+  operator-desktop)
+  [verified in VM; smoke tests green]
 • firstboot: NSS real-user check no longer counts nobody (uid 65534) or
-  systemd dynamic users — wizard/wrapper/cosmic users_exist all fixed,
-  unit test added [regression: main's check always skipped first boot]
-• luks recovery key firstboot prompt [done: folded into operator-firstboot wizard; cosmic keeps operator-luks-recovery-enroll.service]
-• pcrlock (bind PCRs to LUKS volumes during install) [done: operator-pcrlock-enroll.service]
+  systemd dynamic users — wizard users_exist fixed, unit test added
+  [regression: main's check always skipped first boot]
+• luks recovery key firstboot prompt [done: folded into operator-firstboot
+  wizard]
+• pcrlock (bind PCRs to LUKS volumes during install) [done:
+  operator-pcrlock-enroll.service]
 • pcrlock actually binds now — the enrol service was passing the policy to
   the signed-PCR `--tpm2-public-key=` option and copying a path that never
   exists, so no LUKS token was ever bound to the policy; it now uses
@@ -93,7 +83,8 @@ done:
 • live: operator-install verifies the baked payload against a sha256
   recorded by build-live before flashing [verified end-to-end in the
   two-disk VM: the flashed target matches the payload byte-for-byte]
-• sysupdate from http [activation verified end-to-end; timer now enabled via 40-operator-sysupdate.preset]
+• sysupdate from http [activation verified end-to-end; timer now enabled via
+  40-operator-sysupdate.preset]
 • firstboot: valid_locale rejects every locale — fixed by shipping
   glibc-locale-source (mkosi.conf), so /usr/share/i18n/locales sources exist;
   credentialed firstboot.locale no longer falls through to the TUI (smoke

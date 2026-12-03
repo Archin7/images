@@ -27,14 +27,11 @@ find /usr/lib/pam.d/ -mindepth 1 -exec sed --in-place '/pam_securetty.so/d' {} \
 
 # Drop the package manager from the final image. This is done with
 # `rpm -e --nodeps` rather than `dnf5 remove dnf5 rpm`: dnf5's solver would
-# cascade into removing the whole desktop stack (rpm -> color-filesystem ->
-# colord -> gnome-settings-daemon -> gnome-shell -> gdm, plus gnome-software's
-# hard dependency on the dnf5 daemon), which the gnome profile needs. Erasing
-# the stack explicitly keeps the desktop and gnome-software (which then runs
-# Flatpak-only, its RPM backend gone) intact. The rpm database is stripped by
-# mkosi afterwards anyway, so the dangling Requires on the erased packages are
-# harmless. Packages a profile doesn't install (e.g. PackageKit on the base
-# profile) are simply skipped.
+# cascade into unrelated parts of the installed system. Erasing the stack
+# explicitly keeps the rest of the image intact. The rpm database is stripped
+# by mkosi afterwards anyway, so the dangling Requires on the erased packages
+# are harmless. Packages a profile doesn't install (e.g. PackageKit on the
+# base profile) are simply skipped.
 pkgmgr_stack="
     dnf5
     dnf5daemon-server
@@ -58,18 +55,6 @@ for pkg in $pkgmgr_stack; do
         rpm -e --nodeps "$pkg"
     fi
 done
-
-# gdm hard-requires fedora-logos, so Fedora's logo pixmaps (and the GDM
-# login-screen logo they feed) land in the desktop image. Erase the package
-# and its httpd sibling here, before rpm itself is dropped below — the
-# dangling Requires on gdm is harmless. The gsettings override that pointed
-# the login screen at the logo is replaced by the operator-gnome component.
-if rpm -q fedora-logos >/dev/null 2>&1; then
-    rpm -e --nodeps fedora-logos
-fi
-if rpm -q fedora-logos-httpd >/dev/null 2>&1; then
-    rpm -e --nodeps fedora-logos-httpd
-fi
 
 # rpm-libs is the library the rpm binary runs on and rpm-sequoia is the
 # crypto backend librpm loads at startup, so all three are erased in one final
@@ -219,8 +204,6 @@ VERSION="${IMAGE_VERSION:?}"
 VARIANT=
 VARIANT_ID=
 case " ${PROFILES:-} " in
-    *" cosmic "*) VARIANT="Desktop COSMIC"; VARIANT_ID="cosmic" ;;
-    *" gnome "*) VARIANT="Desktop GNOME"; VARIANT_ID="gnome" ;;
     *" desktop "*) VARIANT="Desktop Minimal"; VARIANT_ID="desktop-minimal" ;;
     *" live "*) : ;;
     *) : ;;
@@ -263,11 +246,3 @@ cat >/usr/lib/issue <<EOF
 \e[0;38:2:255:98:0;1;49m▒\e[0m Kernel \r on an \m (\l)
 
 EOF
-
-# Recompile gsettings schemas so the component overlays' gschema overrides
-# (e.g. the GDM login-screen logo drop in operator-gnome) take effect — the
-# packages' own %post glib-compile-schemas ran before mkosi applied the
-# overlays.
-if command -v glib-compile-schemas >/dev/null; then
-    glib-compile-schemas /usr/share/glib-2.0/schemas
-fi

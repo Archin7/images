@@ -6,8 +6,8 @@
 //! the account backend at runtime: on desktop-family profiles systemd-homed
 //! is running (see the operator-desktop preset) and users are created as
 //! homed users via `org.freedesktop.home1`; everywhere else it falls back to
-//! classic `useradd`/`chpasswd`. Both wizards and the headless credential
-//! path share this one implementation.
+//! classic `useradd`/`chpasswd`. The wizard and credential-driven first boot
+//! share this one implementation.
 
 use std::ffi::{CStr, CString};
 use std::fs;
@@ -25,7 +25,7 @@ const RESERVED_USERNAMES: &[&str] = &["root", "operator"];
 /// A safe UNIX username: a lowercase letter or `_` first, then
 /// lowercase/digit/`_`/`-`, at most 32 characters. Rejecting a leading `-`
 /// also prevents `useradd` option injection. This is the engine's own
-/// authority: the wizards validate too, but this is the privilege boundary.
+/// authority: the wizard validates too, but this is the privilege boundary.
 pub fn valid_username(username: &str) -> bool {
     let mut chars = username.chars();
     match chars.next() {
@@ -189,10 +189,8 @@ fn hash_password(plaintext: &str) -> io::Result<String> {
 }
 
 /// Register a homed user with accountsservice (`Accounts.CacheUser`) so
-/// GDM's `ListCachedUsers` — and therefore its `wants_initial_setup` check —
-/// sees it. Homed users are not in /etc/passwd, and accountsservice does not
-/// auto-cache them, so without this GDM keeps launching initial-setup even
-/// after a real admin user exists. The cache persists in
+/// account UIs and greeters see it. Homed users are not in /etc/passwd, and
+/// accountsservice does not auto-cache them. The cache persists in
 /// /var/lib/AccountsService/users/ and the call is idempotent.
 fn cache_accounts_user(username: &str) -> io::Result<()> {
     let conn = system_connection()?;
@@ -232,8 +230,7 @@ fn create_homed_user(username: &str, secret: &str) -> io::Result<()> {
         .activate_home(username, &act_secret)
         .map_err(io::Error::other)?;
 
-    // Make the new user visible to GDM's initial-setup check immediately
-    // (the interactive wizard path runs while GDM is already up).
+    // Make the new user visible to account UIs immediately.
     cache_accounts_user(username)?;
     Ok(())
 }

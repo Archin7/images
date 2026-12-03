@@ -56,9 +56,9 @@ makes `dd`-ing the image to arbitrary hardware safe — nothing in the
 image is bound to the build machine.
 
 Root carries `/var` as a subvolume. The `home` partition exists on every
-desktop-family profile (desktop, shell, cosmic, gnome — it rides on the
-`operator-desktop` component) and is auto-mounted at `/home` by
-systemd-gpt-auto-generator. `/usr` stays read-only and verity-protected.
+desktop-family profile (desktop, shell — it rides on the `operator-desktop`
+component) and is auto-mounted at `/home` by systemd-gpt-auto-generator.
+`/usr` stays read-only and verity-protected.
 
 ## First-boot services
 
@@ -70,60 +70,45 @@ gate themselves with `ConditionFirstBoot=yes`;
 |---------|---------|
 | `systemd-pcrlock-make-policy.service` | Predict PCR state and store an access policy in a TPM2 NV index |
 | `operator-pcrlock-enroll.service`     | Re-enroll root/swap LUKS tokens against that policy (firmware + secure-boot + cmdline PCRs) |
-| `operator-firstboot.service`          | Terminal wizard — settings, admin user, **and LUKS recovery-key enrollment** (non-DE profiles) |
-| `operator-provision.service`          | Apply provisioned credentials: settings, admin user, SSH keys (cosmic + gnome profiles) |
-| `operator-luks-recovery-enroll.service` | Console recovery-key enrollment (cosmic + gnome — no terminal wizard there) |
+| `operator-firstboot.service`          | Terminal wizard — settings, admin user, **and LUKS recovery-key enrollment** |
 | `systemd-homed.service`               | systemd-homed daemon (desktop-family profiles only) |
 
 See [pcrlock](#pcrlock) below for what the first two actually do.
 
 ## Provisioning
 
-### The problem
-
-The desktop (cosmic and gnome) profiles get a graphical first-boot wizard:
-cosmic routes its greeter wrapper to the wizard when no real user exists;
-gnome lets GDM launch its initial-setup session (Operator's GTK wizard)
-when no accounts exist.
-
-The non-DE profiles (desktop, shell) run `operator-firstboot` on the
-console — a fullscreen wizard in the Operator orange-and-black theme that
-handles locale, keymap, timezone, hostname, recovery-key enrollment and
-admin-user creation, and can be provisioned non-interactively. The wizard
-cannot be aborted; it completes once the admin user is set.
-
 ### Goal
 
 First boot should be **pretty when a human is present** and
-**provisionable when they are not**. Both paths should read the same
-source of truth, and the graphical path should be able to take over from
-the terminal path (and vice versa) without a rebuild.
+**provisionable when they are not**. Both paths read the same source of
+truth and go through the same provisioning engine.
 
 ### Terminal firstboot wizard
 
-Non-DE profiles (desktop, shell) get a single Rust wizard,
-`operator-firstboot`, which replaces both `systemd-firstboot` and the old
-user-creation shell script. It does everything systemd-firstboot did on the
-console — locale, keymap, timezone, hostname — **except** setting a root
-password (root stays locked; admins log in via the wheel group), and adds
-admin-user creation. The UI is a crossterm-based fullscreen dialog in the
-Operator orange-and-black theme; the crate lives in
-`components/operator-firstboot/app` and `scripts/setup` stages the binary
-into the component tree.
+Every profile gets the single Rust wizard `operator-firstboot`, which
+replaces both `systemd-firstboot` and the old user-creation shell script.
+It does everything systemd-firstboot did on the console — locale, keymap,
+timezone, hostname — **except** setting a root password (root stays locked;
+admins log in via the wheel group), and adds admin-user creation. The UI is
+a crossterm-based fullscreen dialog in the Operator orange-and-black theme;
+the crate lives in `components/operator-firstboot/app` and `scripts/setup`
+stages the binary into the component tree.
 
 The stock `systemd-firstboot.service` is removed from every image (in the
-always-on operator-core component — it must not block the DE profiles'
-first boot at an interactive root-password prompt), and the terminal wizard
-component itself is gated off from the cosmic and gnome builds — both DE
-profiles have their own graphical first boot. As a belt-and-braces measure
-the DE profiles also strip the wizard's files from the build.
+always-on operator-core component) so it cannot block first boot at an
+interactive root-password prompt before the wizard runs.
+
+systemd 262 adds `systemd-cryptenroll-firstboot.service`, which runs from
+the initrd and offers to enroll a recovery key/passphrase/FIDO2 credential.
+Operator enrolls the recovery key in its own wizard instead, so the kernel
+command line carries `systemd.firstboot=no` to keep the initrd prompt from
+blocking an unattended boot.
 
 The wizard runs as a oneshot before the login gate, with the credentials it
 understands imported. Its behaviour:
 
-1. Skips silently if a real user already exists — the same
-   "has a real user been created?" check the cosmic greeter wrapper uses,
-   so the two wizards never fight. The check asks the system via NSS
+1. Skips silently if a real user already exists. The check asks the system
+   via NSS
    (`getent passwd`) and counts any account with a uid in the real-user
    range (excluding `nobody` and systemd dynamic users, which would
    otherwise always match); because `nsswitch.conf` includes the `systemd`
@@ -150,7 +135,7 @@ understands imported. Its behaviour:
    symlink into the read-only `/usr` and must be replaced, not written
    through.
 6. User creation is delegated to the shared `operator-provision` engine
-   (`create-user`; the same path the graphical wizard uses), which creates
+   (`create-user`), which creates
    a systemd-homed user on desktop-family profiles.
 7. `ssh.authorized_keys.root` installs keys for root (root stays
    passwordless), and `ssh.authorized_keys.<user>` for the admin user.
@@ -181,12 +166,6 @@ user non-interactively using the matching `passwd.*` and
 `ssh.authorized_keys.*` credentials, so a fully-credentialed machine never
 prompts.
 
-On the cosmic and gnome profiles the same credential set is consumed by
-`operator-provision.service`, which runs the engine during sysinit —
-before the display manager. A fully-credentialed machine therefore never
-shows the graphical wizard either: the admin user exists by the time the
-greeter/GDM looks, and the boot lands on the login screen.
-
 Credentials can arrive on the ESP, per-UKI, on the kernel command line, or
 TPM-sealed via `systemd-creds` for secrets in transit. When every step is
 covered, first boot runs non-interactively and the machine boots straight
@@ -195,52 +174,34 @@ to a provisioned state — a fully automated install from a flashed image
 
 Note: whether a VM boot shows any wizard depends on the `Credentials=`
 block in `mkosi.local.conf` (mkosi injects credentials via SMBIOS). With
-the example block enabled, every wizard step is satisfied and the DE
-profiles boot straight to the login screen; comment it out to exercise the
+the example block enabled, every wizard step is satisfied and the machine
+boots straight to the login screen; comment it out to exercise the
 interactive paths.
 
 ### Graceful handoff
 
-The decision differs per profile but always answers the same question:
-**"has a real user been created?"**
+First boot always answers the same question: **"has a real user been
+created?"** `operator-firstboot` skips itself silently when a real user
+already exists.
 
-- **cosmic**: the greeter wrapper counts real accounts via NSS — none ->
-  run the graphical wizard; users exist -> start the greeter.
-- **gnome**: GDM's `wants_initial_setup` asks AccountsService whether any
-  accounts exist — none -> launch the initial-setup session (Operator's
-  GTK wizard); users exist -> show the login screen.
-- **desktop/shell**: `operator-firstboot` skips itself silently when
-  a real user already exists.
+The check picks up users from `/etc/passwd` and, via nss-systemd, any user
+bound in with `systemd-nspawn --bind-user=`, so a container with a host
+user bound into it boots straight past first boot. Homed users are likewise
+visible via nss-systemd:
 
-Both DE paths pick up users from `/etc/passwd` and, via nss-systemd, any
-user bound in with `systemd-nspawn --bind-user=`, so a container with a
-host user bound into it boots straight past first boot. Homed users are
-likewise visible via nss-systemd:
+1. Boot; `operator-firstboot` applies any provisioning credentials.
+2. If a real user exists, skip first boot and start the greeter/login.
+3. Otherwise the wizard collects the remaining settings on the console.
 
-1. Boot; on cosmic/gnome `operator-provision.service` applies any
-   provisioning credentials before the display manager starts.
-2. The greeter wrapper (cosmic) or GDM (gnome) checks for a real user.
-3. No user -> start the first-boot path:
-   - cosmic profile: graphical wizard
-   - gnome profile: GDM initial-setup session -> Operator GTK wizard
-   - otherwise: `operator-firstboot` on the console
-4. User created (a **systemd-homed** user on desktop-family profiles) ->
-   skip first boot; start the greeter/login.
-
-The wizards never fight because they are mutually exclusive by profile. A
-machine provisioned by credentials still ends up with a real user and
+A machine provisioned by credentials still ends up with a real user and
 boots to the normal login screen on subsequent boots.
 
 ### No fallback account
 
-There is **no bootstrap/fallback login account** on any profile. The old
-`wizard` account (cosmic) was removed: the greeter runs under the
-`cosmic-greeter` system user, which is created by the cosmic-greeter/greetd
-packages and is not a login account. A machine with no users always boots
-into one of the wizards (terminal on base desktop/shell, cosmic GUI on
-cosmic, GDM's initial-setup session on gnome), and the first real admin user
-is created there or from provisioning credentials. This removes every
-well-known-password login from the image.
+There is **no bootstrap/fallback login account** on any profile. A machine
+with no users always boots into the terminal wizard, and the first real
+admin user is created there or from provisioning credentials. This removes
+every well-known-password login from the image.
 
 ## Factory reset
 

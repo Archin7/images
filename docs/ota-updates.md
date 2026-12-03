@@ -96,10 +96,11 @@ the next reboot, and boot counting still provides rollback. See
   teardown). That appears to be harness/state-dependent (stale TPM state,
   killed background processes) rather than part of the update flow — the
   same cycle succeeded cleanly repeatedly with a fresh VM.
-- **`systemd-sysupdate.timer` is enabled** (operator-sysupdate preset):
-  checks run on the upstream timer schedule; installs activate on next
-  reboot. There is still no auto-reboot logic, so machines that never
-  reboot keep running an old (but healthy) userspace until restarted.
+- **`systemd-sysupdate-update.timer` is enabled** (operator-sysupdate
+  preset): checks run on the upstream timer schedule; installs activate on
+  next reboot. systemd 262 also ships `systemd-sysupdate-reboot.timer` for
+  automatic reboots, but it is deliberately left disabled — machines that
+  never reboot keep running an old (but healthy) userspace until restarted.
 - **Prod bits**: the provider's TLS (there is no server to run), the
   production signing key, and a scheduled publish path replace the dev
   flow. The storage side is provider-agnostic (`docs/update-server.md`);

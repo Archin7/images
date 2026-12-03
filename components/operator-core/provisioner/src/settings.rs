@@ -2,9 +2,9 @@
 
 //! System settings (locale, keymap, timezone, hostname).
 //!
-//! Validation and application live here so every consumer (headless
-//! credential runs and the interactive wizards) agrees on what a valid
-//! value is and how it reaches /etc.
+//! Validation and application live here so every consumer (credential-driven
+//! first boot and the interactive wizard) agrees on what a valid value is and
+//! how it reaches /etc.
 
 use std::fs;
 use std::io;
