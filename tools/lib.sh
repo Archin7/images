@@ -38,7 +38,11 @@ link_shared() {
     mkdir -p "$(dirname "$dst")"
     if [ -L "$src" ]; then
         [ "$(readlink -f "$src")" = "$(readlink -f "$dst")" ] && return 0
-        die "$src points at $(readlink "$src"), expected $dst"
+        # A checkout made under a different XDG root (or before sharing
+        # existed) leaves a link here; repoint it rather than dying, or the
+        # build would silently keep using the old tree.
+        note "$src pointed at $(readlink "$src"); repointing to $dst"
+        rm -f "$src"
     fi
     if [ -e "$src" ]; then
         if [ -e "$dst" ]; then
