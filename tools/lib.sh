@@ -158,11 +158,23 @@ require_image() {
         die "no image in mkosi.output; run 'make build' first"
 }
 
+# A checked-out submodule has content; a missing one is an empty directory,
+# so probe for a file that only the real tree has.
+submodule_ok() {
+    case "$1" in
+    components/extctl) [ -f components/extctl/app/Cargo.toml ] ;;
+    vendor/mkosi) [ -f vendor/mkosi/mkosi/__init__.py ] ;;
+    *) return 1 ;;
+    esac
+}
+
 require_submodules() {
-    [ -d components/extctl/app ] ||
-        die "components/extctl missing; run: git submodule update --init --recursive"
-    [ -d vendor/mkosi/mkosi ] ||
-        die "vendor/mkosi missing; run: git submodule update --init --recursive"
+    local missing=() s
+    for s in components/extctl vendor/mkosi; do
+        submodule_ok "$s" || missing+=("$s")
+    done
+    [ "${#missing[@]}" -eq 0 ] ||
+        die "missing submodules: ${missing[*]}; run: git submodule update --init --recursive"
 }
 
 # --- build -------------------------------------------------------------
@@ -202,6 +214,8 @@ mkosi_build() {
         for x in "${p[@]}"; do [ -n "$x" ] && args+=("--profile=$x"); done
     fi
     [ -n "${OPERATOR_UNSIGNED:-}" ] && args+=("--profile=unsigned")
+    [ -n "$profiles" ] ||
+        note "no mkosi.local.conf: building the base profile only (cp mkosi.local.conf.example mkosi.local.conf)"
     gen_devel_profile "$profiles"
     uv run mkosi -B -f "${args[@]}" "$@"
 }

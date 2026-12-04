@@ -101,10 +101,12 @@ doctor: init
 > printf 'cache:       %s\n' "$$(shared_cache)"
 > printf 'tools tree:  %s\n' "$$(shared_tools)"
 > printf 'test keys:   %s\n' "$$(shared_keys)"
-> printf 'profiles:    %s\n' "$$(local_profiles)"
+> profiles="$$(local_profiles)"
+> [ -n "$$profiles" ] || profiles="(none: base only)"
+> printf 'profiles:    %s\n' "$$profiles"
 > printf 'vnc port:    %s\n' "$$(wt_port vnc)"
 > printf 'update port: %s\n' "$$(wt_port update)"
-> for c in uv cargo flock ss sfdisk shellcheck; do
+> for c in uv cargo flock ss sfdisk; do
 >     printf '%-12s %s\n' "$$c:" "$$(command -v "$$c" || echo MISSING)"
 > done
 > if compgen -G 'mkosi.output/*.raw' >/dev/null; then
@@ -113,12 +115,13 @@ doctor: init
 >     printf 'image:       none (run make build)\n'
 > fi
 > for s in components/extctl vendor/mkosi; do
->     if [ -e "$$s" ]; then printf 'submodule:   %s ok\n' "$$s"; else printf 'submodule:   %s MISSING\n' "$$s"; fi
+>     if submodule_ok "$$s"; then printf 'submodule:   %s ok\n' "$$s"; else printf 'submodule:   %s MISSING (git submodule update --init --recursive)\n' "$$s"; fi
 > done
 
 setup:
 > @. "$(LIB)"
 > cd_root
+> require_submodules
 > note "building operator-provision"
 > cargo build --release --locked --manifest-path components/operator-core/provisioner/Cargo.toml
 > install -Dm0755 components/operator-core/provisioner/target/release/operator-provision \
@@ -134,6 +137,7 @@ setup:
 rpm:
 > @. "$(LIB)"
 > cd_root
+> require_submodules
 > "$(ROOT)/tools/build-rpm"
 
 build: init setup
