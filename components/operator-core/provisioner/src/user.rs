@@ -13,8 +13,10 @@ use std::ffi::{CStr, CString};
 use std::fs;
 use std::io;
 use std::io::Write;
+use std::os::raw::{c_char, c_int, c_ulong, c_void};
 use std::os::unix::fs::{chown, OpenOptionsExt, PermissionsExt};
 use std::process::{Command, Stdio};
+use std::ptr;
 
 use crate::creds::Creds;
 
@@ -164,28 +166,83 @@ struct Privileged<'a> {
     hashed_password: [&'a str; 1],
 }
 
-/// sha512-crypt hash for a plaintext password (homed's hashedPassword slot).
-/// The plaintext goes in on stdin, never on the process table.
+/// libxcrypt's yescrypt prefix: the scheme Fedora's own account tooling
+/// produces (`ENCRYPT_METHOD YESCRYPT` in login.defs), so a verifier written
+/// here is as strong as any other local password. homed verifies it through
+/// the same libxcrypt, which understands `$y$` natively.
+const PASSWORD_HASH_PREFIX: &str = "$y$";
+
+#[link(name = "crypt")]
+extern "C" {
+    /// Generate a salt with the default cost for `prefix`. Returns a malloc'd
+    /// string (free with libc::free); with a NULL `rbytes` libxcrypt fills the
+    /// salt itself from the kernel CSPRNG.
+    fn crypt_gensalt_ra(
+        prefix: *const c_char,
+        count: c_ulong,
+        rbytes: *const c_char,
+        nrbytes: c_int,
+    ) -> *mut c_char;
+
+    /// crypt(3) into a scratch buffer libxcrypt allocates and grows (`*data`).
+    /// Returns a pointer into that buffer, or NULL with errno set.
+    fn crypt_ra(
+        phrase: *const c_char,
+        setting: *const c_char,
+        data: *mut *mut c_void,
+        size: *mut c_int,
+    ) -> *mut c_char;
+}
+
+/// Run crypt(3) with an explicit setting (a salt, or a complete hash to
+/// verify against) and copy the result out of libxcrypt's buffer.
+fn crypt_phrase(phrase: &str, setting: &CStr) -> io::Result<String> {
+    let phrase = CString::new(phrase).map_err(|_| {
+        io::Error::new(io::ErrorKind::InvalidInput, "password must not contain NUL")
+    })?;
+    let mut data: *mut c_void = ptr::null_mut();
+    let mut size: c_int = 0;
+
+    // Safety: both arguments are valid NUL-terminated strings for the duration
+    // of the call, and libxcrypt owns *data, growing it as needed.
+    let result = unsafe {
+        let out = crypt_ra(phrase.as_ptr(), setting.as_ptr(), &mut data, &mut size);
+        if out.is_null() {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(CStr::from_ptr(out).to_string_lossy().into_owned())
+        }
+    };
+
+    // crypt_ra allocates through malloc; release the scratch buffer.
+    unsafe { libc::free(data) };
+    result
+}
+
+/// A yescrypt hash for a plaintext password (homed's hashedPassword slot).
+/// The plaintext never leaves this process: no subprocess, no argv.
 fn hash_password(plaintext: &str) -> io::Result<String> {
-    let mut child = Command::new("openssl")
-        .args(["passwd", "-6", "-stdin"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    child
-        .stdin
-        .take()
-        .expect("stdin was piped")
-        .write_all(plaintext.as_bytes())?;
-    let output = child.wait_with_output()?;
-    if !output.status.success() {
+    let prefix = CString::new(PASSWORD_HASH_PREFIX).expect("prefix contains no NUL");
+
+    // Safety: crypt_gensalt_ra reads a NUL-terminated prefix and writes the
+    // result to a malloc'd string, which is freed after copying.
+    let salt = unsafe {
+        let p = crypt_gensalt_ra(prefix.as_ptr(), 0, ptr::null(), 0);
+        if p.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let salt = CStr::from_ptr(p).to_owned();
+        libc::free(p as *mut c_void);
+        salt
+    };
+
+    let hash = crypt_phrase(plaintext, &salt)?;
+    if !hash.starts_with(PASSWORD_HASH_PREFIX) {
         return Err(io::Error::other(format!(
-            "openssl passwd failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
+            "libxcrypt produced an unexpected hash scheme: {hash}"
         )));
     }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    Ok(hash)
 }
 
 /// Register a homed user with accountsservice (`Accounts.CacheUser`) so
@@ -455,5 +512,37 @@ mod tests {
         assert!(validate_secret("x\nroot:new").is_err());
         assert!(validate_secret("x\r").is_err());
         assert!(validate_secret("x\0y").is_err());
+    }
+
+    #[test]
+    fn password_hash_is_yescrypt() {
+        let hash = hash_password("correct horse battery staple").unwrap();
+        // Fedora's own account tooling produces yescrypt; a homed verifier must
+        // not be a weaker scheme, and its cost has to be libxcrypt's default
+        // rather than a library accident.
+        assert!(hash.starts_with("$y$"), "unexpected hash scheme: {hash}");
+
+        // A fresh salt per call.
+        let again = hash_password("correct horse battery staple").unwrap();
+        assert_ne!(hash, again, "salt is not random");
+
+        // Verify through the same libxcrypt entry point homed uses.
+        let setting = CString::new(hash.as_str()).unwrap();
+        assert_eq!(
+            crypt_phrase("correct horse battery staple", &setting).unwrap(),
+            hash
+        );
+        assert_ne!(
+            crypt_phrase("correct horse battery stapl", &setting).unwrap(),
+            hash
+        );
+
+        // yescrypt uses the whole password: no bcrypt-style 72-byte truncation.
+        let long = "a".repeat(200);
+        let long_hash = hash_password(&long).unwrap();
+        let long_setting = CString::new(long_hash.as_str()).unwrap();
+        assert_eq!(crypt_phrase(&long, &long_setting).unwrap(), long_hash);
+        let almost = format!("{}b", "a".repeat(199));
+        assert_ne!(crypt_phrase(&almost, &long_setting).unwrap(), long_hash);
     }
 }
