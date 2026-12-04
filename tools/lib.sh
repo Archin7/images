@@ -8,6 +8,11 @@
 # Paths and small primitives only. Anything that parses user input belongs in
 # the recipe that consumes it.
 
+# Builds must not inherit the invoking shell's loader path: a Nix openssl
+# there shadows the system one and makes Fedora binaries fail with symbol
+# errors ("BIO_new_dgram_sctp, version OPENSSL_3.0.0").
+unset LD_LIBRARY_PATH LD_PRELOAD
+
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 note() { printf '==> %s\n' "$*"; }
 
