@@ -29,16 +29,12 @@
   answering, run a premortem: "what if the user already did [X] and it still
   doesn't work?" — then diagnose from there (telemetry first), and only
   mention the obvious fix in passing, if at all.
-- Don't use `tail` to truncate the result of a command unless you are also logging it elsewhere (you should do it almost always in `.agent-notes/`)
-- If you expect a process (eg `make build`) to have a lot of output, pipe it to a file and tail it. This is for context pollution reasons. **At most, tail the last 100 lines, then if you require any further information look inside the file.**
 - **Never kill processes by name pattern** (`pkill -f`, `fuser -k`): that kills another worktree's VM, and it can kill your own tool process. Kill the pids the Makefile recorded (`make stop`), or run the target again.
 
 These rules are for maintainability and to prevent future headaches. Following them will help you, as an agent, avoid a headache in the future.
 
 For example, here are some failure cases:
 
-- Running `tail` without logging: you end up having to do it twice since the tail doesn't come with all the informatin
-- Not piping significant output to a file: you get compacted early and lose context because the output eats a zillion tokens
 - Not gathering telemetry when debugging: you end up running into the same problem over and over, blindly flailing around
 
 **THOSE RULES ARE ABSOLUTELY NON-OPTIONAL. FOLLOW THE RULES.**
