@@ -68,7 +68,12 @@ fi
 
 # dnf5 marks some of its files as %config, so rpm preserves them on removal.
 rm -rf /etc/dnf /usr/share/dnf5
-find /usr/share/fish/completions -maxdepth 1 -name 'dnf*.fish' -delete
+# fish may ship completions in either directory, and may not be present at
+# all; the wholesale dnf removal means the files are simply gone from some
+# layouts now.
+for d in /usr/share/fish/completions /usr/share/fish/vendor_completions.d; do
+    [ -d "$d" ] && find "$d" -maxdepth 1 -name 'dnf*.fish' -delete
+done
 
 # Fedora ships newuidmap/newgidmap with file capabilities
 # (cap_setuid/cap_setgid+ep) rather than setuid, so rootless podman can
