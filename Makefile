@@ -189,17 +189,15 @@ vm: init
 > @. "$(LIB)"
 > cd_root
 > require_image
-> record_pid vm
-> uv run mkosi vm
+> run_recorded vm uv run mkosi vm
 
 vnc: init
 > @. "$(LIB)"
 > cd_root
 > require_image
 > port="$$(wt_port vnc)"
-> record_pid vnc
 > note "VNC on 127.0.0.1:$$port (viewer: vncviewer 127.0.0.1:$$port)"
-> uv run mkosi vm --qemu-args="-vnc 127.0.0.1:$$port -vga virtio"
+> run_recorded vnc uv run mkosi vm --qemu-args="-vnc 127.0.0.1:$$port -vga virtio"
 
 shell: init
 > @. "$(LIB)"

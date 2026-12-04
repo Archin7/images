@@ -229,13 +229,22 @@ ship_cert() {
     install -Dm0644 mkosi.crt components/operator-core/mkosi.extra/usr/lib/operator/mkosi.crt
 }
 
-# --- process tracking --------------------------------------------------
-
-record_pid() {
-    local f
-    f="$(state_dir)/$1.pid"
-    printf '%s\n' "$$" >"$f"
-    trap 'rm -f "$f"' EXIT INT TERM
+# run_recorded NAME CMD...: run a long-lived command (a VM) in its own
+# process group and record that group under NAME. Recording the recipe shell
+# instead would leave uv/mkosi/qemu/swtpm alive after `make stop`, because
+# killing the shell does not signal its children.
+run_recorded() {
+    local name="$1"
+    shift
+    local f pid
+    f="$(state_dir)/$name.pid"
+    setsid "$@" &
+    pid=$!
+    printf '%s\n' "$pid" >"$f"
+    # Ctrl-C has to take the group down too: the VM is in its own session and
+    # no longer receives the terminal's signal.
+    trap 'kill -TERM -- "-$pid" 2>/dev/null || true; rm -f "$f"' EXIT INT TERM
+    wait "$pid" || true
 }
 
 stop_pids() {
@@ -244,7 +253,17 @@ stop_pids() {
     for f in "$(state_dir)"/*.pid; do
         pid="$(cat "$f" 2>/dev/null || true)"
         if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-            kill "$pid" 2>/dev/null || true
+            # The recorded pid leads its own process group (see
+            # run_recorded), so signal the group: qemu and swtpm are children
+            # of mkosi, not of this shell.
+            kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+            for _ in $(seq 1 100); do
+                kill -0 "$pid" 2>/dev/null || break
+                sleep 0.1
+            done
+            if kill -0 "$pid" 2>/dev/null; then
+                kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+            fi
             note "stopped pid $pid ($(basename "$f" .pid))"
             stopped=1
         fi
