@@ -184,6 +184,7 @@ sysext: init
 lint:
 > @. "$(LIB)"
 > cd_root
+> require_submodules
 > drop_stale_vendor_build
 > require_cmd cargo
 > for app in components/operator-core/provisioner components/operator-firstboot/app components/extctl/app; do
@@ -261,11 +262,13 @@ update: init
 summary: init
 > @. "$(LIB)"
 > cd_root
+> require_submodules
 > uv run mkosi summary
 
 output:
 > @. "$(LIB)"
 > cd_root
+> [ -d mkosi.output ] || die "no build outputs yet; run make build"
 > ls -la mkosi.output/
 
 stop:
@@ -291,7 +294,12 @@ clean: clean-setup
 > rm -f mkosi.profiles/live/mkosi.extra/usr/install/operator.raw \
 >     mkosi.profiles/live/mkosi.extra/usr/install/operator.raw.sha256
 > rm -rf sysexts/mkosi.output mkosi.output/*.tpmstate mkosi.packages
-> uv run mkosi -f clean
+> if submodule_ok vendor/mkosi; then
+>     uv run mkosi -f clean
+> else
+>     note "vendor/mkosi is not checked out; removing mkosi.output directly"
+>     rm -rf mkosi.output
+> fi
 
 distclean: clean
 > @. "$(LIB)"
