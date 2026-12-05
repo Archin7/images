@@ -123,14 +123,46 @@ stops in the initrd asking for the recovery key even though the TPM works.
 
 **Root cause**: PCR 11 is covered by describing the installed UKI with
 `systemd-pcrlock lock-uki`; that description tells the policy which section
-measurements to allow. An image that was never described is not in the
-policy, so its PCR 11 value matches no authorised state and the pcrlock
-token cannot unseal root. sysupdate is covered: its notify hook runs the
-description before the reboot.
+measurements to allow. A UKI that was never described is not in the policy,
+so its PCR 11 value matches no authorised state and the pcrlock token cannot
+unseal root. `operator-pcrlock-lock-uki` re-generates the descriptions from
+the ESP on every measured boot, so a hand-copied UKI is described at its
+first boot, but only for the boot after that.
 
-**Fix**: run `operator-pcrlock-lock-uki`, then
-`systemd-pcrlock make-policy --location=770 --force`, from an unlocked boot.
-Both the boot path and the OTA path do this on their own.
+**Fix**: boot a kernel the policy still authorises (the previous one), so
+the description is picked up by a boot-time policy build, or unlock with the
+recovery key once and rebuild the policy from that boot. The policy cannot
+be rewritten from a boot whose PCR 11 is not already authorised (see the
+next entry).
+
+## Pcrlock policy cannot be recomputed at runtime (open)
+
+**Symptom**: `systemd-sysupdate-notify-pcrlock@.service`, and a manual
+`systemd-pcrlock make-policy --location=770`, fail with `Failed to submit
+AuthorizeNV policy: Remote address changed` (`EREMCHG`) as soon as the
+freshly described UKIs change the prediction, and
+`/var/lib/systemd/pcrlock.json` is left untouched. The description directory
+*is* refreshed first: the ExecStartPre drop-in does its job.
+
+**Root cause**: the policy lives in a TPM2 NV index whose auth policy is the
+PCR policy stored when the index was created. `PolicyAuthorizeNV` only
+permits a rewrite when the current PCRs satisfy that stored policy. The
+policy is built during boot, when PCR 11 holds the pre-initrd value that the
+initrd later unseals with; by the time sysupdate runs, PCR 11 has been
+extended by the boot phases and no longer matches, so the TPM refuses.
+`EREMCHG` is systemd's mapping of "submitted policy does not match the NV
+index stored policy" (see `src/shared/tpm2-util.c`).
+
+**Impact**: the notify hook cannot authorise a pending UKI before the
+reboot. A sysupdate that replaces the UKI describes it, but the new kernel's
+first boot still needs the recovery key; the policy is only rebuilt by a
+boot whose PCR 11 is still authorised (the previous kernel), after which the
+new UKI is covered. Verified in the swtpm VM by adding a second UKI to the
+ESP and calling the notify socket directly.
+
+**Fix**: none yet. Recomputing the policy while the running PCR state is
+still authorised is the open question (early boot, or before the pcrphase
+units run); tracked in `TODO`.
 
 ## "Could not extend NvPCR" at boot (known, harmless)
 

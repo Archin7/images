@@ -81,6 +81,26 @@ def _is_desktop_image(machine) -> bool:
     return machine.ssh("test", "-f", DESKTOP_PRESET).returncode == 0
 
 
+PCRLOCK_DESCRIPTIONS = "/var/lib/pcrlock.d/650-uki.pcrlock.d"
+ESP_UKI_DIR = "/boot/EFI/Linux"
+
+
+def _esp_ukis(machine) -> list[str]:
+    """Absolute paths of the UKIs installed on the ESP."""
+    result = machine.ssh("find", ESP_UKI_DIR, "-name", "*.efi", "-type", "f")
+    assert result.returncode == 0, f"cannot list {ESP_UKI_DIR}: {result.stderr}"
+    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+
+def _predicted_values(output: str, pcr: int) -> list[str]:
+    """The sha256 values `systemd-pcrlock predict` reports for one PCR."""
+    marker = f"Results for PCR {pcr} ("
+    if marker not in output:
+        return []
+    block = output.split(marker, 1)[1].split("Results for PCR ", 1)[0]
+    return re.findall(r"sha256: ([0-9a-f]{64})", block)
+
+
 def test_no_unexpected_error_priority_entries(machine) -> None:
     result = machine.ssh("journalctl", "--boot", "--priority=err", "--no-pager")
     assert result.returncode == 0, f"journalctl failed: {result.stderr}"
@@ -479,11 +499,81 @@ def test_pcrlock_policy_bound(machine) -> None:
             f"{part} has no pcrlock-bound token:\n" + dump_text
         )
 
-    # The policy must cover the kernel (PCR 11), which only happens when
-    # operator-pcrlock-lock-uki described the installed UKI before the policy
-    # was built. Without it the TPM trusts whatever kernel Secure Boot loaded.
+    # PCR 11 is only predictable because operator-pcrlock-lock-uki describes the
+    # UKI on the ESP: systemd-pcrlock drops PCR 11 when the kernel-boot event log
+    # records have no matching .pcrlock description. Assert the mask (the
+    # description exists and was used) and that the policy authorises exactly the
+    # measurements the installed descriptions predict.
+    predict = machine.ssh("/usr/lib/systemd/systemd-pcrlock", "predict")
+    assert predict.returncode == 0, (
+        f"systemd-pcrlock predict failed: {predict.stdout}\n{predict.stderr}"
+    )
+    # The protection mask and the dropped-PCR notices go to stderr, the per-PCR
+    # results to stdout.
+    output = predict.stdout + predict.stderr
+    mask = re.search(r"^PCRs in protection mask: .*$", output, re.MULTILINE)
+    assert mask and re.search(r"\b11 \(kernel-boot\)", mask.group(0)), (
+        "the pcrlock protection mask does not cover PCR 11 (kernel boot): the "
+        "kernel-boot event log records have no matching .pcrlock description, so "
+        "operator-pcrlock-lock-uki did not describe the UKI installed on the ESP\n"
+        + output
+    )
+    predicted = _predicted_values(output, 11)
+    assert predicted, f"systemd-pcrlock predicts no PCR 11 values:\n{predict.stdout}"
+
     policy = machine.ssh("cat", "/var/lib/systemd/pcrlock.json")
     assert policy.returncode == 0, f"no pcrlock policy: {policy.stderr}"
-    assert re.search(r'"pcr"\s*:\s*11\b', policy.stdout), (
-        "pcrlock policy does not cover PCR 11 (kernel boot)"
+    values = [
+        value
+        for entry in json.loads(policy.stdout)["pcrValues"]
+        if entry["pcr"] == 11
+        for value in entry["values"]
+    ]
+    assert values, "pcrlock policy does not cover PCR 11 (kernel boot)"
+    unauthorised = set(values) - set(predicted)
+    assert not unauthorised, (
+        "the pcrlock policy authorises PCR 11 values that the descriptions of the "
+        f"installed UKIs do not predict: {sorted(unauthorised)}\n"
+        f"predicted: {predicted}\npolicy: {values}"
     )
+
+
+def test_pcrlock_describes_installed_uki(machine) -> None:
+    """The PCR 11 descriptions are derived from the UKIs on the ESP.
+
+    operator-pcrlock-lock-uki regenerates /var/lib/pcrlock.d/650-uki.pcrlock.d
+    from the ESP on every measured boot and before an OTA reboot, and the policy
+    is built from those files. Each description must therefore cover a UKI that
+    is actually installed and match it byte for byte: a hand-copied kernel, or a
+    UKI replaced without the hook running, leaves a stale description and a
+    policy that predicts measurements no boot will produce.
+    """
+    ukis = _esp_ukis(machine)
+    assert ukis, f"no UKI in {ESP_UKI_DIR}"
+    for uki in ukis:
+        name = uki.rsplit("/", 1)[-1]
+        description = f"{PCRLOCK_DESCRIPTIONS}/{name}.pcrlock"
+        installed = machine.ssh("cat", description)
+        assert installed.returncode == 0, (
+            f"no pcrlock description for {name}: operator-pcrlock-lock-uki did "
+            f"not describe the UKI installed on the ESP (expected {description})"
+        )
+        regenerated = f"/run/{name}.regen.pcrlock"
+        describe = machine.ssh(
+            "/usr/lib/systemd/systemd-pcrlock",
+            "lock-uki",
+            uki,
+            f"--pcrlock={regenerated}",
+        )
+        assert describe.returncode == 0, (
+            f"could not describe {name} again: {describe.stdout}\n{describe.stderr}"
+        )
+        fresh = machine.ssh("cat", regenerated)
+        cleanup = machine.ssh("rm", "-f", regenerated)
+        assert cleanup.returncode == 0, cleanup.stderr
+        assert fresh.returncode == 0, fresh.stderr
+        assert fresh.stdout == installed.stdout, (
+            f"the pcrlock description of {name} does not match the UKI on the "
+            "ESP: the policy predicts measurements for a kernel that is not "
+            "installed (stale description; re-run operator-pcrlock-lock-uki)"
+        )

@@ -76,7 +76,13 @@ credentials) and the whole suite shares that single boot:
   os-release, `build` packages, and the keygen→sign→install→ls→remove happy
   path works
 - `test_pcrlock_policy_bound` — first boot leaves pcrlock-bound root and
-  swap tokens, and the policy covers PCR 11
+  swap tokens; `systemd-pcrlock predict` lists PCR 11 in the protection
+  mask (which only happens when the installed UKI was described), and every
+  PCR 11 value in the policy is one the installed descriptions predict
+- `test_pcrlock_describes_installed_uki` — every UKI on the ESP has a
+  description under `/var/lib/pcrlock.d`, and each description equals a
+  fresh one generated from the ESP file (catches a stale description left by
+  a hand-copied or replaced UKI)
 
 The image tests run by default. The suite is the only automated evidence
 that an image is sound, so a run that skips all of it is worse than no

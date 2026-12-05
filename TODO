@@ -11,11 +11,22 @@ todo:
 • live: verify installed first boot on real hardware (a real TPM unseal
   with no recovery-key prompt; swtpm now exercises pcrlock end-to-end in the
   VM, but real firmware/TPM quirks still need metal)
-• security: the pcrlock policy now covers PCR 11 by describing the installed
-  UKIs on every measured boot (operator-pcrlock-lock-uki); the description is
-  refreshed before an OTA reboot by the sysupdate notify hook. Left: verify
-  the hook on a real sysupdate run, and decide whether a hand-copied UKI (no
-  description) should be rejected at boot rather than at unlock
+• security: PCR 11 coverage is proven and tested: with the description the
+  unit produces removed, systemd-pcrlock drops PCR 11 ("kernel-boot event log
+  contains unrecognized measurements") and the strengthened smoke assertion
+  fails on it. The old "policy JSON mentions PCR 11" check still passed on
+  that boot, because the policy file is not rewritten then, so it was
+  decorative; the suite now asserts the protection mask and that the policy's
+  PCR 11 values are ones the installed descriptions predict
+• security: the sysupdate notify hook re-describes the ESP but its policy
+  recompute fails at runtime (PolicyAuthorizeNV returns EREMCHG: the running
+  PCR state is not in the NV index policy), so a pending UKI is not authorised
+  before the reboot; needs a real sysupdate run and a boot-time recompute on
+  hardware
+• build: masking a unit from a throwaway profile (mkosi.profiles/<name>/) or
+  from a new file under a component's mkosi.extra did not take effect in the
+  built image; editing a tracked component file does. Investigate before using
+  overlays for negative build tests
 • security: systemd 262 measures disk/verity state into NvPCRs, but the
   definitions (/usr/lib/nvpcr/*.nvpcr) are not embedded in the UKI and the
   UKI has no signed initrd PCR policy, so runtime extension fails ("Could
