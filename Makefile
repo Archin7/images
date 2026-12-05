@@ -35,11 +35,14 @@ VERSION ?=
 CHANNEL ?=
 ISO ?=
 DIR ?= mkosi.output
+# Build into a separate directory. test-update uses this so the second build
+# cannot prune the image and TPM state of the VM it is running against.
+OUTPUT_DIR ?=
 
 .PHONY: help init keys doctor setup rpm build live iso iso-test sysext lint test \
         vm vnc shell run ssh update summary output stop \
         clean clean-setup distclean serve update-key sign-updates \
-        publish prerelease sign release install-test burn
+        publish prerelease sign release install-test burn check test-update
 
 help:
 > @printf '%s\n' \
@@ -58,6 +61,7 @@ help:
 >   '  make rpm             build the extctl RPM only' \
 >   '  make lint            rustfmt, clippy and shellcheck' \
 >   '  make test            image smoke tests (needs a build)' \
+>   '  make test-update     end-to-end OTA upgrade (boots, builds v2, upgrades)' \
 >   '' \
 >   '  make vm              boot the image with a serial console' \
 >   '  make vnc             boot with VNC on this worktree port' \
@@ -157,7 +161,7 @@ build: init setup
 > lock_build
 > ship_cert
 > note "building image (profiles: $(if $(PROFILES),$(PROFILES),from mkosi.local.conf))"
-> mkosi_build "$(PROFILES)"
+> mkosi_build "$(PROFILES)" $(if $(OUTPUT_DIR),--output-directory="$(OUTPUT_DIR)")
 
 live: init
 > @. "$(LIB)"
@@ -210,9 +214,15 @@ test: init
 > require_fresh_image
 > uv run pytest
 
+test-update: init
+> @. "$(LIB)"
+> cd_root
+> require_image
+> note "OTA upgrade test: boots the built image, builds the next version, upgrades in the guest"
+> OPERATOR_TEST_UPDATE_PROFILES="$(PROFILES)" uv run pytest tests/test_update.py --run-update
+
 # The pre-merge ritual: what has to pass before a branch is called done.
 check: lint test
-
 vm: init
 > @. "$(LIB)"
 > cd_root

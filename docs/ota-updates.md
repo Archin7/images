@@ -42,9 +42,19 @@ networking / SLIRP).
 
 ## Dev workflow
 
-Generate the dev key once, build a `devel` image, boot it, build a second
-`devel` image with a newer version, serve the artifacts, and run the
-update inside the guest:
+Generate the dev key once, then let `make test-update` drive the whole
+cycle or run the steps by hand.
+
+`make test-update PROFILES=devel` boots the built image, builds the next
+version, serves it with `updates/serve.py`, and asserts a real upgrade:
+a tampered manifest is refused, the new version lands in the inactive A/B
+slot with a fresh boot counter, and two reboots keep it running (see
+[testing-strategy.md](testing-strategy.md)). It needs the devel profile on
+both builds, the dev key the image shipped, and the worktree's update port
+free. Two image builds and three guest boots are its cost, which is why it
+is not part of `make test`.
+
+By hand:
 
 - `make update-key` — once: create the dev keyring and stage the
   public key into the devel profile
@@ -57,16 +67,19 @@ update inside the guest:
 
 ## Verification (what was tested)
 
-End to end against a real VM (devel profile, host server):
+End to end, automatically, by `make test-update` (devel profile, host
+server reached through qemu user-mode networking at `10.0.2.2`):
 
 - The server signs the manifest with the dev key and serves it over HTTP;
-  gpgv validates the signature against the staged public keyring.
-- In the guest, `systemd-sysupdate list` discovered the newer build, and
-  `update` downloaded usr/verity/verity-sig into the B-slot partitions and
-  installed the UKI boot-counted with a fresh `3`-try counter.
-- `pending` reported the newer installed version, and after reboot
-  systemd-boot selected the new entry and the system booted the new image
-  version.
+  systemd-sysupdate verifies it against the keyring baked into the image.
+  A manifest whose bytes no longer match the signature is refused, and the
+  system stays on the old version with its inactive partitions empty.
+- `update` downloads usr/verity/verity-sig into the inactive A/B
+  partitions and installs the UKI with a fresh `3`-try counter; `pending`
+  reports the new version.
+- After the reboot systemd-boot counts the attempt down (`+3-0` to
+  `+2-1`, then `+1-2` on the next boot) and the new version keeps running:
+  no rollback.
 
 ### Activation: do NOT use `default @saved`
 
