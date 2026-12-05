@@ -29,29 +29,35 @@ Profiles are selected in the untracked `mkosi.local.conf`
 ### Shared caches across worktrees
 
 The repo is built from several git worktrees at once. Each checkout's
-`mkosi.cache` and `mkosi.tools` are symlinks into `$XDG_CACHE_HOME/operator`,
-so every worktree reuses one package cache and one tools tree instead of
-building its own several-gigabyte copy. `make init` creates the shared
-directories and links them into the checkout, repoints a link left over from
-another XDG root, and adopts a populated local cache into an empty shared
-location instead of throwing it away. mkosi leaves tools trees read-only, so
-adoption restores the write bit before moving anything. A populated shared
-cache always wins over a stale local one; differing `mkosi.key`/`mkosi.crt`
-files stay an error and are never overwritten.
+`mkosi.cache` is a symlink into `$XDG_CACHE_HOME/operator`, so every worktree
+reuses one package cache instead of downloading and extracting its own copy.
+`make init` creates the shared directory and links it into the checkout,
+repoints a link left over from another XDG root, and adopts a populated local
+cache into an empty shared location instead of throwing it away. Adoption
+restores the write bit mkosi leaves on its directories before moving anything.
+A populated shared cache always wins over a stale local one; differing
+`mkosi.key`/`mkosi.crt` files stay an error and are never overwritten.
+
+The tools tree (`mkosi.tools`) is deliberately per-worktree. mkosi builds it
+itself, validates it against `mkosi.tools.manifest` (a tree without
+`/etc/resolv.conf` is refused outright) and rebuilds it when the manifest is
+stale or `-f` is passed. A shared copy therefore breaks: a pre-created empty
+directory fails validation, and concurrent mkosi runs (a pytest boot runs
+`mkosi vm`, which may rebuild) empty it for each other.
 
 The shared cache also holds the `flock` that serialises builds. Two
 worktrees' builds queue behind it while VMs, tests and editing stay
 parallel. Adoption takes its own lock beside the cache root, so two
-worktrees initialised at the same moment cannot swap or discard the tree the
-other one just adopted: the loser keeps the shared tree and only drops its
+worktrees initialised at the same moment cannot swap or discard the cache the
+other one just adopted: the loser keeps the shared cache and only drops its
 own copy.
 
-`make doctor` reports where both caches resolve and exits non-zero when a
-checkout has a private tree, so the sharing cannot regress silently; `make
-init` fails the same way. Set `OPERATOR_ALLOW_PRIVATE_CACHE=1` to accept a
-private tree deliberately. A failed adoption leaves the local tree intact and
-makes no link, rather than leaving a half-moved directory with the link inside
-it.
+`make doctor` reports where the package cache resolves and whether the tools
+tree is mkosi's own, and exits non-zero when the cache is private, so the
+sharing cannot regress silently; `make init` fails the same way. Set
+`OPERATOR_ALLOW_PRIVATE_CACHE=1` to accept a private cache deliberately. A
+failed adoption leaves the local tree intact and makes no link, rather than
+leaving a half-moved directory with the link inside it.
 
 ## Profiles
 

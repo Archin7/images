@@ -207,11 +207,11 @@ drop_stale_vendor_build() {
     fi
 }
 
-# init_shared: prepare the shared caches, keys and per-worktree state.
+# init_shared: prepare the shared package cache, the keys and per-worktree state.
 #
-# Returns nonzero when a checkout could not be linked to a shared cache, so the
-# caller can make that fatal instead of silently building a private ~2 GB tools
-# tree. OPERATOR_ALLOW_PRIVATE_CACHE turns the failure into a warning.
+# Returns nonzero when a checkout could not be linked to the shared package
+# cache, so the caller can make that fatal instead of silently building and
+# keeping a private cache. OPERATOR_ALLOW_PRIVATE_CACHE turns it into a warning.
 init_shared() {
     local rc=0
     # Before the adoption lock and before anything runs uv: init_keys below may
@@ -220,20 +220,26 @@ init_shared() {
     mkdir -p "$(shared_cache)" ||
         { warn "cannot create the shared package cache $(shared_cache)"; rc=1; }
     # Check-then-adopt has to be atomic: a worktree that loses the race finds a
-    # populated shared tree and drops its own copy instead of swapping it in.
+    # populated shared cache and drops its own copy instead of swapping it in.
     lock_init
     ( link_shared mkosi.cache "$(shared_cache)" dir ) ||
         { warn "the package cache is private to this worktree"; rc=1; }
-    ( link_shared mkosi.tools "$(shared_tools)" dir ) ||
-        { warn "the mkosi tools tree is private to this worktree; every build will build its own (~2 GB)"; rc=1; }
+    # mkosi owns mkosi.tools: it builds the tree, validates it (a tree without
+    # /etc/resolv.conf is refused outright) and rebuilds it when its manifest is
+    # stale or -f is passed. A pre-created empty directory defeats that
+    # validation, and a directory shared between worktrees lets concurrent mkosi
+    # runs (pytest boots `mkosi vm`, which may rebuild) empty it under each
+    # other. The tools tree therefore stays per-worktree; the package cache is
+    # the part mkosi caches on purpose and is safe to share.
+    [ -L mkosi.tools ] && rm -f mkosi.tools
     exec 8>&-
     # Key links are single files and need no lock.
     init_keys
     state_dir >/dev/null
     if [ "$rc" -ne 0 ]; then
-        warn "sharing the caches is what makes worktrees reuse one package cache and one tools tree"
+        warn "sharing the package cache is what makes worktrees reuse one cache"
         [ -n "${OPERATOR_ALLOW_PRIVATE_CACHE:-}" ] || return 1
-        warn "continuing with private caches because OPERATOR_ALLOW_PRIVATE_CACHE is set"
+        warn "continuing with a private cache because OPERATOR_ALLOW_PRIVATE_CACHE is set"
     fi
     return 0
 }

@@ -103,7 +103,7 @@ doctor:
 > printf 'worktree:    %s\n' "$$PWD"
 > printf 'state:       %s\n' "$$(state_dir)"
 > printf 'cache:       %s\n' "$$(shared_state mkosi.cache "$$(shared_cache)")"
-> printf 'tools tree:  %s\n' "$$(shared_state mkosi.tools "$$(shared_tools)")"
+> if [ -L mkosi.tools ]; then printf 'tools tree:  MISLINKED -> %s (mkosi owns it; run make init)\n' "$$(readlink -f mkosi.tools)"; elif [ -d mkosi.tools ]; then printf 'tools tree:  per-worktree (mkosi-owned, not shared)\n'; else printf 'tools tree:  none yet (mkosi creates it on build)\n'; fi
 > profiles="$$(local_profiles)"
 > [ -n "$$profiles" ] || profiles="(none: base only)"
 > printf 'profiles:    %s\n' "$$profiles"
@@ -120,10 +120,10 @@ doctor:
 > for s in components/extctl vendor/mkosi; do
 >     if submodule_ok "$$s"; then printf 'submodule:   %s ok\n' "$$s"; else printf 'submodule:   %s MISSING (git submodule update --init --recursive)\n' "$$s"; fi
 > done
-> if is_shared mkosi.cache "$$(shared_cache)" && is_shared mkosi.tools "$$(shared_tools)"; then
->     printf 'sharing:     ok\n'
+> if is_shared mkosi.cache "$$(shared_cache)"; then
+>     printf 'sharing:     ok (package cache; the tools tree stays per-worktree)\n'
 > else
->     printf 'sharing:     BROKEN: this worktree builds its own caches; see docs/architecture.md\n' >&2
+>     printf 'sharing:     BROKEN: the package cache is private; see docs/architecture.md\n' >&2
 >     exit 1
 > fi
 

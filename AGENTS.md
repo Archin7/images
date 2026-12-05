@@ -84,14 +84,16 @@ worktree-aware:
 
 - `.state/` per worktree holds ports, pid files and test disks. Never
   hardcode a port; use what the target prints or `make doctor`.
-- The mkosi package cache (`$XDG_CACHE_HOME/operator/mkosi-cache`) and the
-  tools tree (`$XDG_CACHE_HOME/operator/mkosi-tools`) are shared by every
-  checkout and symlinked into it; `make init` creates the shared directories
-  and adopts a populated local cache into an empty shared one instead of
-  discarding it. Builds take a `flock` in the shared cache, so two worktrees'
-  builds queue instead of corrupting it. VMs, tests and editing stay parallel.
-  `make doctor` shows where both resolve and fails when a checkout ends up
-  with a private tree, so never delete the links by hand.
+- The mkosi package cache (`$XDG_CACHE_HOME/operator/mkosi-cache`) is shared
+  by every checkout and symlinked into it; `make init` creates it and adopts a
+  populated local cache into an empty shared one instead of discarding it.
+  Builds take a `flock` in the shared cache, so two worktrees' builds queue
+  instead of corrupting it. VMs, tests and editing stay parallel.
+  The tools tree is *not* shared: mkosi builds and validates `mkosi.tools`
+  itself (a tree without `/etc/resolv.conf` is refused) and rebuilds it when
+  stale, so a shared copy makes concurrent builds empty it under each other.
+  `make doctor` reports where the cache resolves and whether the tools tree is
+  mkosi's own.
 - The test signing keypair is shared at
   `$XDG_DATA_HOME/operator/test-keys` and symlinked into each checkout, so an
   image or sysext built anywhere boots and verifies anywhere.

@@ -251,15 +251,19 @@ def test_init_shared_waits_for_the_adoption_lock(tmp_path: Path) -> None:
     assert elapsed >= 0.8, f"init_shared did not wait for the lock ({elapsed:.2f}s)"
 
 
-def test_parallel_init_adopts_exactly_one_tree(tmp_path: Path) -> None:
-    """Two worktrees starting at once leave one shared tree, not a swap."""
+def test_parallel_init_adopts_exactly_one_cache(tmp_path: Path) -> None:
+    """Two worktrees starting at once leave one shared package cache, not a swap.
+
+    The tools tree is mkosi's own per-worktree artifact (it validates and
+    rebuilds it), so init must leave it alone.
+    """
     cache = tmp_path / "cache"
     data = tmp_path / "data"
     worktrees = {}
     for name in ("a", "b"):
         worktree = tmp_path / name
         worktree.mkdir()
-        make_tree(worktree / "mkosi.tools", marker=name)
+        make_tree(worktree / "mkosi.cache", marker=name)
         worktrees[name] = worktree
     procs = {
         name: subprocess.Popen(
@@ -275,11 +279,14 @@ def test_parallel_init_adopts_exactly_one_tree(tmp_path: Path) -> None:
     outputs = {name: proc.communicate() for name, proc in procs.items()}
     for name, proc in procs.items():
         assert proc.returncode == 0, outputs[name][1]
-    shared = cache / "operator" / "mkosi-tools"
+    shared = cache / "operator" / "mkosi-cache"
     for name, worktree in worktrees.items():
-        link = worktree / "mkosi.tools"
-        assert link.is_symlink(), f"{name} kept a private tree"
+        link = worktree / "mkosi.cache"
+        assert link.is_symlink(), f"{name} kept a private cache"
         assert link.resolve() == shared.resolve()
+        assert not (worktree / "mkosi.tools").is_symlink(), (
+            f"{name} linked the tools tree, which mkosi owns"
+        )
     adopted = (shared / "usr" / "bin" / "marker").read_text()
     assert adopted in ("a", "b")
     assert not list(shared.parent.glob("*.adopting.*")), "left a temporary tree behind"
