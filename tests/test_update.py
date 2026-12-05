@@ -20,9 +20,10 @@ The flow, and why each step asserts an outcome rather than restating config:
 6. Reboot again: the counter decrements again and the system does not roll
    back.
 7. Remove every value-based TPM2 token from root and swap and reboot once
-   more: the pcrlock token alone must carry the boot. It does today because
-   the devel policy does not cover PCR 11 (see docs/known-issues.md), which
-   is asserted separately as a strict xfail.
+   more: the pcrlock token alone must carry the boot, and the policy must
+   still cover PCR 11 (kernel boot).
+8. Delete the UKI pcrlock descriptions, rebuild the policy and reboot: a
+   kernel the policy does not describe must not unlock root from the TPM.
 
 Each boot's journal, console, token inventory and pcrlock policy are kept as
 evidence in `.state/update-output/`; the upgrade is too expensive to re-run
@@ -810,21 +811,6 @@ def test_upgrade(upgrade: Upgrade) -> None:
         f"{sorted(entries)}"
     )
 
-
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "P0: the devel profile's UKI carries two .profile sections and "
-        "systemd-pcrlock cannot describe it ('Failed to UKI hash PE binary: "
-        "Bad message'), so PCR 11 (kernel boot) is dropped "
-        "from the protection mask on every boot, before and after an update. "
-        "The pcrlock policy therefore binds firmware, Secure Boot policy and "
-        "sysext measurements only: the kernel is not bound, and an updated UKI "
-        "unlocks because PCR 11 is not part of the prediction at all. When "
-        "lock-uki works again this test passes, the strict xfail turns red, "
-        "and docs/known-issues.md plus docs/ota-updates.md must be updated."
-    ),
-)
 def test_pcrlock_policy_covers_the_kernel_after_an_update(upgrade: Upgrade) -> None:
     """The pcrlock policy must still cover PCR 11 on the updated boot.
 
@@ -904,3 +890,99 @@ def test_pcrlock_alone_unlocks_the_updated_uki(upgrade: Upgrade) -> None:
         + "\n".join(prompts)
     )
     assert running == v2, f"the controlled boot rolled back to {running}"
+
+
+def test_pcrlock_refuses_an_undescribed_uki(upgrade: Upgrade) -> None:
+    """A UKI the policy does not describe must not unlock root from the TPM.
+
+    The policy authorises exactly the PCR 11 values that a .pcrlock description
+    predicted. Deleting the UKI descriptions and rebuilding the policy leaves
+    the running kernel undescribed. The value-based tokens are removed first:
+    while one exists it carries the boot regardless of PCR 11, and the refusal
+    would say nothing about the kernel binding.
+    """
+    machine = upgrade.machine
+    evidence_path = upgrade.directory.parent / "undescribed-uki-evidence.txt"
+    lines = ["## undescribed UKI: the TPM must refuse to unlock root", ""]
+
+    def record(*extra: str) -> None:
+        lines.extend(extra)
+        evidence_path.write_text("\n".join(lines) + "\n")
+
+    for part in PARTITIONS:
+        device = f"/dev/disk/by-partlabel/{part}"
+        exported = _tokens(machine, part)
+        assert any(_is_pcrlock(token) for token in exported.values()), (
+            f"{part} has no pcrlock token; there is no kernel binding to test"
+        )
+        for token_id, token in sorted(exported.items()):
+            if token.get("type") != "systemd-tpm2" or _is_pcrlock(token):
+                continue
+            record(f"{part}: removing value token {token_id} ({_token_kind(token)})")
+            removed = machine.ssh(
+                "cryptsetup", "token", "remove", "--token-id", str(token_id), device
+            )
+            assert removed.returncode == 0, (
+                f"could not remove {part} token {token_id}: {removed.stderr}"
+            )
+    record("", "### LUKS2 tokens after removing the value-based ones")
+    record(*_token_inventory(machine))
+
+    predict = machine.ssh("/usr/lib/systemd/systemd-pcrlock", "predict")
+    before = predict.stdout + predict.stderr
+    mask = re.search(r"^PCRs in protection mask: .*$", before, re.MULTILINE)
+    record("", "### systemd-pcrlock predict (descriptions installed)", before.rstrip())
+    assert mask and re.search(r"\b11 \(kernel-boot\)", mask.group(0)), (
+        "PCR 11 is not in the protection mask before the descriptions are "
+        "deleted, so this test would not measure the kernel binding\n" + before
+    )
+
+    deleted = machine.ssh("rm", "-rf", "/var/lib/pcrlock.d/650-uki.pcrlock.d")
+    assert deleted.returncode == 0, deleted.stderr
+    rebuilt = machine.ssh(
+        "/usr/lib/systemd/systemd-pcrlock",
+        "make-policy",
+        "--location=770",
+        timeout=300,
+    )
+    rebuilt_output = rebuilt.stdout + rebuilt.stderr
+    record(
+        "",
+        "$ rm -rf /var/lib/pcrlock.d/650-uki.pcrlock.d",
+        f"$ systemd-pcrlock make-policy --location=770 -> {rebuilt.returncode}",
+        rebuilt_output.rstrip(),
+    )
+    assert rebuilt.returncode == 0, (
+        "could not rebuild the TPM policy without the UKI descriptions:\n"
+        + rebuilt_output
+    )
+
+    predict = machine.ssh("/usr/lib/systemd/systemd-pcrlock", "predict")
+    after = predict.stdout + predict.stderr
+    record("", "### systemd-pcrlock predict (descriptions deleted)", after.rstrip())
+    mask = re.search(r"^PCRs in protection mask: .*$", after, re.MULTILINE)
+    assert mask and not re.search(r"\b11 \(kernel-boot\)", mask.group(0)), (
+        "PCR 11 is still in the protection mask after deleting the UKI "
+        "descriptions: the running kernel is still described somewhere, so the "
+        "next boot would not prove the negative\n" + after
+    )
+
+    # Nothing describes this kernel before the initrd unlock, so the policy the
+    # TPM is asked to enforce cannot authorise PCR 11.
+    console_from = machine.log.stat().st_size if machine.log.exists() else 0
+    with pytest.raises(AssertionError):
+        _reboot(machine, timeout=UNLOCK_BOOT_TIMEOUT)
+
+    console = _console_since(machine, console_from)
+    prompts = [line for line in console.splitlines() if PROMPT.search(line)]
+    record(
+        "",
+        f"the boot did not come back within {UNLOCK_BOOT_TIMEOUT}s (expected)",
+        "",
+        "### prompts seen on the console",
+        *(prompts or ["none"]),
+    )
+    assert prompts, (
+        "root stayed locked, but the console shows no unlock prompt; it may have "
+        "failed for a reason other than the TPM refusing\n" + console
+    )
