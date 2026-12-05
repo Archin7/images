@@ -31,10 +31,16 @@ shared_cache() { printf '%s\n' "$(cache_root)/mkosi-cache"; }
 shared_tools() { printf '%s\n' "$(cache_root)/mkosi-tools"; }
 shared_keys() { printf '%s\n' "$(data_root)/test-keys"; }
 
-# link_shared LOCAL TARGET: make LOCAL a symlink to TARGET. A real LOCAL is
-# moved into place first; an identical file is replaced by the link.
+# link_shared LOCAL TARGET [dir]: make LOCAL a symlink to TARGET.
+#
+# The mkosi caches are directories, and a dangling link is not a cache: mkosi
+# replaces a tools-tree symlink whose target does not exist with a fresh
+# directory, so every worktree silently built its own ~2 GB tools tree. Pass
+# `dir` to create TARGET before linking, and to adopt a populated LOCAL tree
+# into an empty TARGET instead of discarding it. A populated shared tree wins
+# over a stale local one. Two different files with the same name are an error.
 link_shared() {
-    local src="$1" dst="$2"
+    local src="$1" dst="$2" kind="${3:-file}"
     mkdir -p "$(dirname "$dst")"
     if [ -L "$src" ]; then
         [ "$(readlink -f "$src")" = "$(readlink -f "$dst")" ] && return 0
@@ -43,9 +49,16 @@ link_shared() {
         # build would silently keep using the old tree.
         note "$src pointed at $(readlink "$src"); repointing to $dst"
         rm -f "$src"
-    fi
-    if [ -e "$src" ]; then
-        if [ -e "$dst" ]; then
+    elif [ -e "$src" ]; then
+        if [ "$kind" = dir ] && [ -d "$src" ]; then
+            if [ -d "$dst" ] && [ -n "$(ls -A "$dst")" ]; then
+                note "replacing local $src with the populated shared tree $dst"
+                rm -rf "$src"
+            else
+                [ -d "$dst" ] && rmdir "$dst"
+                mv "$src" "$dst"
+            fi
+        elif [ -e "$dst" ]; then
             if [ -f "$src" ] && [ -f "$dst" ] && cmp -s "$src" "$dst"; then
                 rm -f "$src"
             else
@@ -55,7 +68,10 @@ link_shared() {
             mv "$src" "$dst"
         fi
     fi
-    ln -s "$dst" "$src"
+    if [ "$kind" = dir ] && [ ! -d "$dst" ]; then
+        mkdir -p "$dst"
+    fi
+    ln -sfn "$dst" "$src"
 }
 
 # Shared signing keys: one test identity for every worktree, so images and
@@ -89,8 +105,8 @@ init_keys() {
 
 init_shared() {
     mkdir -p "$(shared_cache)"
-    if ! ( link_shared mkosi.cache "$(shared_cache)" ); then note "package cache stays local (cannot share)"; fi
-    if ! ( link_shared mkosi.tools "$(shared_tools)" ); then note "tools tree stays local (cannot share)"; fi
+    if ! ( link_shared mkosi.cache "$(shared_cache)" dir ); then note "package cache stays local (cannot share)"; fi
+    if ! ( link_shared mkosi.tools "$(shared_tools)" dir ); then note "tools tree stays local (cannot share)"; fi
     init_keys
     state_dir >/dev/null
 }
@@ -160,6 +176,28 @@ require_env() {
 require_image() {
     compgen -G "mkosi.output/*.raw" >/dev/null ||
         die "no image in mkosi.output; run 'make build' first"
+}
+
+# Boot the image in mkosi.output, so it must be newer than every tracked or
+# untracked (non-ignored) file. Testing an image built before the current tree
+# reports on code that is not the code under review; make that an error.
+require_fresh_image() {
+    require_image
+    local img stamp newest
+    img="$(find mkosi.output -maxdepth 1 -name 'Operator_*_x86-64.raw' -printf '%T@ %p\n' |
+        sort -n | tail -1 | cut -d' ' -f2-)"
+    [ -n "$img" ] || die "no image in mkosi.output; run 'make build' first"
+    # Compare against the build inputs only: editing a test or a doc does not
+    # make the image stale, changing anything mkosi consumes does.
+    newest="$(git ls-files -z -c -o --exclude-standard -- Makefile components \
+        mkosi.conf mkosi.bump mkosi.clean mkosi.finalize mkosi.initrd.conf \
+        mkosi.postinst.chroot mkosi.postinst.initrd.chroot mkosi.repart \
+        mkosi.sysupdate tools sysexts |
+        xargs -0 stat -c '%Y' 2>/dev/null | sort -n | tail -1)"
+    stamp="$(stat -c '%Y' "$img")"
+    if [ -n "$newest" ] && [ "$stamp" -lt "$newest" ]; then
+        die "$img is older than the build inputs; run 'make build' before 'make test' ($(date -d "@$newest" '+%F %T'))"
+    fi
 }
 
 # A checked-out submodule has content; a missing one is an empty directory,
