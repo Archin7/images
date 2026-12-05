@@ -34,7 +34,10 @@ files stay an error and are never overwritten.
 
 The shared cache also holds the `flock` that serialises builds. Two
 worktrees' builds queue behind it while VMs, tests and editing stay
-parallel.
+parallel. Adoption takes its own lock beside the cache root, so two
+worktrees initialised at the same moment cannot swap or discard the tree the
+other one just adopted: the loser keeps the shared tree and only drops its
+own copy.
 
 `make doctor` reports where both caches resolve and exits non-zero when a
 checkout has a private tree, so the sharing cannot regress silently; `make
