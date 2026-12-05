@@ -87,11 +87,20 @@ wait "$qemu_pid" 2>/dev/null || true
 grep -q 'UEFI QEMU DVD-ROM' "$log" ||
     die "the firmware never booted the CD-ROM drive; see $log"
 
-# Evidence that the live session, not just the firmware, came up.
+# A boot that fails the loop fallback drops to the emergency shell. That text
+# goes to the console, which the serial log mirrors only until switch-root, so
+# catch it whenever it did get written.
+if grep -qiE 'emergency mode|emergency\.target|Timed out waiting for device' "$log"; then
+    die "the boot dropped to the emergency shell; see $log"
+fi
+
+# The serial console stops at switch-root, so what this proves is that the initrd
+# dissected /usr off the medium and started the live root (its first unit lines
+# appear). It does not prove an interactive login prompt was reached.
 if grep -qiE 'operator-live-setup|\[live@|login:' "$log"; then
-    note "live session reached the console (evidence in $log)"
+    note "the live root came up from the optical medium (evidence in $log)"
 else
-    die "the live session did not reach its console within ${timeout_s}s; see $log"
+    die "the live system did not come up from the medium within ${timeout_s}s; see $log"
 fi
 
 cat <<EOF

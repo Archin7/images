@@ -72,13 +72,15 @@ device times out after 45 s and the boot drops to emergency mode.
 `PAYLOAD=<signed production .raw>` skips the production build, exactly like
 `make live`.
 
-Verified in QEMU: `make iso-test` boots it from a virtual CD-ROM with OVMF
-and reaches the live console (`login: live`). Real optical drives and
-burners are not tested.
+Verified in QEMU: `make iso-test` boots it from a virtual CD-ROM with OVMF,
+and the initrd dissects `/usr` off the medium and starts the live root. The
+serial console stops at switch-root, so an interactive login prompt is not
+part of the recorded evidence. Real optical drives and burners are not tested.
 
 `make iso-test` boots the newest ISO from QEMU's CD-ROM drive with OVMF
 (the medium is EFI-only, so SeaBIOS has nothing to run) and fails unless the
-firmware reports the DVD-ROM drive and the live session reaches its console:
+firmware reports the DVD-ROM drive and the live root comes up from the
+medium:
 
 ```sh
 qemu-system-x86_64 -machine q35 -m 4096 -smp 4 \
