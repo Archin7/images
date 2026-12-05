@@ -148,10 +148,17 @@ pub fn valid_username(username: &str) -> bool {
 /// /etc/passwd).
 const RESERVED_USERNAMES: &[&str] = &["root", "operator"];
 
+/// Is this one of the names the admin account must never take? Kept separate
+/// from the passwd and /home probes so the policy can be tested independently
+/// of the host the tests happen to run on.
+pub fn reserved_username(username: &str) -> bool {
+    RESERVED_USERNAMES.contains(&username)
+}
+
 /// Is the username already taken — either reserved, an existing account, or
 /// an existing /home directory?
 pub fn username_taken(username: &str) -> bool {
-    if RESERVED_USERNAMES.contains(&username) {
+    if reserved_username(username) {
         return true;
     }
     if let Ok(name) = CString::new(username) {
@@ -360,7 +367,13 @@ mod tests {
 
     #[test]
     fn usernames_taken() {
-        // Reserved regardless of whether the account exists.
+        // The reserved-name policy must hold regardless of whether the
+        // account exists on the machine running the tests: getpwnam would
+        // answer for `operator` on a host that has that user, so check the
+        // policy itself before the combined predicate.
+        assert!(reserved_username("root"));
+        assert!(reserved_username("operator"));
+        assert!(!reserved_username("operator-aaaa-1111"));
         assert!(username_taken("root"));
         assert!(username_taken("operator"));
         // Existing system users are taken.
