@@ -52,3 +52,6 @@ not the integration.
 
 Scope: merge ritual; no executable change. tests/test_lib_sh.py now pins what
 is shared (package cache) and that the tools tree is left to mkosi.
+The same applies to a make target a branch adds: run the target, not only the
+command behind it. A stray `> check: lint test` recipe line made `make test`
+exit 127 after all 55 tests had passed, because nothing had run the target.
