@@ -38,14 +38,28 @@ die() {
 # which must not be read as "no such token": that would re-enroll a token on
 # every boot and never drop the value token.
 token_rows() {
-    local dev="$1" dump ids id json flat
-    dump="$(cryptsetup luksDump "$dev" 2>&1)" ||
-        { echo "cannot read the LUKS header of $dev" >&2; return 1; }
-    case "$dump" in
+    local dev="$1" out err ids id json flat
+    err="$(mktemp)" || { echo "cannot create a temporary file" >&2; return 1; }
+    if ! out="$(cryptsetup luksDump "$dev" 2>"$err")"; then
+        cat "$err" >&2
+        rm -f "$err"
+        echo "cannot read the LUKS header of $dev" >&2
+        return 1
+    fi
+    # cryptsetup 2.8 splits luksDump: the header and the token id list go to
+    # stdout, the per-token detail lines to stderr. Merging the streams with
+    # 2>&1 interleaves them (stdout is block-buffered) and the Tokens block
+    # then stops after the first token; concatenating stdout then stderr keeps
+    # it contiguous (measured: 2>&1 found token 0 only, this order found all
+    # three).
+    out="$out
+$(cat "$err")"
+    rm -f "$err"
+    case "$out" in
         *"Tokens:"*) ;;
         *) echo "$dev: luksDump output has no Tokens section" >&2; return 1 ;;
     esac
-    ids="$(printf '%s\n' "$dump" | awk '
+    ids="$(printf '%s\n' "$out" | awk '
         /^[[:space:]]*Tokens:/ { in_tokens = 1; next }
         in_tokens && /^[^[:space:]]/ { exit }
         in_tokens && match($0, /^[[:space:]]+[0-9]+:/) {
@@ -88,6 +102,23 @@ slot_of() {
     printf '%s' "$out"
 }
 
+# id_of DEV KIND: token id of the first matching token, empty when absent.
+# KIND is tpm2-value, tpm2-pcrlock or recovery.
+id_of() {
+    local dev="$1" want="$2" id type slot pcrlock recovery out="" rows
+    rows="$(token_rows "$dev")" || return 1
+    while IFS=$'\t' read -r id type slot pcrlock recovery; do
+        [ -n "$out" ] && break
+        [ -n "$slot" ] || continue
+        case "$want" in
+        tpm2-value) [ "$type" = systemd-tpm2 ] && [ "$pcrlock" = no ] && out="$id" ;;
+        tpm2-pcrlock) [ "$type" = systemd-tpm2 ] && [ "$pcrlock" = yes ] && out="$id" ;;
+        recovery) [ "$recovery" = yes ] && out="$id" ;;
+        esac
+    done <<<"$rows"
+    printf '%s' "$out"
+}
+
 [ -f "$POLICY" ] || die "no pcrlock policy at $POLICY; cannot bind LUKS"
 
 grep -Eq '"pcr"[[:space:]]*:[[:space:]]*11([^0-9]|$)' "$POLICY" ||
@@ -108,6 +139,24 @@ for part in Operator-root Operator-swap; do
         pcrlock_slot="$(slot_of "$dev" tpm2-pcrlock)" || die "$part: cannot enumerate the LUKS tokens"
         [ -n "$pcrlock_slot" ] || die "$part has no pcrlock token after enrollment"
     fi
+
+    # Prove the binding before touching the value token. The policy is only
+    # valid at the initrd phase, so a runtime unseal cannot be the proof:
+    # PolicyAuthorizeNV refuses with EREMCHG once the boot has advanced PCR 11
+    # (measured). The token must carry the pcrlock NV policy and a real policy
+    # hash; the value token's hash is 64 zeroes. The next boot proves the
+    # unlock.
+    pcrlock_id="$(id_of "$dev" tpm2-pcrlock)" || die "$part: cannot enumerate the LUKS tokens"
+    pcrlock_json="$(cryptsetup token export --token-id "$pcrlock_id" "$dev" 2>&1)" ||
+        die "$part: cannot export the pcrlock token"
+    case "$pcrlock_json" in
+        *'"tpm2_pcrlock_nv":"'*|*'"pcrlock":"'*) ;;
+        *) die "$part: the pcrlock token carries no NV policy" ;;
+    esac
+    case "$pcrlock_json" in
+        *'"tpm2-policy-hash":"0000000000000000000000000000000000000000000000000000000000000000"'*)
+            die "$part: the pcrlock token has an empty policy hash" ;;
+    esac
     note "  => $part is bound to the pcrlock policy (keyslot $pcrlock_slot)"
 
     value_slot="$(slot_of "$dev" tpm2-value)" || die "$part: cannot enumerate the LUKS tokens"
@@ -126,15 +175,7 @@ for part in Operator-root Operator-swap; do
     [ -z "$left" ] || die "$part still has a value-based token (keyslot $left) after removing $(printf '%s' "$value_slot")"
     recovery_slot="$(slot_of "$dev" recovery)" || die "$part: cannot enumerate the LUKS tokens"
     [ -n "$recovery_slot" ] || die "$part lost its recovery token when the value token was removed"
-
-    # Prove the volume still opens from tokens alone. If it does not, put a
-    # value token back so the machine stays bootable and fail loudly.
-    if ! cryptsetup open --test-passphrase --token-only "$dev" </dev/null >/dev/null 2>&1; then
-        note "  !! $part no longer unlocks from its TPM tokens; restoring a value token"
-        systemd-cryptenroll --tpm2-device=auto "$dev" || true
-        die "$part: the pcrlock token did not unlock after the value token was removed"
-    fi
-    note "  => $part unlocks through the pcrlock token only"
+    note "  => $part has no value-based token; the pcrlock token carries the next boot"
 done
 
 touch "$MARKER"
