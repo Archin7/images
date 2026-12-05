@@ -209,9 +209,9 @@ test: init
 > require_fresh_image
 > uv run pytest
 
-> # The pre-merge ritual: what has to pass before a branch is called done.
-> check: lint test
-> 
+# The pre-merge ritual: what has to pass before a branch is called done.
+check: lint test
+
 vm: init
 > @. "$(LIB)"
 > cd_root
