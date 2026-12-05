@@ -93,13 +93,40 @@ the next reboot, and boot counting still provides rollback. See
 
 ## Kernel PCR after an update
 
-The pcrlock policy covers PCR 11 by describing the installed UKI, so an
-update has to refresh that description before the reboot that activates it.
+PCR 11 (kernel boot) can only be covered by describing the installed UKI, so
+an update has to refresh that description before the reboot that activates it.
 `systemd-sysupdate-notify-pcrlock.socket` is enabled for exactly that: when
 sysupdate finishes, the notify service runs the UKI description first
-(`ExecStartPre`) and recomputes the policy afterwards. Both UKI instances
-(running and pending) are described as variants of one component, so a
-rollback to the previous entry still unlocks.
+(`ExecStartPre`) and recomputes the policy afterwards. Both parts are
+measured to fail on the current tree, for different reasons:
+
+- The description step cannot hash a devel UKI: the devel profile adds a
+  second UKI profile, and `systemd-pcrlock lock-uki` rejects the resulting
+  image ("Failed to UKI hash PE binary: Bad message"). PCR 11 is dropped
+  from the policy on every devel boot, before and after an update. A desktop
+  UKI from the same commit is described without error.
+- Where the description does work, the recompute still cannot rewrite the
+  policy in its NV index at runtime, so a pending UKI is not authorised
+  before the reboot (see `known-issues.md`).
+
+What `make test-update` measures on the real upgrade (devel image, swtpm,
+v1 -> v2, 2026-12-05):
+
+- The first boot of v2 unlocks without a prompt; the initrd logs
+  "Automatically discovered security TPM2 token unlocks volume".
+- Root and swap carry a value-based TPM2 token created by systemd-repart
+  with an empty PCR policy (`tpm2-pcrs: []`). It is the first token, it is
+  tried first, and it is the one that unlocks.
+- The pcrlock token is capable as well: with the value-based tokens removed
+  from both volumes, v2 boots unattended, because the devel policy does not
+  measure PCR 11 at all.
+- The devel image fails the smoke assertions that expect PCR 11 coverage
+  and no failed units, for the same description failure.
+
+An OTA therefore never asks for the recovery key, but not because the new
+kernel was authorised: the token that unlocks is not bound to any
+measurement. Making the pcrlock token carry an update needs both the
+description failure and the NV rewrite solved.
 
 ## Signing keys
 
