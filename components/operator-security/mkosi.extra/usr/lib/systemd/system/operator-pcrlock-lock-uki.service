@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[Unit]
+Description=Describe the installed UKI to systemd-pcrlock
+Documentation=man:systemd-pcrlock(8)
+DefaultDependencies=no
+Conflicts=shutdown.target
+After=local-fs.target var.mount
+Before=systemd-pcrlock-make-policy.service shutdown.target
+ConditionSecurity=measured-uki
+ConditionPathExists=!/etc/initrd-release
+# The ESP is an automount: without this the unit runs before /boot is there
+# and its ConditionPathExists silently skips it, leaving PCR 11 uncovered.
+RequiresMountsFor=/boot/EFI/Linux
+ConditionPathExists=/boot/EFI/Linux
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/operator/operator-pcrlock-lock-uki.sh
+
+[Install]
+WantedBy=sysinit.target

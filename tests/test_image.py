@@ -327,3 +327,12 @@ def test_pcrlock_policy_bound(machine) -> None:
     assert re.search(r"tpm2-pcrlock:\s+true", dump_text), (
         "root has no pcrlock-bound token:\n" + dump_text
     )
+
+    # The policy must cover the kernel (PCR 11), which only happens when
+    # operator-pcrlock-lock-uki described the installed UKI before the policy
+    # was built. Without it the TPM trusts whatever kernel Secure Boot loaded.
+    policy = machine.ssh("cat", "/var/lib/systemd/pcrlock.json")
+    assert policy.returncode == 0, f"no pcrlock policy: {policy.stderr}"
+    assert re.search(r'"pcr"\s*:\s*11\b', policy.stdout), (
+        "pcrlock policy does not cover PCR 11 (kernel boot)"
+    )
