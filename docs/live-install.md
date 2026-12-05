@@ -54,6 +54,9 @@ boot catalog whose EFI entry points at the image's ESP. The ISO 9660
 filesystem itself is only a small descriptor stub: the installer content
 lives in the GPT partitions, so do not expect to mount the medium and copy
 files out of it.
+The base configuration pins `ElTorito=no`, so the live medium is the only
+CD-bootable artifact Operator produces; a production `.raw` stays a plain
+disk image.
 
 Booting from an optical device takes a different path from USB. The kernel
 exposes no partition nodes for `sr0`, so systemd's `mount.usr=dissect`

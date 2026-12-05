@@ -196,6 +196,17 @@ lock_init() {
         die "timed out waiting for the shared cache init lock ($lock)"
 }
 
+# uv builds the vendored mkosi from its source tree, and setuptools packages a
+# leftover build/ directory along with it. A tree left behind by an older
+# checkout therefore installs a mixed module ("'postmarketos' is not a valid
+# Distribution"). It is a build artifact; drop it before any uv run.
+drop_stale_vendor_build() {
+    if [ -d vendor/mkosi/build ]; then
+        note "removing stale vendor/mkosi/build (mixed-install trap)"
+        rm -rf vendor/mkosi/build
+    fi
+}
+
 # init_shared: prepare the shared caches, keys and per-worktree state.
 #
 # Returns nonzero when a checkout could not be linked to a shared cache, so the
@@ -203,6 +214,9 @@ lock_init() {
 # tree. OPERATOR_ALLOW_PRIVATE_CACHE turns the failure into a warning.
 init_shared() {
     local rc=0
+    # Before the adoption lock and before anything runs uv: init_keys below may
+    # call `uv run mkosi genkey`, which a stale build tree would poison.
+    drop_stale_vendor_build
     mkdir -p "$(shared_cache)" ||
         { warn "cannot create the shared package cache $(shared_cache)"; rc=1; }
     # Check-then-adopt has to be atomic: a worktree that loses the race finds a
@@ -311,6 +325,22 @@ require_fresh_image() {
     if [ -n "$newest" ] && [ "$stamp" -lt "$newest" ]; then
         die "$img is older than the build inputs; run 'make build' before 'make test' ($(date -d "@$newest" '+%F %T'))"
     fi
+}
+# mkosi keys its swtpm state to the output name (<output>.tpmstate) and,
+# unlike the .mutable boot copy, never re-creates it when the image is
+# rebuilt. A rebuilt image booted against that state inherits the previous
+# image's pcrlock NV state, so drop a state directory whose image is newer.
+reset_stale_tpmstate() {
+    local d img
+    shopt -s nullglob
+    for d in mkosi.output/*.tpmstate; do
+        img="${d%.tpmstate}.raw"
+        [ -f "$img" ] || continue
+        if [ "$img" -nt "$d" ]; then
+            note "dropping stale TPM state $d (its image is newer)"
+            rm -rf "$d"
+        fi
+    done
 }
 
 # A checked-out submodule has content; a missing one is an empty directory,

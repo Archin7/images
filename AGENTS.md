@@ -65,7 +65,9 @@ doctor` shows the resolved paths, ports and keys.
 - `make stop` - stop VMs started by this worktree (recorded pids only).
 - `make lint`, `make test`, `make summary`, `make output`.
 - `make clean` / `make clean-setup` / `make distclean` (`SHARED=yes` also
-  drops the shared package cache; the test keys are kept).
+  drops the shared package cache; the test keys are kept). `clean` also
+  removes the build leftovers outside mkosi's output: the VM target disk,
+  the live payload staged in the profile tree, and the sysext output trees.
 - `make burn DEV=/dev/sdX CONFIRM=yes` - write the image to a block device.
 - `make sign KIND=live` - sign a built image on the signing host.
 - Updates: `make update-key`, `make serve`, `make sign-updates`,

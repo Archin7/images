@@ -131,13 +131,7 @@ setup:
 > @. "$(LIB)"
 > cd_root
 > require_submodules
-> # A leftover build tree from an older mkosi checkout makes uv sync install a
-> # mixed package ("'postmarketos' is not a valid Distribution"). It is a build
-> # artifact; drop it before doing anything else.
-> if [ -d vendor/mkosi/build ]; then
->     note "removing stale vendor/mkosi/build (mixed-install trap)"
->     rm -rf vendor/mkosi/build
-> fi
+> drop_stale_vendor_build
 > note "building operator-provision"
 > cargo build --release --locked --manifest-path components/operator-core/provisioner/Cargo.toml
 > install -Dm0755 components/operator-core/provisioner/target/release/operator-provision \
@@ -190,6 +184,8 @@ sysext: init
 lint:
 > @. "$(LIB)"
 > cd_root
+> require_submodules
+> drop_stale_vendor_build
 > require_cmd cargo
 > for app in components/operator-core/provisioner components/operator-firstboot/app components/extctl/app; do
 >     note "lint $$app"
@@ -220,12 +216,14 @@ vm: init
 > @. "$(LIB)"
 > cd_root
 > require_image
+> reset_stale_tpmstate
 > run_recorded vm uv run mkosi vm
 
 vnc: init
 > @. "$(LIB)"
 > cd_root
 > require_image
+> reset_stale_tpmstate
 > port="$$(wt_port vnc)"
 > note "VNC on 127.0.0.1:$$port (viewer: vncviewer 127.0.0.1:$$port)"
 > run_recorded vnc uv run mkosi vm --qemu-args="-vnc 127.0.0.1:$$port -vga virtio"
@@ -264,11 +262,13 @@ update: init
 summary: init
 > @. "$(LIB)"
 > cd_root
+> require_submodules
 > uv run mkosi summary
 
 output:
 > @. "$(LIB)"
 > cd_root
+> [ -d mkosi.output ] || die "no build outputs yet; run make build"
 > ls -la mkosi.output/
 
 stop:
@@ -285,8 +285,21 @@ clean-setup:
 clean: clean-setup
 > @. "$(LIB)"
 > cd_root
-> rm -rf mkosi.output/*.tpmstate mkosi.packages
-> uv run mkosi -f clean
+> # Build leftovers that mkosi clean does not know about. All of these are
+> # gitignored build artifacts, never source or user data:
+> #   .test-target-*.raw    VM target disk, 40G sparse (tools/install-test)
+> #   live payload          a whole production image staged in the profile tree
+> #   sysexts/mkosi.output  sysext build trees and images
+> rm -f .test-target-*.raw
+> rm -f mkosi.profiles/live/mkosi.extra/usr/install/operator.raw \
+>     mkosi.profiles/live/mkosi.extra/usr/install/operator.raw.sha256
+> rm -rf sysexts/mkosi.output mkosi.output/*.tpmstate mkosi.packages
+> if submodule_ok vendor/mkosi; then
+>     uv run mkosi -f clean
+> else
+>     note "vendor/mkosi is not checked out; removing mkosi.output directly"
+>     rm -rf mkosi.output
+> fi
 
 distclean: clean
 > @. "$(LIB)"

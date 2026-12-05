@@ -110,7 +110,11 @@ See `docs/` for more: [architecture](docs/architecture.md),
 
 ### Python dependencies
 
-Install with `uv sync`.
+Install with `make init && uv sync`. `make init` drops a stale
+`vendor/mkosi/build`: uv builds the vendored mkosi from that tree, and a
+build directory left behind by an older checkout is packaged into the
+installed module as a mixed install. `make setup` runs the same guard and
+also builds the Rust helpers.
 
 ## Targets
 

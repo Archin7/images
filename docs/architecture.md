@@ -16,6 +16,13 @@ build` (build the image) and `make vm` / `make vnc` (boot it). `make
 distclean` wipes build caches and the Rust target dirs. Recipes are bash and
 the longer-lived programs live in `tools/`.
 
+Production disk images are plain GPT images with no ISO 9660 layer. mkosi
+28 would otherwise add an ISO 9660 descriptor and an El Torito boot catalog
+to every disk image (its `ElTorito=auto` default), which a medium that has
+no live mode and cannot install from read-only media has no use for, so the
+base configuration pins that off. The live installer overrides it and is
+the only CD/DVD-bootable artifact (see docs/live-install.md).
+
 Profiles are selected in the untracked `mkosi.local.conf`
 (`Profiles=desktop,shell`, etc.); start from `mkosi.local.conf.example`.
 
