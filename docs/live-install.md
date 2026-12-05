@@ -80,7 +80,9 @@ part of the recorded evidence. Real optical drives and burners are not tested.
 `make iso-test` boots the newest ISO from QEMU's CD-ROM drive with OVMF
 (the medium is EFI-only, so SeaBIOS has nothing to run) and fails unless the
 firmware reports the DVD-ROM drive and the live root comes up from the
-medium:
+medium. A failing run prints the by-designator `usr` wait when the log has
+it, plus the last serial lines, so the stall is visible without a
+screenshot:
 
 ```sh
 qemu-system-x86_64 -machine q35 -m 4096 -smp 4 \
