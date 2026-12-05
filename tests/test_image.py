@@ -105,6 +105,39 @@ def _predicted_values(output: str, pcr: int) -> list[str]:
     return re.findall(r"sha256: ([0-9a-f]{64})", block)
 
 
+def _tokens(machine, part: str) -> dict[int, dict]:
+    """Every LUKS2 token of one Operator volume, keyed by token id.
+
+    `cryptsetup token export` is the authoritative view: `luksDump` prints the
+    token type, but only the exported JSON records the pcrlock binding.
+    """
+    script = (
+        "for i in 0 1 2 3 4 5 6 7; do "
+        'echo "@@ token $i"; '
+        'cryptsetup token export --token-id "$i" '
+        f"/dev/disk/by-partlabel/{part} 2>/dev/null || echo '@@ absent'; "
+        "done"
+    )
+    result = machine.ssh(script)
+    tokens: dict[int, dict] = {}
+    for section in result.stdout.split("@@ token ")[1:]:
+        header, _, body = section.partition("\n")
+        if body.strip().startswith("@@ absent") or not body.strip():
+            continue
+        tokens[int(header.strip())] = json.loads(body.strip())
+    return tokens
+
+
+def _is_pcrlock(token: dict) -> bool:
+    """A systemd-tpm2 token that unseals through the pcrlock NV index."""
+    value = token.get("tpm2_pcrlock", token.get("tpm2-pcrlock"))
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() == "true"
+    return "pcrlock" in token
+
+
 def test_no_unexpected_error_priority_entries(machine) -> None:
     result = machine.ssh("journalctl", "--boot", "--priority=err", "--no-pager")
     assert result.returncode == 0, f"journalctl failed: {result.stderr}"
@@ -778,6 +811,23 @@ def test_pcrlock_policy_bound(machine) -> None:
         dump_text = dump.stdout + dump.stderr
         assert re.search(r"tpm2-pcrlock:\s+true", dump_text), (
             f"{part} has no pcrlock-bound token:\n" + dump_text
+        )
+        # A value-based repart token carries the boot regardless of PCR 11 and
+        # libcryptsetup tries it first, so the pcrlock token would never be
+        # consulted. It must be gone once the pcrlock token carries the boot.
+        exported = _tokens(machine, part)
+        assert any(_is_pcrlock(token) for token in exported.values()), (
+            f"{part} exports no pcrlock token:\n" + dump_text
+        )
+        value = sorted(
+            token_id
+            for token_id, token in exported.items()
+            if token.get("type") == "systemd-tpm2" and not _is_pcrlock(token)
+        )
+        assert not value, (
+            f"{part} still carries value-based TPM2 token(s) {value}; "
+            "libcryptsetup tries them first, so PCR 11 protects nothing.\n"
+            + dump_text
         )
 
     # PCR 11 is only predictable because operator-pcrlock-lock-uki describes the

@@ -72,6 +72,11 @@ leaving a half-moved directory with the link inside it.
   wired into the build sandbox only — see docs/shell.md. |
 | `devel` | Dev builds: points the baked-in OTA transfers at the local dev
   update server instead of the production one. |
+| `debug` | Boots with an extra debug UKI profile: debug log level, journal
+  forwarded to the console, and the debug-shell knobs. It is deliberately a
+  profile of its own: a second `.profile` section makes the UKI impossible
+  for `systemd-pcrlock` to describe, which drops PCR 11 (kernel boot) from
+  the policy. Enable it only to debug a build, never for OTA testing. |
 | `live` | The live installer image (`Operator-Live`): boots a live session
   (autologin `live` user) that flashes the baked production image to a disk
   via `operator-install`. The same image is also an ISO 9660/El Torito

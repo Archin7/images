@@ -12,21 +12,17 @@ todo:
   AND that the pcrlock token is the one that unseals: no recovery-key prompt
   is not evidence, the value-based token masks it; swtpm exercises the flow
   in the VM, real firmware/TPM quirks still need metal)
-• security (P0, measured 2026-12-05): the token that unlocks root is the
-  systemd-repart `Encrypt=tpm2` token, sealed with an empty PCR policy
-  (`tpm2-pcrs: []`), so the volumes are bound to the TPM and not to any boot
-  measurement. Bind it to PCRs or remove it once the pcrlock token can carry
-  a kernel update
-• security (P0): a devel UKI carries two `.profile` sections and
-  systemd-pcrlock cannot hash it ("Failed to UKI hash PE binary: Bad
-  message"), so PCR 11 is dropped from the policy on devel builds, the
-  profile `make test-update` needs; a desktop UKI is described fine. Make
-  lock-uki accept multi-profile UKIs, or stop embedding the debug profile
-• security: the sysupdate notify hook re-describes the ESP, but its policy
-  recompute fails at runtime (PolicyAuthorizeNV returns EREMCHG: the running
-  PCR state is not in the NV index policy). On the devel image the
-  description fails first, so the prediction does not even change. Needs a
-  real sysupdate run on an image whose UKI can be described
+• security (P0, done 2026-12-05): the pcrlock enrol removes the
+  systemd-repart value token from root and swap after verifying the pcrlock
+  binding; a reboot with no value token unlocks both through pcrlock
+  (desktop 20261205194302, devel 20261205195617), with the policy covering
+  PCR 11 with four phase values via the 760-:940- override
+• security (P0, done 2026-12-05): the debug UKI profile moved out of devel
+  (`mkosi.profiles/debug`); the devel UKI is describable, its policy covers
+  PCR 11, and `make test` is green
+• security: the sysupdate notify hook uses the same 760-:940- range; a real
+  sysupdate run through `make test-update` exercises it (result recorded
+  with the OTA evidence)
 • build: masking a unit from a throwaway profile (mkosi.profiles/<name>/) or
   from a new file under a component's mkosi.extra did not take effect in the
   built image; editing a tracked component file does. Investigate before using

@@ -3,36 +3,32 @@
 ## P0: Must-have before any deployment
 
 
-### TPM PCR policy (P0 open: see known-issues.md)
+### TPM PCR policy (done; see known-issues.md)
 
-- LUKS root and swap are tpm2-encrypted at install; on first boot
-  `operator-pcrlock-enroll.service` adds a token bound to a systemd-pcrlock
-  policy built from the `systemd-pcrlock-*` components.
-- Measured in the swtpm VM on 2026-12-05: the policy covers the firmware
-  (PCRs 0, 2, 3), the Secure Boot policy (PCR 7) and sysext/shim
-  measurements (PCRs 13, 14). PCR 11 (kernel boot) is missing on a devel
-  image, because `systemd-pcrlock lock-uki` cannot hash its UKI. A desktop
-  UKI from the same commit is described without error, but the update path
-  has not been measured on a desktop image.
-- The token that actually unlocks is the value-based token systemd-repart
-  creates with `Encrypt=tpm2`. It carries an empty PCR policy, it is created
-  first, and it therefore always wins; the pcrlock token is never consulted
-  while it exists.
-- Consequently the volumes are bound to the TPM, not to the boot state: any
-  kernel that boots on the machine can unseal them, and an OTA never asks
-  for the recovery key for that reason, not because the new UKI was
-  authorised.
-- The sysupdate notify hook cannot rewrite the pcrlock policy's NV index at
-  runtime (`PolicyAuthorizeNV` is refused), so a pending UKI is not
-  authorised before the reboot even where the description works.
-- The smoke assertions for PCR 11 coverage and for no failed units fail on a
-  devel image; the failures are this defect, not environment noise.
-- systemd 262 also measures disk/verity state into NvPCRs, but the
-  definitions are not embedded in the UKI yet, so runtime extension fails
-  (allowlisted in the smoke test); unlocking is unaffected.
-- A recovery key is enrolled by the first-boot wizard.
-- The initrd's systemd-cryptenroll first-boot wizard is disabled with
-  `systemd.firstboot=no`; Operator's wizard owns recovery-key enrollment.
+- LUKS root and swap are tpm2-encrypted at install. On first boot
+  `operator-pcrlock-enroll` enrolls a pcrlock token on both volumes,
+  verifies the binding, and removes the value-based repart token (the
+  keyslot stays; the recovery key is the fallback).
+- Measured in the swtpm VM on 2026-12-05 on a desktop image
+  (`20261205194302`) and a devel image (`20261205195617`): the policy covers
+  the firmware (PCRs 0, 2, 3), the Secure Boot policy (PCR 7), sysext/shim
+  (PCRs 13, 14) and PCR 11 (kernel boot) with four phase values, from
+  enter-initrd through the main runtime.
+- A reboot with no value token left unlocks root in the initrd and swap at
+  runtime through the pcrlock token, with no passphrase prompt. Root and
+  swap carry only `systemd-tpm2` (pcrlock) and `systemd-recovery`.
+- Operator overrides Fedora's `--location=770` (a component cutoff just
+  after 750-enter-initrd) with upstream's default `760-:940-` on the boot
+  make-policy unit, the pcrlock phase service and the sysupdate notify
+  hook, so the policy covers the phases swap is activated in.
+- The first-boot wizard enrolls the recovery key on root and swap; the
+  initrd's systemd-cryptenroll wizard stays disabled
+  (`systemd.firstboot=no`).
+- Still P0 for deployment: a real TPM/firmware run. The VM uses swtpm, so
+  firmware quirks and a real Secure Boot chain are not covered.
+- systemd 262 measures disk/verity state into NvPCRs; the definitions are
+  not embedded in the UKI yet, so the extension fails (allowlisted in the
+  smoke test). Unlocking is unaffected.
 
 ### Boot counting (configured; see docs/boot-counting.md)
 - /etc/kernel/tries = 3, +@l-@d in UKI format, **no** `default` line in

@@ -16,13 +16,15 @@ The flow, and why each step asserts an outcome rather than restating config:
    and leave the system on v1 - the signature no longer covers the bytes.
 4. Restore the manifest and upgrade for real. v2 must land in the inactive A/B
    slot with a fresh 3-try boot counter.
-5. Reboot: v2 must be running and the counter must have been decremented.
-6. Reboot again: the counter decrements again and the system does not roll
-   back.
+5. Reboot: v2 must be running; the entry is either marked good (the
+   counter dropped by systemd-bless-boot) or still counted with the tries
+   reduced.
+6. Reboot again: v2 keeps running and does not roll back.
 7. Remove every value-based TPM2 token from root and swap and reboot once
-   more: the pcrlock token alone must carry the boot. It does today because
-   the devel policy does not cover PCR 11 (see docs/known-issues.md), which
-   is asserted separately as a strict xfail.
+   more: the pcrlock token alone must carry the boot, and the policy must
+   still cover PCR 11 (kernel boot).
+8. Boot a copy of the running UKI whose PCR 11 value the policy does not
+   authorise (one changed kernel argument): root must not unlock from the TPM.
 
 Each boot's journal, console, token inventory and pcrlock policy are kept as
 evidence in `.state/update-output/`; the upgrade is too expensive to re-run
@@ -37,6 +39,7 @@ import os
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import time
 from pathlib import Path
@@ -152,7 +155,12 @@ def _stop(machine: Machine) -> None:
 
 
 def _boot(workdir: Path) -> Machine:
-    """Boot the current build, which the fixture has established is v1."""
+    """Boot the current build, which the fixture has established is v1.
+
+    The console is captured read-only into `vm.log`. mkosi's headless mode
+    discards the console, and an unlock prompt or a systemd-cryptsetup failure
+    on the console is the evidence the negative boot tests assert.
+    """
     key, cert = _generate_ssh_key(workdir)
     log = workdir / "vm.log"
     with log.open("wb") as handle:
@@ -165,7 +173,7 @@ def _boot(workdir: Path) -> Machine:
                 f"--ssh-certificate={cert}",
                 "--vsock=yes",
                 "--register=no",
-                "--console=headless",
+                "--console=read-only",
                 "--machine", MACHINE,
                 *FIRSTBOOT_CREDENTIALS,
             ],
@@ -448,6 +456,7 @@ def _unlock_evidence(
         ]
 
     lines += _uki_evidence(machine, directory, slug)
+    lines += _policy_evidence(machine, directory, slug)
     lines += _attach_probe(machine, directory, slug)
 
     lines += ["", "### journalctl -b, lines on the unlock path"]
@@ -791,11 +800,18 @@ def test_upgrade(upgrade: Upgrade) -> None:
     assert running == v2, (
         f"the reboot did not activate v2 ({v2}):\n" + machine.console()
     )
+    # Boot counting has two documented safe outcomes: systemd-bless-boot
+    # marked the clean boot good and dropped the counter, or the entry is
+    # still counted with one try used. Which one happens depends on the
+    # mark-good chain reaching boot-complete.target, i.e. on the boot being
+    # clean. Either way the entry must have moved off +3-0.
+    blessed = f"Operator_{v2}_{arch}.efi"
     counted = f"Operator_{v2}_{arch}+2-1.efi"
-    assert counted in entries, (
-        f"systemd-boot did not decrement the boot counter ({counted}): "
-        f"{sorted(entries)}"
+    assert blessed in entries or counted in entries, (
+        "the v2 entry is neither marked good (counter dropped) nor "
+        f"decremented ({blessed} or {counted}): {sorted(entries)}"
     )
+    record("", f"v2 entry after first reboot: {'blessed' if blessed in entries else 'counted'}")
 
     # 4. A second reboot keeps counting and does not roll back to v1.
     _reboot(machine)
@@ -805,26 +821,11 @@ def test_upgrade(upgrade: Upgrade) -> None:
     assert running == v2, (
         "the second reboot rolled the system back\n" + machine.console()
     )
-    assert f"Operator_{v2}_{arch}+1-2.efi" in entries, (
-        "the boot counter did not decrement on the second boot: "
-        f"{sorted(entries)}"
+    assert blessed in entries or f"Operator_{v2}_{arch}+1-2.efi" in entries, (
+        "the second boot neither kept the blessed entry nor decremented the "
+        f"counter: {sorted(entries)}"
     )
 
-
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "P0: the devel profile's UKI carries two .profile sections and "
-        "systemd-pcrlock cannot describe it ('Failed to UKI hash PE binary: "
-        "Bad message'), so PCR 11 (kernel boot) is dropped "
-        "from the protection mask on every boot, before and after an update. "
-        "The pcrlock policy therefore binds firmware, Secure Boot policy and "
-        "sysext measurements only: the kernel is not bound, and an updated UKI "
-        "unlocks because PCR 11 is not part of the prediction at all. When "
-        "lock-uki works again this test passes, the strict xfail turns red, "
-        "and docs/known-issues.md plus docs/ota-updates.md must be updated."
-    ),
-)
 def test_pcrlock_policy_covers_the_kernel_after_an_update(upgrade: Upgrade) -> None:
     """The pcrlock policy must still cover PCR 11 on the updated boot.
 
@@ -862,10 +863,9 @@ def test_pcrlock_alone_unlocks_the_updated_uki(upgrade: Upgrade) -> None:
         assert any(_is_pcrlock(token) for token in exported.values()), (
             f"{part} has no pcrlock token; there is no binding to test"
         )
-        assert value[part], (
-            f"{part} has no value-based TPM2 token to remove, so this test no "
-            "longer measures what it says: the bypass is gone or changed shape"
-        )
+        # The enrol removes the value-based tokens on the first boot. If they
+        # are already gone the test starts from its controlled state; any that
+        # remain are removed below.
 
     lines = ["", "## controlled boot: every value-based TPM2 token removed"]
     lines += _policy_evidence(machine, evidence_path.parent, "control")
@@ -883,6 +883,16 @@ def test_pcrlock_alone_unlocks_the_updated_uki(upgrade: Upgrade) -> None:
                 f"could not remove {part} token {token_id}: {removed.stderr}"
             )
     lines += _token_inventory(machine)
+    for part in PARTITIONS:
+        remaining = sorted(
+            token_id
+            for token_id, token in _tokens(machine, part).items()
+            if token.get("type") == "systemd-tpm2" and not _is_pcrlock(token)
+        )
+        assert not remaining, (
+            f"{part} still has value-based TPM tokens {remaining} before the "
+            "controlled boot"
+        )
 
     console_from = machine.log.stat().st_size if machine.log.exists() else 0
     try:
@@ -904,3 +914,220 @@ def test_pcrlock_alone_unlocks_the_updated_uki(upgrade: Upgrade) -> None:
         + "\n".join(prompts)
     )
     assert running == v2, f"the controlled boot rolled back to {running}"
+
+
+def _cmdline_section(data: bytearray) -> tuple[int, int]:
+    """(file offset, raw size) of the .cmdline section of a PE/UKI."""
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    assert data[pe : pe + 4] == b"PE\0\0", "not a PE image"
+    count = struct.unpack_from("<H", data, pe + 6)[0]
+    optional = struct.unpack_from("<H", data, pe + 20)[0]
+    table = pe + 24 + optional
+    for index in range(count):
+        entry = table + index * 40
+        if data[entry : entry + 8].rstrip(b"\0") == b".cmdline":
+            _, _, size, offset = struct.unpack_from("<IIII", data, entry + 8)
+            return offset, size
+    raise AssertionError("the UKI carries no .cmdline section")
+
+
+def _mutate_kernel_argument(source: Path, target: Path) -> None:
+    """Copy a UKI and change one kernel argument so its PCR 11 value moves.
+
+    The command line is measured into PCR 11, so the copy boots (`audit=1` is a
+    valid argument) while no description of the original can authorise it.
+    Deleting the description and rewriting the policy is not an option: the
+    policy's NV index refuses a rewrite once the boot has advanced PCR 11 (see
+    docs/known-issues.md), which is why the negative case changes the kernel.
+    """
+    data = bytearray(source.read_bytes())
+    offset, size = _cmdline_section(data)
+    line = bytes(data[offset : offset + size]).split(b"\0", 1)[0]
+    assert b"audit=0" in line, f"no audit=0 to change in the UKI cmdline: {line!r}"
+    changed = line.replace(b"audit=0", b"audit=1", 1)
+    data[offset : offset + size] = changed + bytes(size - len(changed))
+    target.write_bytes(data)
+
+
+def _sign_uki(source: Path, target: Path) -> None:
+    """Sign a mutated UKI with the image's Secure Boot test key.
+
+    A mutated UKI no longer matches its Authenticode signature, so firmware
+    refuses to load it before the kernel runs and the TPM is never asked.
+    Signing keeps the mutation (the changed PCR 11) while making the image
+    bootable, which is what the negative test needs.
+    """
+    data_root = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
+    keys = data_root / "operator/test-keys"
+    key, cert = keys / "mkosi.key", keys / "mkosi.crt"
+    assert key.is_file() and cert.is_file(), f"no image signing key at {keys}"
+    target.unlink(missing_ok=True)
+    signed = subprocess.run(
+        [
+            "sbsign",
+            "--key",
+            str(key),
+            "--cert",
+            str(cert),
+            "--output",
+            str(target),
+            str(source),
+        ],
+        capture_output=True,
+        text=True,
+        env=CHILD_ENV,
+    )
+    assert signed.returncode == 0, (
+        f"could not sign {source}: {signed.stdout}{signed.stderr}"
+    )
+
+
+def test_pcrlock_refuses_an_undescribed_uki(upgrade: Upgrade) -> None:
+    """A kernel the policy does not authorise must not unlock root.
+
+    The policy authorises exactly the PCR 11 values that a .pcrlock
+    description predicted. A copy of the running UKI with one changed kernel
+    argument, re-signed with the image key so Secure Boot loads it, still
+    boots, but PCR 11 no longer matches the policy, so the pcrlock token
+    cannot unseal. The value-based tokens are removed first: while one exists
+    it carries the boot regardless of PCR 11.
+    """
+    machine = upgrade.machine
+    v2 = upgrade.version_after
+    arch = upgrade.arch
+    workdir = upgrade.directory.parent
+    evidence_path = workdir / "undescribed-uki-evidence.txt"
+    lines = ["## undescribed UKI: the TPM must refuse to unlock root", ""]
+
+    def record(*extra: str) -> None:
+        lines.extend(extra)
+        evidence_path.write_text("\n".join(lines) + "\n")
+
+    for part in PARTITIONS:
+        device = f"/dev/disk/by-partlabel/{part}"
+        exported = _tokens(machine, part)
+        assert any(_is_pcrlock(token) for token in exported.values()), (
+            f"{part} has no pcrlock token; there is no kernel binding to test"
+        )
+        for token_id, token in sorted(exported.items()):
+            if token.get("type") != "systemd-tpm2" or _is_pcrlock(token):
+                continue
+            record(f"{part}: removing value token {token_id} ({_token_kind(token)})")
+            removed = machine.ssh(
+                "cryptsetup", "token", "remove", "--token-id", str(token_id), device
+            )
+            assert removed.returncode == 0, (
+                f"could not remove {part} token {token_id}: {removed.stderr}"
+            )
+    record("", "### LUKS2 tokens after removing the value-based ones")
+    record(*_token_inventory(machine))
+
+    source = workdir / f"Operator_{v2}_x86-64.efi"
+    assert source.is_file(), f"no v2 UKI artifact at {source}"
+    mutant = workdir / f"Operator_{int(v2) + 1}_{arch}+3-0.efi"
+    unsigned = workdir / f"{mutant.name}.unsigned"
+    _mutate_kernel_argument(source, unsigned)
+    _sign_uki(unsigned, mutant)
+    unsigned.unlink()
+    verified = subprocess.run(
+        ["sbverify", "--list", str(mutant)],
+        capture_output=True,
+        text=True,
+        env=CHILD_ENV,
+    )
+    assert verified.returncode == 0, (
+        "the re-signed mutant does not verify under Secure Boot: "
+        f"{verified.stdout}{verified.stderr}"
+    )
+
+    installed = sorted(
+        name for name in _entries(machine) if name.startswith(f"Operator_{v2}_")
+    )
+    assert installed, f"no v2 UKI on the ESP: {sorted(_entries(machine))}"
+    installed_path = f"{UKI_DIR}/{installed[-1]}"
+    mutant_path = f"{UKI_DIR}/{mutant.name}"
+
+    uploaded = subprocess.run(
+        ["uv", "run", "mkosi", "--machine", MACHINE, "ssh", "--", "tee", mutant_path],
+        cwd=ROOT,
+        input=mutant.read_bytes(),
+        capture_output=True,
+        env=CHILD_ENV,
+        timeout=300,
+    )
+    assert uploaded.returncode == 0, (
+        "could not install the mutant UKI on the ESP: "
+        + uploaded.stderr.decode(errors="replace")
+    )
+    record("", f"installed {mutant_path} on the ESP")
+
+    def describe(uki: str, name: str) -> Path:
+        out = f"/run/{name}.pcrlock"
+        described = machine.ssh(
+            "/usr/lib/systemd/systemd-pcrlock", "lock-uki", uki, f"--pcrlock={out}"
+        )
+        assert described.returncode == 0, (
+            f"could not describe {uki}:\n{described.stdout}{described.stderr}"
+        )
+        fetched = machine.ssh("cat", out)
+        assert fetched.returncode == 0, fetched.stderr
+        path = workdir / f"{name}.pcrlock"
+        path.write_text(fetched.stdout)
+        return path
+
+    reference = machine.ssh(
+        "cat", f"/var/lib/pcrlock.d/650-uki.pcrlock.d/{installed[-1]}.pcrlock"
+    )
+    assert reference.returncode == 0, (
+        "the running UKI has no installed .pcrlock description: " + reference.stderr
+    )
+    installed_description = workdir / "installed.pcrlock"
+    installed_description.write_text(reference.stdout)
+    described_now = describe(installed_path, "installed-now")
+    mutated = describe(mutant_path, "mutant")
+
+    def pcr11_records(path: Path) -> list[dict]:
+        payload = json.loads(path.read_text())
+        return [
+            record for record in payload.get("records", []) if record.get("pcr") == 11
+        ]
+
+    installed_records = pcr11_records(installed_description)
+    fresh_records = pcr11_records(described_now)
+    mutant_records = pcr11_records(mutated)
+    record(
+        "",
+        f"installed UKI: {installed_path}",
+        f"mutant UKI: {mutant_path}",
+        f"installed description PCR 11 records: {len(installed_records)}",
+        f"fresh description PCR 11 records: {len(fresh_records)}",
+        f"mutant description PCR 11 records: {len(mutant_records)}",
+    )
+    assert installed_records == fresh_records, (
+        "the installed .pcrlock description does not match the running UKI; "
+        "the policy may not authorise the kernel that is running"
+    )
+    assert mutant_records != installed_records, (
+        "the mutant's PCR 11 description is identical to the installed one: the "
+        "changed kernel argument did not move the measurement"
+    )
+
+    # Nothing describes the mutant, and nothing runs before the initrd unlock,
+    # so the TPM must refuse to unseal the volume key.
+    console_from = machine.log.stat().st_size if machine.log.exists() else 0
+    with pytest.raises(AssertionError):
+        _reboot(machine, timeout=UNLOCK_BOOT_TIMEOUT)
+
+    console = _console_since(machine, console_from)
+    prompts = [line for line in console.splitlines() if PROMPT.search(line)]
+    record(
+        "",
+        f"the boot did not come back within {UNLOCK_BOOT_TIMEOUT}s (expected)",
+        "",
+        "### prompts seen on the console",
+        *(prompts or ["none"]),
+    )
+    assert prompts, (
+        "root stayed locked, but the console shows no unlock prompt; it may have "
+        "failed for a reason other than the TPM refusing\n" + console
+    )

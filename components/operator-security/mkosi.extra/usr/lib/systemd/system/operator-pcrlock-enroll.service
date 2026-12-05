@@ -3,10 +3,15 @@
 [Unit]
 Description=Re-bind LUKS volumes with TPM pcrlock policy
 Documentation=man:systemd-pcrlock(8)
-DefaultDependencies=no
-After=systemd-pcrlock-make-policy.service
+# The recovery key must exist before the value-based token is dropped, or a
+# broken pcrlock policy would leave the machine with no way in. The first-boot
+# wizard enrolls it and only completes late in sysinit, so this unit runs at
+# multi-user. Ordering it after the wizard while also being part of
+# sysinit.target is an ordering cycle, and systemd breaks the cycle by
+# deleting this job, which leaves the value tokens in place forever.
+After=operator-firstboot.service systemd-pcrlock-make-policy.service
 Wants=systemd-pcrlock-make-policy.service
-Before=sysinit.target shutdown.target
+Before=multi-user.target
 ConditionSecurity=measured-uki
 # Retry until it succeeds rather than only on the first boot. A transient
 # failure (TPM busy, pcrlock policy not yet written) must not leave the
@@ -19,4 +24,4 @@ RemainAfterExit=yes
 ExecStart=/usr/lib/operator/operator-pcrlock-enroll.sh
 
 [Install]
-WantedBy=sysinit.target
+WantedBy=multi-user.target

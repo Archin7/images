@@ -105,17 +105,21 @@ first-boot machinery without affecting Operator's wizard.
 ## Pcrlock enrol falsely reports a missing token (fixed)
 
 **Symptom**: `operator-pcrlock-enroll.service` fails with "Operator-root has
-no pcrlock-bound token after enrollment", even though `cryptsetup luksDump`
-shows `tpm2-pcrlock: true`.
+no pcrlock-bound token after enrollment" right after enrolling one, even
+though `cryptsetup token export` shows `tpm2_pcrlock: true`.
 
-**Root cause**: cryptsetup 2.8 (Fedora 45) writes `luksDump` output to
-**stderr**, not stdout. The script captured stdout with a plain `$(...)`, so
-its success grep saw an empty string.
+**Root cause**: cryptsetup 2.8 splits `luksDump` between two streams: the
+header and the token id list go to stdout, the per-token detail lines to
+stderr. Merging them with `2>&1` interleaves the streams (stdout is
+block-buffered), so the Tokens block ended after the first token and the
+re-enumeration saw no pcrlock token. The earlier "capture stderr too" fix
+was wrong for the same reason.
 
-**Fix**: capture stderr too (`cryptsetup luksDump "$dev" 2>&1`) before
-grepping for the token.
+**Fix**: capture stdout and stderr separately and concatenate them in that
+order before parsing, so the Tokens block stays contiguous. Measured on a
+desktop image: `2>&1` found token 0 only; stdout+stderr found all three.
 
-## The token that unlocks root carries no PCR policy (open)
+## The token that unlocks root carries no PCR policy (fixed)
 
 **Symptom**: the first boot of an updated system unlocks root without a
 prompt, and a debug re-attach shows libcryptsetup choosing the first token
@@ -128,80 +132,93 @@ and unsealing with an empty policy:
 `Encrypt=tpm2` without a PCR mask, so systemd-repart seals the volume key to
 the TPM's storage root key with an empty policy; the exported token carries
 `"tpm2-pcrs": []` and an all-zero policy hash. That token is created first,
-so it is tried first. `operator-pcrlock-enroll.service` adds a pcrlock token
-afterwards, but it is never consulted while the value-based token exists.
+so it is tried first. The pcrlock token added later was never consulted
+while it existed.
 
-**Impact**: the volumes are bound to the TPM, not to any boot measurement.
-Any kernel that boots on the machine can unseal them, which is why an OTA
-never asks for the recovery key. The pcrlock binding is bypassed in practice
-even where it would work.
+**Fix**: the enrol now removes the value-based token by id (leaving its
+keyslot in place) on root and swap, after checking that the pcrlock token
+carries the NV policy and a real policy hash and that a recovery token
+exists. Measured on desktop `20261205194302` and devel `20261205195617`:
+both volumes carry only `systemd-tpm2` (pcrlock) and `systemd-recovery`, and
+a reboot with no value token unlocks root in the initrd and swap at runtime
+with no prompt.
 
-**Fix** (open): bind the repart token to PCRs, or remove it once the pcrlock
-token can carry a kernel update (next entries). Tracked in `TODO`.
+The runtime `cryptsetup open --test-passphrase --token-only` check cannot be
+the proof: at multi-user the policy no longer matches the current PCR state,
+so `PolicyAuthorizeNV` refuses with `EREMCHG` even for a correct token. The
+boot is the proof.
 
-## systemd-pcrlock cannot describe the devel profile's UKI (open)
+## Pcrlock enrol never ran (ordering cycle, fixed)
 
-**Symptom**: with `Profiles=devel`, the profile `make test-update` requires,
-`operator-pcrlock-lock-uki.service` fails on every measured boot, before and
-after an update:
+**Symptom**: the marker was never written, the unit was inactive with
+`ConditionResult=no`, and both volumes kept their value-based token.
+
+**Root cause**: the unit was ordered after `operator-firstboot.service`
+(the recovery keys must exist first) while still `Before=sysinit.target`.
+The wizard itself only completes late in sysinit, so systemd found an
+ordering cycle and deleted the job:
+
+    sysinit.target: Job operator-pcrlock-enroll.service/start deleted to
+    break ordering cycle starting with sysinit.target/start
+
+**Fix**: run the unit at multi-user (`After=operator-firstboot.service`,
+`Before=multi-user.target`, `WantedBy=multi-user.target`). Dropping the
+value token does not have to happen inside sysinit; it has to happen once
+per boot, and the marker keeps it idempotent.
+
+## Pcrlock enrol left an orphaned token (fixed)
+
+**Symptom**: after removing root's value token the post-check fails with
+"... still has a value-based token (keyslot no)".
+
+**Root cause**: `cryptsetup luksKillSlot` deletes the keyslot but leaves its
+token behind with `"keyslots":[]`. The row parser used a tab as the field
+separator, and tab is IFS whitespace, so the empty keyslot field collapsed
+and the following fields shifted by one.
+
+**Fix**: remove the token itself (`cryptsetup token remove --token-id`),
+parse rows with a non-whitespace separator (`|`), and skip rows without a
+keyslot.
+
+## systemd-pcrlock cannot describe the devel profile's UKI (fixed)
+
+**Symptom**: with `Profiles=devel`, `operator-pcrlock-lock-uki.service`
+failed on every measured boot:
 
     systemd-pcrlock[…]: Failed to UKI hash PE binary: Bad message
 
-`systemd-pcrlock` then drops PCR 11 ("PCR 11 (kernel-boot) event log contains
-unrecognized measurements") and the policy covers PCRs 0, 2, 3, 7, 13 and 14
-only. The same `.efi` is rejected by the host's own `systemd-pcrlock`, so it
-is the UKI that cannot be hashed, not the ESP or the swtpm.
+PCR 11 was dropped and the policy covered PCRs 0, 2, 3, 7, 13 and 14 only.
 
-**Root cause**: the devel profile adds a second UKI profile
-(`mkosi.uki-profiles/99-debug.conf`), so the UKI carries two `.profile`
-sections. A desktop UKI from the same commit has none and is described
-without error (`systemd-pcrlock lock-uki` succeeds on the host), so the extra
-`.profile` sections are the difference to chase; the rejection is in
-systemd's UKI hashing path, not in the image (the UKI boots).
+**Root cause**: the devel profile added a second UKI profile
+(`mkosi.uki-profiles/99-debug.conf`), so the UKI carried two `.profile`
+sections, which systemd's UKI hashing path rejects.
 
-**Impact**: on a devel image PCR 11 is absent from the policy, so the pcrlock
-token does not bind the kernel at all; an updated UKI unlocks because its
-PCR 11 value is never predicted. Production images are expected to cover
-PCR 11; the next entry describes what an update does there. Because of the
-entry above, the pcrlock token is not even the one that unlocks.
+**Fix**: the debug UKI profile moved to its own `debug` profile
+(`mkosi.profiles/debug`). A devel UKI now carries one `.profile` and is
+described; measured on devel `20261205195617`, the policy's PCR 11 has four
+values and `make test` is green (the four failing smoke assertions are
+gone).
 
-**Fix**: make `lock-uki` accept a UKI with more than one profile, or stop
-embedding a second profile in the devel build. `tests/test_update.py`
-asserts the coverage as a strict xfail, so it turns red when this is fixed.
+## Pcrlock policy cannot be recomputed at runtime (fixed by the location override)
 
-## Pcrlock policy cannot be recomputed at runtime (open)
+**Symptom**: a runtime `systemd-pcrlock make-policy --location=770` and the
+sysupdate notify hook failed with "Failed to submit AuthorizeNV policy:
+Remote address changed" (`EREMCHG`) as soon as the prediction changed; a
+runtime `cryptsetup open --token-only` failed the same way.
 
-**Symptom**: `systemd-sysupdate-notify-pcrlock@.service`, and a manual
-`systemd-pcrlock make-policy --location=770`, fail with `Failed to submit
-AuthorizeNV policy: Remote address changed` (`EREMCHG`) as soon as the
-freshly described UKIs change the prediction, and the policy file is left
-untouched. The description directory *is* refreshed first: the ExecStartPre
-drop-in does its job.
+**Root cause**: `--location` is not an NV index or a phase selector. It is a
+component-name cutoff for the prediction, and Fedora's units pass `770`,
+which stops just after `750-enter-initrd`. The policy therefore held only
+the initrd PCR 11 value. By the time swap is activated (after switch-root)
+PCR 11 has advanced, `PolicyAuthorizeNV` cannot match the stored policy, and
+the rewrite or unseal is refused. The NV index itself is fine.
 
-**Root cause**: the policy lives in a TPM2 NV index whose auth policy is the
-PCR policy stored when the index was created. `PolicyAuthorizeNV` only
-permits a rewrite when the current PCRs satisfy that stored policy. The
-policy is built during boot, when PCR 11 holds the pre-initrd value that the
-initrd later unseals with; by the time sysupdate runs, PCR 11 has been
-extended by the boot phases and no longer matches, so the TPM refuses.
-`EREMCHG` is systemd's mapping of "submitted policy does not match the NV
-index stored policy" (see `src/shared/tpm2-util.c`).
-
-**Impact**: the notify hook cannot authorise a pending UKI before the
-reboot. On the devel image (`make test-update`) it does not even reach the
-submission: `lock-uki` fails (entry above), PCR 11 drops out of the
-prediction, and `make-policy` reports "Prediction is identical to current
-policy, skipping update". On a production image, where the UKI is described,
-the prediction does change and the submission is refused; that was measured
-by adding a second UKI to the ESP and calling the notify socket, not yet in a
-full OTA. In both cases the updated system boots without a recovery-key
-prompt, because the empty-policy token from the first entry is tried first
-and unlocks it.
-
-**Fix**: none yet. Recomputing the policy while the running PCR state is
-still authorised is the open question (early boot, or before the pcrphase
-units run); tracked in `TODO`.
-
+**Fix**: override Fedora's cutoff with upstream's default range,
+`--location=760-:940-`, on the boot make-policy unit, the pcrlock phase
+service and the sysupdate notify hook. Measured: the policy's PCR 11 went
+from one value to four (enter-initrd through the main runtime), root still
+unlocks in the initrd, and swap unlocks at runtime through the pcrlock
+token with no prompt.
 ## "Could not extend NvPCR" at boot (known, harmless)
 
 **Symptom**: `journalctl -p err` shows `systemd-cryptsetup[…]: Could not
