@@ -320,12 +320,16 @@ require_fresh_image() {
     img="$(find mkosi.output -maxdepth 1 -name 'Operator_*_x86-64.raw' -printf '%T@ %p\n' |
         sort -n | tail -1 | cut -d' ' -f2-)"
     [ -n "$img" ] || die "no image in mkosi.output; run 'make build' first"
-    # Compare against the build inputs only: editing a test or a doc does not
-    # make the image stale, changing anything mkosi consumes does.
+    # Compare against the build inputs only: editing a test, a doc or the
+    # release/test tooling (iso-test, install-test, release, sign-image) does not
+    # make the image stale; changing anything mkosi consumes, or a tool the
+    # build invokes (build-rpm, build-sysext), does. tools/lib.sh is deliberately
+    # excluded: it implements this check itself, so listing it would make every
+    # edit here invalidate the image it is about to test.
     newest="$(git ls-files -z -c -o --exclude-standard -- Makefile components \
         mkosi.conf mkosi.bump mkosi.clean mkosi.finalize mkosi.initrd.conf \
         mkosi.postinst.chroot mkosi.postinst.initrd.chroot mkosi.repart \
-        mkosi.sysupdate tools sysexts |
+        mkosi.sysupdate sysexts tools/build-rpm tools/build-sysext |
         xargs -0 stat -c '%Y' 2>/dev/null | sort -n | tail -1)"
     stamp="$(stat -c '%Y' "$img")"
     if [ -n "$newest" ] && [ "$stamp" -lt "$newest" ]; then
