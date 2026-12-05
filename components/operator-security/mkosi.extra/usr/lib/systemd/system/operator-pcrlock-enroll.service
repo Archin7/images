@@ -4,8 +4,11 @@
 Description=Re-bind LUKS volumes with TPM pcrlock policy
 Documentation=man:systemd-pcrlock(8)
 DefaultDependencies=no
-After=systemd-pcrlock-make-policy.service
+After=systemd-pcrlock-make-policy.service operator-firstboot.service
 Wants=systemd-pcrlock-make-policy.service
+# The recovery key must exist before the value-based token is dropped, or a
+# broken pcrlock policy would leave the machine with no way in. The first-boot
+# wizard enrolls it; this ordering only applies when the wizard runs.
 Before=sysinit.target shutdown.target
 ConditionSecurity=measured-uki
 # Retry until it succeeds rather than only on the first boot. A transient
