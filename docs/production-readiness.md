@@ -15,8 +15,19 @@
   describing the UKI that is installed. `operator-pcrlock-lock-uki` runs ahead
   of `make-policy` on every measured boot, asks `systemd-pcrlock lock-uki`
   which sections each image on the ESP measures, and writes the result to
-  `/var/lib/pcrlock.d`; the sysupdate notify hook runs the same description
-  before an update reboots
+  `/var/lib/pcrlock.d`
+- The mechanism has teeth and is tested: with the description removed,
+  `systemd-pcrlock` reports the kernel-boot event log records as unrecognised
+  and drops PCR 11, and `test_pcrlock_policy_bound` fails on exactly that
+  (verified in the swtpm VM). The suite also asserts that every UKI on the ESP
+  has a description matching a fresh one generated from the file
+  (`test_pcrlock_describes_installed_uki`)
+- The sysupdate notify hook re-describes the ESP (verified by adding a second
+  UKI and triggering the notify socket), but its `make-policy` step fails at
+  runtime: the NV index's `PolicyAuthorizeNV` auth only accepts the PCR state
+  the index was written with, which is the pre-initrd PCR 11, and the running
+  system's PCR 11 has moved on. So a pending UKI is not authorised before the
+  reboot; see `docs/known-issues.md` and `TODO`
 - systemd 262 also measures disk/verity state into NvPCRs, but the
   definitions are not embedded in the UKI yet, so runtime extension fails
   (allowlisted in the smoke test); unlocking is unaffected

@@ -200,6 +200,7 @@ lint:
 >     updates/genkey.sh \
 >     components/operator-desktop/mkosi.extra/usr/lib/operator/operator-install-default-flatpaks.sh \
 >     components/operator-security/mkosi.extra/usr/lib/operator/operator-pcrlock-enroll.sh \
+	components/operator-security/mkosi.extra/usr/lib/operator/operator-pcrlock-lock-uki.sh \
 >     mkosi.profiles/live/mkosi.extra/usr/bin/operator-install \
 >     mkosi.profiles/live/mkosi.extra/usr/bin/operator-live-setup
 
