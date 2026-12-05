@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Boot the Operator live installer ISO from a virtual CD-ROM drive.
+#
+#   make iso-test [ISO=mkosi.output/Operator-Live_*.iso] [ISO_TEST_TIMEOUT=300]
+#
+# The medium is EFI-only (UKI, no grub), so it needs OVMF firmware; a
+# SeaBIOS boot of a CD has nothing to run. The image is attached with
+# -cdrom, not as a disk, so this exercises the El Torito path: OVMF reads
+# the ISO 9660 volume descriptor, follows the boot catalog to the EFI image
+# (the live image's ESP), boots the UKI, and the live session must reach its
+# console. The serial log is kept in .state/ for inspection.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+. ./tools/lib.sh
+
+iso=""
+timeout_s="${ISO_TEST_TIMEOUT:-300}"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --iso) iso="$2"; shift 2 ;;
+        --timeout) timeout_s="$2"; shift 2 ;;
+        -h | --help)
+            awk 'NR <= 2 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
+            exit 0
+            ;;
+        *) die "unknown argument: $1" ;;
+    esac
+done
+
+require_cmd qemu-system-x86_64
+
+if [ -z "$iso" ]; then
+    iso="$(find mkosi.output -maxdepth 1 -name 'Operator-Live_*.iso' \
+        -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2-)"
+fi
+[ -n "$iso" ] || die "no Operator-Live_*.iso in mkosi.output (run make iso)"
+[ -f "$iso" ] || die "no such ISO: $iso"
+
+firmware="${OVMF_CODE:-/usr/share/edk2/ovmf/OVMF_CODE.fd}"
+vars_src="${OVMF_VARS:-/usr/share/edk2/ovmf/OVMF_VARS.fd}"
+[ -f "$firmware" ] || die "OVMF firmware not found at $firmware (set OVMF_CODE)"
+[ -f "$vars_src" ] || die "OVMF variables template not found at $vars_src (set OVMF_VARS)"
+
+state="$(state_dir)"
+vars="$state/iso-test-vars.fd"
+log="$state/iso-test-serial.log"
+[ -f "$vars" ] || cp "$vars_src" "$vars"
+: >"$log"
+
+qemu=(qemu-system-x86_64
+    -name operator-iso-test
+    -machine q35
+    -m "${ISO_TEST_MEM:-4096}"
+    -smp "${ISO_TEST_CPUS:-4}"
+    -drive "if=pflash,format=raw,readonly=on,file=$firmware"
+    -drive "if=pflash,format=raw,file=$vars"
+    -cdrom "$iso"
+    -boot "order=d,menu=off"
+    -display none
+    -serial "file:$log"
+    -monitor none
+    -no-reboot)
+
+note "booting $(basename "$iso") from CD-ROM for up to ${timeout_s}s"
+printf '  %s\n' "${qemu[*]}"
+
+# The live session never exits on its own, so stop the VM as soon as the
+# evidence is in the serial log instead of waiting for qemu to exit.
+set +e
+timeout "$timeout_s" "${qemu[@]}" &
+qemu_pid=$!
+set -e
+deadline=$((SECONDS + timeout_s))
+while [ "$SECONDS" -lt "$deadline" ]; do
+    if grep -q 'UEFI QEMU DVD-ROM' "$log" 2>/dev/null &&
+        grep -qiE 'operator-live-setup|\[live@|login:' "$log" 2>/dev/null; then
+        break
+    fi
+    kill -0 "$qemu_pid" 2>/dev/null || break
+    sleep 2
+done
+kill "$qemu_pid" 2>/dev/null || true
+wait "$qemu_pid" 2>/dev/null || true
+
+# Evidence that the boot came from the optical drive, not from a disk.
+grep -q 'UEFI QEMU DVD-ROM' "$log" ||
+    die "the firmware never booted the CD-ROM drive; see $log"
+
+# Evidence that the live session, not just the firmware, came up.
+if grep -qiE 'operator-live-setup|\[live@|login:' "$log"; then
+    note "live session reached the console (evidence in $log)"
+else
+    die "the live session did not reach its console within ${timeout_s}s; see $log"
+fi
+
+cat <<EOF
+
+Booted from CD-ROM: $iso
+Serial log: $log
+EOF

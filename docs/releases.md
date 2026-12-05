@@ -90,6 +90,14 @@ system never boots under `usr=signed` — is now a hard build error rather than
 a silent shipping bug. `--payload` is what lets the build host reuse the
 signed artifact instead of overwriting it with a fresh unsigned build.
 
+`make iso` builds the same live content as an ISO 9660/El Torito medium in
+`mkosi.output/cd/` and publishes it as
+`mkosi.output/Operator-Live_<version>_x86-64.iso`. It is a separate build
+from the USB `.raw` (2048-byte sectors), so sign it on its own:
+`make sign KIND=live DIR=mkosi.output/cd`. The optical path currently stops
+inside the initrd before the live session starts; see
+[live-install.md](live-install.md#cddvd-medium-iso-9660).
+
 ## What is still not wired up
 
 - **Automation.** Nothing schedules builds or signing, and the smoke tests

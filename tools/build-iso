@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Build the Operator live installer as a CD/DVD-bootable ISO 9660 medium.
+#
+#   make iso [PAYLOAD=prod.raw] [mkosi args...]
+#   tools/build-iso [--payload PROD.raw] [--from LIVE.raw]
+#
+# The medium is the live installer: stage 1 and 2 are `make live`
+# (tools/build-live). That builds (or reuses, with --payload) a signed
+# production image, bakes it in as /usr/install/operator.raw, and builds the
+# `live` profile. This tool adds the `live-iso` profile, which keeps the
+# content identical but builds the image with 2048-byte sectors: a CD-ROM
+# block device reports 2048-byte logical sectors and the kernel reads the
+# GPT at LBA 1 in those units, so a 512-byte-sector image has no visible
+# partitions on an optical medium and its usr partition cannot be dissected.
+#
+# The live profile sets ElTorito=yes, so systemd-repart (>= 261) also writes
+# an ISO 9660 volume descriptor and an El Torito boot catalog whose EFI entry
+# points at the image's ESP. The ISO 9660 filesystem itself is a small
+# descriptor stub; the content lives in the GPT partitions.
+#
+# The CD variant is built into mkosi.output/cd; this tool publishes it as
+# mkosi.output/Operator-Live_<version>_<arch>.iso (a hardlink when the
+# filesystem allows) after checking that it really is ISO 9660 with an El
+# Torito boot record. The USB medium stays the 512-byte `live` .raw.
+#
+# --from skips the build and only publishes/verifies an existing live image.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+. ./tools/lib.sh
+
+payload=""
+from=""
+mkosi_args=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --payload) payload="$2"; shift 2 ;;
+        --from) from="$2"; shift 2 ;;
+        -h | --help)
+            awk 'NR <= 2 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
+            exit 0
+            ;;
+        *) mkosi_args+=("$1"); shift ;;
+    esac
+done
+
+require_cmd file
+require_cmd blkid
+require_cmd xorriso
+
+# check_medium IMAGE: the artifact must be ISO 9660 with an El Torito boot
+# record whose EFI entry is present.
+check_medium() {
+    local img="$1" desc pvd
+    [ -s "$img" ] || die "no image at $img"
+    desc="$(file -b "$img")"
+    case "$desc" in
+        *"ISO 9660"*) : ;;
+        *) die "$img is not ISO 9660 (file: $desc)" ;;
+    esac
+    blkid_out="$(blkid -p -o export "$img" 2>/dev/null || true)"
+    grep -qE '^TYPE="?iso9660"?$' <<<"$blkid_out" ||
+        die "$img: blkid does not report TYPE=iso9660"
+    pvd="$(xorriso -indev "$img" -pvd_info 2>&1)"
+    grep -q 'Boot record  *: El Torito' <<<"$pvd" ||
+        die "$img has no El Torito boot record"
+    grep -q 'Found hidden El-Torito image for EFI' <<<"$pvd" ||
+        die "$img has an El Torito record but no EFI boot image"
+    echo "  => $desc"
+    grep -E '^(Volume Id|Boot record)' <<<"$pvd" | sed 's/  */ /g; s/^/  => /'
+}
+
+if [ -n "$from" ]; then
+    [ -f "$from" ] || die "no such live image: $from"
+    live="$from"
+else
+    build_args=(--profile=live-iso)
+    [ -n "$payload" ] && build_args+=(--payload "$payload")
+    "$PWD/tools/build-live" "${build_args[@]}" "${mkosi_args[@]}"
+    live="$(find mkosi.output/cd -maxdepth 1 -name 'Operator-Live_*_x86-64.raw' \
+        -type f -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-)"
+    [ -n "$live" ] || die "no Operator-Live_*_x86-64.raw produced in mkosi.output/cd"
+fi
+
+case "$live" in
+    *.raw) iso="mkosi.output/$(basename "${live%.raw}").iso" ;;
+    *) die "$live is not an Operator-Live .raw image" ;;
+esac
+
+note "checking the live image carries ISO 9660 + El Torito"
+check_medium "$live"
+
+# Publish under the .iso name. A hardlink keeps one copy of the bytes and,
+# because signing rewrites the .raw in place, keeps a signed .iso signed.
+rm -f "$iso"
+if ln "$live" "$iso" 2>/dev/null; then
+    how="hardlink"
+else
+    cp --reflink=auto "$live" "$iso"
+    how="copy"
+fi
+
+check_medium "$iso" >/dev/null
+note "published $(basename "$iso") ($how, $(du -h "$iso" | cut -f1))"
+
+cat <<EOF
+
+ISO 9660 medium: $iso
+Boot it from a CD-ROM drive with: make iso-test
+EOF

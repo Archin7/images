@@ -123,8 +123,10 @@ Worktrees section in `AGENTS.md`.
 |---------|-------------|
 | `make build` | Build the image (`uv run mkosi -B -f`); `PROFILES=a,b` overrides `mkosi.local.conf` |
 | `make live` | Build the production image and the live installer (`Operator-Live`) |
+| `make iso` | Build the live installer as a CD/DVD ISO 9660 medium |
 | `make sign KIND=live` | Sign a built `unsigned` image on the signing host (see `docs/releases.md`) |
 | `make install-test` | Boot the live image in a two-disk VM to test `operator-install` |
+| `make iso-test` | Boot the live ISO from a virtual CD-ROM drive (OVMF) |
 | `make distclean` | Clean everything; `SHARED=yes` also drops the shared package cache |
 | `make vm` | Boot via serial console |
 | `make vnc` | Boot with VNC on this worktree's port (`-vga virtio`) |
