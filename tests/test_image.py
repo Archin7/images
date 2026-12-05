@@ -1,24 +1,31 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-
 """Image-level smoke tests.
 
 These share a single ephemeral first boot of the built image (see
 tests/conftest.py) and assert against its state. They cover the highest-risk
-path in the project — first boot, which runs systemd-repart (LUKS+TPM2
-root/swap), the operator-firstboot wizard and every enabled service. A
-single booted image catches missing etc.conf entries, broken PAM/sudoers,
-bad service enablement and broken tmpfiles rules in one go.
+path in the project - first boot, which runs systemd-repart (LUKS+TPM2
+root/swap), the operator-firstboot wizard and every enabled service.
+
+Each test asserts a mechanism (a service is active, a credential was applied,
+a password verifies, a token is bound), not that a file exists or that the
+configuration which produced it is still spelled the same way.
 """
 
 from __future__ import annotations
 
+import ctypes
+import json
 import re
 
 import pytest
 
+from smokeenv import ADMIN_PASSWORD, ADMIN_USER, HOSTNAME
+
 # Journal/service failures that are expected on a clean first boot. Anything
-# else matching the checks below is a test failure.
-ALLOWLIST = [
+# else matching the checks below is a test failure. Keep every pattern
+# anchored to the message a real boot produces: a bare unit or module name
+# swallows unrelated failures in the same subsystem.
+JOURNAL_ALLOW = [
     # abrt is pulled in but fails to start in the VM (and on headless systems
     # without the full ABRT stack configured).
     re.compile(r"abrtd\.service"),
@@ -49,6 +56,16 @@ ALLOWLIST = [
     re.compile(r"vdpa\.ko\.xz"),
 ]
 
+# Units that may legitimately be failed in the smoke VM. This is a unit-name
+# set, not a regex list: the journal allowlist must not silently excuse a
+# failed unit.
+FAILED_UNIT_ALLOW = {"abrtd.service"}
+
+# Shipped by the desktop component only. Presence means the image claims to be
+# desktop-family, so systemd-homed must be enabled and active; absence means a
+# base image where the homed tests do not apply.
+DESKTOP_PRESET = "/usr/lib/systemd/system-preset/05-operator-desktop.preset"
+
 pytestmark = pytest.mark.image
 
 
@@ -56,22 +73,65 @@ def _unexpected(lines: list[str]) -> list[str]:
     return [
         line
         for line in lines
-        if line.strip() and not any(pattern.search(line) for pattern in ALLOWLIST)
+        if line.strip() and not any(pattern.search(line) for pattern in JOURNAL_ALLOW)
     ]
+
+
+def _is_desktop_image(machine) -> bool:
+    return machine.ssh("test", "-f", DESKTOP_PRESET).returncode == 0
 
 
 def test_no_unexpected_error_priority_entries(machine) -> None:
     result = machine.ssh("journalctl", "--boot", "--priority=err", "--no-pager")
+    assert result.returncode == 0, f"journalctl failed: {result.stderr}"
     unexpected = _unexpected(result.stdout.splitlines())
     assert not unexpected, (
         "unexpected err-priority journal entries:\n" + "\n".join(unexpected)
     )
 
 
+def test_no_failed_units(machine) -> None:
+    result = machine.ssh("systemctl", "--failed", "--no-legend", "--plain")
+    assert result.returncode == 0, f"systemctl --failed failed: {result.stderr}"
+    units = [line.split()[0] for line in result.stdout.splitlines() if line.strip()]
+    unexpected = [unit for unit in units if unit not in FAILED_UNIT_ALLOW]
+    assert not unexpected, "failed systemd units:\n" + "\n".join(unexpected)
+
+
 def test_admin_user_created(machine) -> None:
-    result = machine.ssh("getent", "passwd", "smoke")
-    assert result.returncode == 0, f"getent failed: {result.stdout}\n{result.stderr}"
-    assert "smoke:" in result.stdout
+    """The wizard created a usable admin account, not just a passwd entry."""
+    result = machine.ssh("getent", "passwd", ADMIN_USER)
+    assert result.returncode == 0, (
+        f"getent passwd {ADMIN_USER} failed: {result.stdout}\n{result.stderr}"
+    )
+    fields = result.stdout.strip().split(":")
+    assert len(fields) == 7, f"malformed passwd entry: {result.stdout!r}"
+    uid = int(fields[2])
+    # systemd-homed allocates from its own range (60 000+), so "not a system
+    # account" is the property to assert, not the classic 1000-59999 band.
+    assert uid >= 1000 and uid != 65534, f"{ADMIN_USER} has an implausible uid: {uid}"
+    home = fields[5]
+    assert home == f"/home/{ADMIN_USER}", f"unexpected home directory: {home}"
+    exists = machine.ssh("test", "-d", home)
+    assert exists.returncode == 0, (
+        f"{home} does not exist (homed home inactive or never created)"
+    )
+
+    groups = machine.ssh("id", "-nG", ADMIN_USER)
+    assert groups.returncode == 0, groups.stderr
+    assert "wheel" in groups.stdout.split(), (
+        f"{ADMIN_USER} is not in wheel: {groups.stdout}"
+    )
+
+    # The sudoers rule is what makes the account an admin. `sudo -l -U` reads
+    # it as root, so it needs no password and no TTY.
+    sudo = machine.ssh("sudo", "-l", "-U", ADMIN_USER)
+    assert sudo.returncode == 0, (
+        f"sudo -l -U {ADMIN_USER} failed: {sudo.stdout}\n{sudo.stderr}"
+    )
+    assert "may run the following" in sudo.stdout, (
+        f"{ADMIN_USER} has no sudo privileges:\n{sudo.stdout}"
+    )
 
 
 def test_hostname_from_credential(machine) -> None:
@@ -84,21 +144,37 @@ def test_hostname_from_credential(machine) -> None:
     """
     result = machine.ssh("hostnamectl", "--static")
     assert result.returncode == 0, f"hostnamectl failed: {result.stdout}\n{result.stderr}"
-    assert result.stdout.strip() == "operator-smoke"
+    assert result.stdout.strip() == HOSTNAME
 
     result = machine.ssh("cat", "/etc/hostname")
     assert result.returncode == 0, f"cat /etc/hostname failed: {result.stdout}\n{result.stderr}"
-    assert result.stdout.strip() == "operator-smoke"
+    assert result.stdout.strip() == HOSTNAME
 
+    # The control: the baked-in default is still the placeholder, so the
+    # assertion above proves the credential changed it rather than the image
+    # shipping the test hostname.
     result = machine.ssh("grep", "DEFAULT_HOSTNAME", "/usr/lib/os-release")
     assert result.returncode == 0, f"os-release DEFAULT_HOSTNAME missing: {result.stdout}\n{result.stderr}"
     assert "operator-????-????" in result.stdout
 
 
-def test_no_failed_units(machine) -> None:
-    result = machine.ssh("systemctl", "--failed", "--no-legend", "--plain")
-    unexpected = _unexpected(result.stdout.splitlines())
-    assert not unexpected, "failed systemd units:\n" + "\n".join(unexpected)
+def test_firstboot_settings_applied(machine) -> None:
+    """Every firstboot credential was applied, not only the hostname."""
+    locale = machine.ssh("cat", "/etc/locale.conf")
+    assert locale.returncode == 0, f"locale.conf missing: {locale.stderr}"
+    assert locale.stdout.strip() == "LANG=C", f"locale.conf: {locale.stdout!r}"
+
+    keymap = machine.ssh("cat", "/etc/vconsole.conf")
+    assert keymap.returncode == 0, f"vconsole.conf missing: {keymap.stderr}"
+    assert keymap.stdout.strip() == "KEYMAP=us", f"vconsole.conf: {keymap.stdout!r}"
+
+    localtime = machine.ssh("readlink", "/etc/localtime")
+    assert localtime.returncode == 0, (
+        f"/etc/localtime is not a symlink: {localtime.stderr}"
+    )
+    assert localtime.stdout.strip() == "/usr/share/zoneinfo/UTC", (
+        f"/etc/localtime -> {localtime.stdout!r}"
+    )
 
 
 def test_sysupdate_timer_enabled(machine) -> None:
@@ -151,23 +227,13 @@ def test_extctl_build_packages_image(machine) -> None:
     )
 
 
-def test_extctl_keygen_sign_install(machine) -> None:
+def test_extctl_keygen_sign_install(machine, extctl_trust_store) -> None:
     """The docker-like happy path: keygen once, then flag-free sign/install."""
     result = machine.ssh(
         "sh", "-c",
-        "set -e && "
-        "cd /tmp && "
-        # Start clean: extctl keygen refuses to clobber an existing /etc/extctl
-        # (regenerating would break already-installed extensions), and a stale
-        # signed extension in /var/lib/extensions would fail verification
-        # against the fresh trust store and block every subsequent merge.
-        # This boot is shared with other extctl tests.
+        "set -e && cd /tmp && "
         "extctl remove smoke-app 2>/dev/null || true; "
         "extctl remove smoke-rm 2>/dev/null || true; "
-        "rm -rf /etc/extctl /etc/verity.d/sysext.crt && "
-        "extctl keygen && "
-        "test -f /etc/extctl/sysext.key && "
-        "test -f /etc/verity.d/sysext.crt && "
         "extctl init smoke-app && "
         "printf '#!/bin/sh\\necho smoke\\n' > smoke-app/usr/bin/smoke-app && "
         "chmod +x smoke-app/usr/bin/smoke-app && "
@@ -177,24 +243,18 @@ def test_extctl_keygen_sign_install(machine) -> None:
         "test \"$(/usr/bin/smoke-app)\" = smoke",
     )
     assert result.returncode == 0, (
-        "extctl keygen->init->build->sign->install did not succeed:\n"
+        "extctl init->build->sign->install did not succeed:\n"
         f"{result.stdout}\n{result.stderr}"
     )
 
 
-def test_extctl_ls_and_remove(machine) -> None:
+def test_extctl_ls_and_remove(machine, extctl_trust_store) -> None:
     """ls lists installs + merge state; remove tears one down; dry-run previews."""
     result = machine.ssh(
         "sh", "-c",
-        "set -e && "
-        "cd /tmp && "
-        # Same shared-boot hygiene as test_extctl_keygen_sign_install: drop
-        # stale installs and old keys before regenerating, so the fresh trust
-        # store matches everything that gets merged afterwards.
+        "set -e && cd /tmp && "
         "extctl remove smoke-app 2>/dev/null || true; "
         "extctl remove smoke-rm 2>/dev/null || true; "
-        "rm -rf /etc/extctl /etc/verity.d/sysext.crt && "
-        "extctl keygen && "
         "extctl init smoke-rm && "
         "printf '#!/bin/sh\\necho smoke-rm\\n' > smoke-rm/usr/bin/smoke-rm && "
         "chmod +x smoke-rm/usr/bin/smoke-rm && "
@@ -253,19 +313,22 @@ def test_factory_etc_whitelist(machine) -> None:
 def test_boot_counting_configuration(machine) -> None:
     """OTA rollback scaffolding: tries=3 and no `default` in loader.conf.
 
-    A `default` line (especially `@saved`) would defeat boot counting, so
-    its absence is deliberate — see docs/boot-counting.md.
+    A `default` line (especially `@saved`) would defeat boot counting, so its
+    absence is deliberate - see docs/boot-counting.md.
     """
     tries = machine.ssh("cat", "/etc/kernel/tries")
     assert tries.returncode == 0, tries.stderr
     assert tries.stdout.strip() == "3"
 
     esp = machine.ssh("bootctl", "--print-esp-path")
-    if esp.returncode != 0:
-        pytest.skip("bootctl --print-esp-path unavailable")
+    # A missing bootctl would otherwise skip this half of the test and leave
+    # the suite green without checking boot counting at all.
+    assert esp.returncode == 0, f"bootctl --print-esp-path failed: {esp.stderr}"
     esp_path = esp.stdout.strip()
     loader = machine.ssh("cat", f"{esp_path}/loader/loader.conf")
-    assert loader.returncode == 0, loader.stderr
+    assert loader.returncode == 0, (
+        f"cannot read {esp_path}/loader/loader.conf: {loader.stderr}"
+    )
     entries = [
         line.strip()
         for line in loader.stdout.splitlines()
@@ -277,74 +340,144 @@ def test_boot_counting_configuration(machine) -> None:
     )
 
 
+def _ini(text: str) -> dict[str, dict[str, str]]:
+    sections: dict[str, dict[str, str]] = {}
+    current = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            current = line[1:-1]
+            sections.setdefault(current, {})
+        elif current is not None and "=" in line:
+            key, value = line.split("=", 1)
+            sections[current][key.strip()] = value.strip()
+    return sections
+
+
+def test_sysupdate_transfers_configured(machine) -> None:
+    """All four OTA transfers ship and can actually fetch their artifact.
+
+    Counting the files would restate the config; each transfer is parsed and
+    its source URL, target path and match pattern are asserted, because a
+    transfer with a wrong URL or pattern never updates and never errors.
+    """
+    listing = machine.ssh("ls", "/usr/lib/sysupdate.d")
+    assert listing.returncode == 0, listing.stderr
+    transfers = sorted(
+        name for name in listing.stdout.split() if name.endswith(".transfer")
+    )
+    assert len(transfers) == 4, f"expected 4 transfers, got: {transfers}"
+
+    hosts = set()
+    for name in transfers:
+        content = machine.ssh("cat", f"/usr/lib/sysupdate.d/{name}")
+        assert content.returncode == 0, content.stderr
+        sections = _ini(content.stdout)
+        source = sections.get("Source", {})
+        target = sections.get("Target", {})
+        assert source.get("Type") == "url-file", (
+            f"{name}: Source is not url-file: {source}"
+        )
+        url = source.get("Path", "")
+        assert url.startswith("https://"), (
+            f"{name}: Source.Path is not HTTPS: {url!r}"
+        )
+        hosts.add(url.split("/")[2])
+        assert source.get("MatchPattern"), f"{name}: no Source.MatchPattern"
+        assert target.get("Path"), f"{name}: no Target.Path"
+        assert target.get("MatchPattern"), f"{name}: no Target.MatchPattern"
+    assert len(hosts) == 1, f"transfers fetch from different hosts: {sorted(hosts)}"
+
+
 def test_homed_and_home_partition(machine) -> None:
     """Desktop-family images carry a dedicated home partition and homed."""
-    enabled = machine.ssh("systemctl", "is-enabled", "systemd-homed")
-    if enabled.stdout.strip() != "enabled":
-        pytest.skip("non-desktop-family image (systemd-homed not enabled)")
-
+    if not _is_desktop_image(machine):
+        pytest.skip("base image without the desktop component (homed is desktop-only)")
     part = machine.ssh("test", "-b", "/dev/disk/by-partlabel/Operator-home")
     assert part.returncode == 0, "missing dedicated Operator-home partition"
 
+    enabled = machine.ssh("systemctl", "is-enabled", "systemd-homed")
+    assert enabled.stdout.strip() == "enabled", (
+        "systemd-homed is not enabled on a desktop image: "
+        f"{enabled.stdout}{enabled.stderr}"
+    )
     active = machine.ssh("systemctl", "is-active", "systemd-homed")
     assert active.stdout.strip() == "active", (
         f"systemd-homed is not active: {active.stdout}{active.stderr}"
     )
 
 
+def _verifier_strings(node) -> list[str]:
+    """Every crypt(3) verifier string in a parsed homed identity record."""
+    if isinstance(node, dict):
+        return [s for value in node.values() for s in _verifier_strings(value)]
+    if isinstance(node, list):
+        return [s for value in node for s in _verifier_strings(value)]
+    if isinstance(node, str) and re.match(r"^\$[a-z0-9]+\$", node):
+        return [node]
+    return []
+
+
+def _crypt(phrase: str, setting: str) -> str | None:
+    lib = ctypes.CDLL("libcrypt.so.2")
+    lib.crypt.restype = ctypes.c_char_p
+    lib.crypt.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+    result = lib.crypt(phrase.encode(), setting.encode())
+    return result.decode() if result else None
+
+
 def test_homed_verifier_is_yescrypt(machine) -> None:
-    """The homed identity carries a yescrypt verifier, not a weak hash.
+    """The homed identity carries a yescrypt verifier for the real password.
 
     Regression guard: the engine once shelled out to `openssl passwd -6`,
     whose sha512-crypt round count cannot be raised from the CLI, leaving a
-    verifier that is cheap to crack offline.
+    verifier that is cheap to crack offline. A scheme-only check would still
+    pass if the verifier was a hash of the wrong password, so verify it
+    against the credential the suite provisioned.
     """
-    enabled = machine.ssh("systemctl", "is-enabled", "systemd-homed")
-    if enabled.stdout.strip() != "enabled":
-        pytest.skip("non-desktop-family image (systemd-homed not enabled)")
-
-    identity = machine.ssh("cat", "/var/lib/systemd/home/smoke.identity")
-    assert identity.returncode == 0, f"cannot read smoke identity: {identity.stderr}"
-    assert '"$y$' in identity.stdout, (
-        "homed verifier is not yescrypt:\n" + identity.stdout
+    if not _is_desktop_image(machine):
+        pytest.skip("base image without the desktop component (homed is desktop-only)")
+    path = f"/var/lib/systemd/home/{ADMIN_USER}.identity"
+    identity = machine.ssh("cat", path)
+    assert identity.returncode == 0, f"cannot read {path}: {identity.stderr}"
+    record = json.loads(identity.stdout)
+    verifiers = _verifier_strings(record)
+    assert len(verifiers) == 1, (
+        f"expected exactly one password verifier in {path}, got {verifiers}"
+    )
+    verifier = verifiers[0]
+    assert verifier.startswith("$y$"), (
+        f"homed verifier is not yescrypt: {verifier}"
+    )
+    assert _crypt(ADMIN_PASSWORD, verifier) == verifier, (
+        "homed verifier does not match the provisioned password"
+    )
+    assert _crypt(ADMIN_PASSWORD + "x", verifier) != verifier, (
+        "homed verifier accepts a wrong password"
     )
 
 
-def test_sysupdate_transfers_configured(machine) -> None:
-    """All four OTA transfers ship and fetch over HTTPS from the same host."""
-    listing = machine.ssh("ls", "/usr/lib/sysupdate.d")
-    assert listing.returncode == 0, listing.stderr
-    transfers = [
-        name for name in listing.stdout.split() if name.endswith(".transfer")
-    ]
-    assert len(transfers) == 4, f"expected 4 transfers, got: {transfers}"
-
-    url_count = 0
-    for name in transfers:
-        content = machine.ssh("cat", f"/usr/lib/sysupdate.d/{name}")
-        assert content.returncode == 0, content.stderr
-        url_count += content.stdout.count("Type=url-file")
-    assert url_count == 4, f"expected 4 url-file transfers, got {url_count}"
-
-
 def test_pcrlock_policy_bound(machine) -> None:
-    """First boot re-binds root to the systemd-pcrlock policy.
+    """First boot re-binds root and swap to the systemd-pcrlock policy.
 
     Regression guard: the enrol service must consume the policy from
     /var/lib/systemd/pcrlock.json (a wrong flag or path silently leaves the
-    value-based repart token as the only binding — see docs/install-flow.md).
+    value-based repart token as the only binding - see docs/install-flow.md).
     """
     enrolled = machine.ssh("test", "-f", "/var/lib/.pcrlock-enrolled")
     assert enrolled.returncode == 0, "operator-pcrlock-enroll did not complete"
 
-    dump = machine.ssh("cryptsetup", "luksDump", "/dev/disk/by-partlabel/Operator-root")
-    assert dump.returncode == 0, f"luksDump failed: {dump.stderr}"
-    # cryptsetup 2.8 splits luksDump between stdout (header) and stderr
-    # (keyslot/token details), so inspect both.
-    dump_text = dump.stdout + dump.stderr
-    assert re.search(r"tpm2-pcrlock:\s+true", dump_text), (
-        "root has no pcrlock-bound token:\n" + dump_text
-    )
+    for part in ("Operator-root", "Operator-swap"):
+        dump = machine.ssh("cryptsetup", "luksDump", f"/dev/disk/by-partlabel/{part}")
+        assert dump.returncode == 0, f"luksDump {part} failed: {dump.stderr}"
+        # cryptsetup 2.8 splits luksDump between stdout (header) and stderr
+        # (keyslot/token details), so inspect both.
+        dump_text = dump.stdout + dump.stderr
+        assert re.search(r"tpm2-pcrlock:\s+true", dump_text), (
+            f"{part} has no pcrlock-bound token:\n" + dump_text
+        )
 
     # The policy must cover the kernel (PCR 11), which only happens when
     # operator-pcrlock-lock-uki described the installed UKI before the policy
