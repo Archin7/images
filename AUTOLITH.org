@@ -35,3 +35,20 @@ Scope: task briefs only; no executable change.
 
 Removal: unnecessary if resource URIs ever resolve per agent rather than per
 workspace directory.
+
+** A change to mkosi-owned inputs needs a real build before it is merged
+
+Problem: the shared-tools-tree branch passed lint, `make init` and its link
+unit tests, was merged, and the first `make build` on the merged tree died
+("Tools tree ... is missing /etc/resolv.conf") because mkosi owns
+`mkosi.tools` and refuses a pre-created or foreign directory. Link-level tests
+cannot see that class of breakage.
+
+Behaviour: for a branch that changes how build inputs are wired (a path mkosi
+creates or validates, caches, tools trees, repart/UKI inputs), require a full
+`make build` on the merged tree before calling the merge done, even when the
+branch's own tests are green. Unit tests around a build tool prove the helper,
+not the integration.
+
+Scope: merge ritual; no executable change. tests/test_lib_sh.py now pins what
+is shared (package cache) and that the tools tree is left to mkosi.
