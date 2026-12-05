@@ -115,6 +115,23 @@ its success grep saw an empty string.
 **Fix**: capture stderr too (`cryptsetup luksDump "$dev" 2>&1`) before
 grepping for the token.
 
+## A UKI the policy does not describe needs the recovery key
+
+**Symptom**: After a kernel change installed by something other than
+sysupdate (a hand-copied UKI on the ESP, a `bootctl install`), the next boot
+stops in the initrd asking for the recovery key even though the TPM works.
+
+**Root cause**: PCR 11 is covered by describing the installed UKI with
+`systemd-pcrlock lock-uki`; that description tells the policy which section
+measurements to allow. An image that was never described is not in the
+policy, so its PCR 11 value matches no authorised state and the pcrlock
+token cannot unseal root. sysupdate is covered: its notify hook runs the
+description before the reboot.
+
+**Fix**: run `operator-pcrlock-lock-uki`, then
+`systemd-pcrlock make-policy --location=770 --force`, from an unlocked boot.
+Both the boot path and the OTA path do this on their own.
+
 ## "Could not extend NvPCR" at boot (known, harmless)
 
 **Symptom**: `journalctl -p err` shows `systemd-cryptsetup[…]: Could not

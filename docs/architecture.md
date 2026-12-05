@@ -146,5 +146,6 @@ for how the image is de-branded and why dnf/rpm are removed.
 | `components/operator-shell/mkosi.extra/etc/greetd/config.toml` | Greetd config for the shell profile |
 | `components/operator-shell/mkosi.extra/etc/pam.d/operator-shell` | PAM service for greetd login (homed-aware) |
 | `components/operator-security/mkosi.extra/usr/lib/systemd/system/operator-pcrlock-enroll.service` | First-boot TPM PCR policy binding |
+| `components/operator-security/mkosi.extra/usr/lib/operator/operator-pcrlock-lock-uki.sh` | Describes the installed UKIs for the kernel PCR, on every measured boot and before an OTA reboot |
 | `components/operator-firstboot/app/src/recovery.rs` | Recovery key
   enrollment shown in the terminal wizard |

@@ -63,11 +63,12 @@ component) and is auto-mounted at `/home` by systemd-gpt-auto-generator.
 ## First-boot services
 
 These services run around first boot to finish the job (the Operator units
-gate themselves with `ConditionFirstBoot=yes`;
-`systemd-pcrlock-make-policy` re-runs on every measured boot):
+gate themselves with `ConditionFirstBoot=yes`; the pcrlock units — the UKI
+description and the policy generator — re-run on every measured boot):
 
 | Service | Purpose |
 |---------|---------|
+| `operator-pcrlock-lock-uki.service`  | Describe installed UKIs (PCR 11) |
 | `systemd-pcrlock-make-policy.service` | Predict PCR state and store an access policy in a TPM2 NV index |
 | `operator-pcrlock-enroll.service`     | Re-enroll root/swap LUKS tokens against that policy (firmware + secure-boot + cmdline PCRs) |
 | `operator-firstboot.service`          | Terminal wizard — settings, admin user, **and LUKS recovery-key enrollment** |
@@ -273,10 +274,19 @@ policy; the first boot generates the policy and re-binds the volumes to it.
 On later boots systemd v256+ copies the policy to the ESP as a credential,
 so the initrd can unlock root before `/var` is available.
 
-The policy currently covers the firmware (PCRs 0-3), Secure Boot policy
-(PCR 7) and system-extension/shim measurements (PCRs 13-14). It does *not*
-cover the kernel measurement (PCR 11): the UKI carries no pcrlock
-description, so Secure Boot's signature is what pins the kernel for now.
+The policy covers the firmware (PCRs 0-3), Secure Boot policy (PCR 7),
+system-extension/shim measurements (PCRs 13-14) and the kernel (PCR 11).
+
+PCR 11 is a boot-loader measurement, so the policy can only cover it by
+describing the UKI that is actually installed: mkosi does not embed that
+description in the image, and one baked at build time would be wrong the
+moment a kernel lands on the ESP. `operator-pcrlock-lock-uki` therefore runs
+on every measured boot, ahead of `make-policy`. It reads every unified kernel
+image on the ESP, asks `systemd-pcrlock lock-uki` which sections each one
+measures, and writes the result to `/var/lib/pcrlock.d` as the variants of a
+single component. A sysupdate-installed image is described the same way by the
+notify hook before the reboot, so an update never leaves the policy behind the
+kernel it is about to boot.
 
 ## Status / TODOs
 

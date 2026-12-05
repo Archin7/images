@@ -11,10 +11,11 @@ todo:
 • live: verify installed first boot on real hardware (a real TPM unseal
   with no recovery-key prompt; swtpm now exercises pcrlock end-to-end in the
   VM, but real firmware/TPM quirks still need metal)
-• security: the pcrlock policy covers firmware/Secure Boot/filesystem PCRs
-  but not PCR 11 (kernel), because the UKI carries no pcrlock description;
-  consider embedding one (needs mkosi/ukify support) if we want the TPM
-  policy — not just the Secure Boot signature — to pin the kernel
+• security: the pcrlock policy now covers PCR 11 by describing the installed
+  UKIs on every measured boot (operator-pcrlock-lock-uki); the description is
+  refreshed before an OTA reboot by the sysupdate notify hook. Left: verify
+  the hook on a real sysupdate run, and decide whether a hand-copied UKI (no
+  description) should be rejected at boot rather than at unlock
 • security: systemd 262 measures disk/verity state into NvPCRs, but the
   definitions (/usr/lib/nvpcr/*.nvpcr) are not embedded in the UKI and the
   UKI has no signed initrd PCR policy, so runtime extension fails ("Could

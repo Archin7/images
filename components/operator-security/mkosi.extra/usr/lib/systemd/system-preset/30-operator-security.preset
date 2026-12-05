@@ -17,3 +17,13 @@ enable systemd-pcrlock-file-system.service
 enable systemd-pcrlock-machine-id.service
 enable systemd-pcrlock-make-policy.service
 enable operator-pcrlock-enroll.service
+
+# Describe the booted UKI to systemd-pcrlock before the policy is built, so
+# the policy predicts PCR 11 (kernel boot) too. Runs first: the policy cannot
+# cover PCR 11 without the .pcrlock description of the installed UKI.
+enable operator-pcrlock-lock-uki.service
+
+# Recompute the pcrlock policy when a sysupdate run finishes, so an OTA that
+# replaces the UKI is authorised before the reboot. The ExecStartPre drop-in
+# refreshes the UKI's .pcrlock description first.
+enable systemd-sysupdate-notify-pcrlock.socket

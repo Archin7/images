@@ -78,6 +78,16 @@ ordering puts newest-first: the freshly installed update is selected on
 the next reboot, and boot counting still provides rollback. See
 `docs/boot-counting.md`.
 
+## Kernel PCR after an update
+
+The pcrlock policy covers PCR 11 by describing the installed UKI, so an
+update has to refresh that description before the reboot that activates it.
+`systemd-sysupdate-notify-pcrlock.socket` is enabled for exactly that: when
+sysupdate finishes, the notify service runs the UKI description first
+(`ExecStartPre`) and recomputes the policy afterwards. Both UKI instances
+(running and pending) are described as variants of one component, so a
+rollback to the previous entry still unlocks.
+
 ## Signing keys
 
 - **Dev**: a keyring in `updates/gnupg/` (gitignored — never commit the
