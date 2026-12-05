@@ -20,5 +20,18 @@ a user-local init.lisp change, or a private image commit.
 
 * Candidates
 
-Record only concrete improvements with evidence of recurring value. Remove
-discarded or obsolete candidates.
+** Briefing children that work in worktrees
+
+Problem: a spawned child keeps this repository's main checkout as its
+`workspace:` root, not the worktree it was given, so a relative-path edit lands
+in the wrong tree. Seen twice on 2026-12-05: one silent edit in main (caught by
+`cargo test` not seeing the new test) and one child reverting a misapplied edit.
+
+Behaviour: every task brief for a worktree-bound child names the worktree path,
+requires absolute paths for file edits, and asks the child to confirm
+`git -C <worktree> status` after its first edit.
+
+Scope: task briefs only; no executable change.
+
+Removal: unnecessary if resource URIs ever resolve per agent rather than per
+workspace directory.
