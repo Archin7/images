@@ -154,7 +154,12 @@ def _stop(machine: Machine) -> None:
 
 
 def _boot(workdir: Path) -> Machine:
-    """Boot the current build, which the fixture has established is v1."""
+    """Boot the current build, which the fixture has established is v1.
+
+    The console is captured read-only into `vm.log`. mkosi's headless mode
+    discards the console, and an unlock prompt or a systemd-cryptsetup failure
+    on the console is the evidence the negative boot tests assert.
+    """
     key, cert = _generate_ssh_key(workdir)
     log = workdir / "vm.log"
     with log.open("wb") as handle:
@@ -167,7 +172,7 @@ def _boot(workdir: Path) -> Machine:
                 f"--ssh-certificate={cert}",
                 "--vsock=yes",
                 "--register=no",
-                "--console=headless",
+                "--console=read-only",
                 "--machine", MACHINE,
                 *FIRSTBOOT_CREDENTIALS,
             ],
