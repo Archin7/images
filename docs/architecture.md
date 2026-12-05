@@ -19,6 +19,30 @@ the longer-lived programs live in `tools/`.
 Profiles are selected in the untracked `mkosi.local.conf`
 (`Profiles=desktop,shell`, etc.); start from `mkosi.local.conf.example`.
 
+### Shared caches across worktrees
+
+The repo is built from several git worktrees at once. Each checkout's
+`mkosi.cache` and `mkosi.tools` are symlinks into `$XDG_CACHE_HOME/operator`,
+so every worktree reuses one package cache and one tools tree instead of
+building its own several-gigabyte copy. `make init` creates the shared
+directories and links them into the checkout, repoints a link left over from
+another XDG root, and adopts a populated local cache into an empty shared
+location instead of throwing it away. mkosi leaves tools trees read-only, so
+adoption restores the write bit before moving anything. A populated shared
+cache always wins over a stale local one; differing `mkosi.key`/`mkosi.crt`
+files stay an error and are never overwritten.
+
+The shared cache also holds the `flock` that serialises builds. Two
+worktrees' builds queue behind it while VMs, tests and editing stay
+parallel.
+
+`make doctor` reports where both caches resolve and exits non-zero when a
+checkout has a private tree, so the sharing cannot regress silently; `make
+init` fails the same way. Set `OPERATOR_ALLOW_PRIVATE_CACHE=1` to accept a
+private tree deliberately. A failed adoption leaves the local tree intact and
+makes no link, rather than leaving a half-moved directory with the link inside
+it.
+
 ## Profiles
 
 | Profile | Purpose |
