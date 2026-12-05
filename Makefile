@@ -88,7 +88,7 @@ help:
 init:
 > @. "$(LIB)"
 > cd_root
-> init_shared
+> init_shared || die "shared caches unavailable (see above); set OPERATOR_ALLOW_PRIVATE_CACHE=1 to build with a private tools tree"
 
 keys: init
 > @. "$(LIB)"
@@ -96,14 +96,14 @@ keys: init
 > note "shared test keys: $$(shared_keys)"
 > ls -l mkosi.key mkosi.crt
 
-doctor: init
+doctor:
 > @. "$(LIB)"
 > cd_root
+> init_shared || true
 > printf 'worktree:    %s\n' "$$PWD"
 > printf 'state:       %s\n' "$$(state_dir)"
-> printf 'cache:       %s\n' "$$(shared_cache)"
-> printf 'tools tree:  %s\n' "$$(shared_tools)"
-> printf 'test keys:   %s\n' "$$(shared_keys)"
+> printf 'cache:       %s\n' "$$(shared_state mkosi.cache "$$(shared_cache)")"
+> printf 'tools tree:  %s\n' "$$(shared_state mkosi.tools "$$(shared_tools)")"
 > profiles="$$(local_profiles)"
 > [ -n "$$profiles" ] || profiles="(none: base only)"
 > printf 'profiles:    %s\n' "$$profiles"
@@ -120,6 +120,12 @@ doctor: init
 > for s in components/extctl vendor/mkosi; do
 >     if submodule_ok "$$s"; then printf 'submodule:   %s ok\n' "$$s"; else printf 'submodule:   %s MISSING (git submodule update --init --recursive)\n' "$$s"; fi
 > done
+> if is_shared mkosi.cache "$$(shared_cache)" && is_shared mkosi.tools "$$(shared_tools)"; then
+>     printf 'sharing:     ok\n'
+> else
+>     printf 'sharing:     BROKEN: this worktree builds its own caches; see docs/architecture.md\n' >&2
+>     exit 1
+> fi
 
 setup:
 > @. "$(LIB)"

@@ -15,6 +15,7 @@ unset LD_LIBRARY_PATH LD_PRELOAD
 
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 note() { printf '==> %s\n' "$*"; }
+warn() { printf 'warning: %s\n' "$*" >&2; }
 
 cd_root() { cd "$(git rev-parse --show-toplevel)" || exit 1; }
 
@@ -31,6 +32,57 @@ shared_cache() { printf '%s\n' "$(cache_root)/mkosi-cache"; }
 shared_tools() { printf '%s\n' "$(cache_root)/mkosi-tools"; }
 shared_keys() { printf '%s\n' "$(data_root)/test-keys"; }
 
+# A mkosi tools tree is produced read-only (directories 0555). The write bit on
+# a directory is what the kernel requires to rename that directory itself and to
+# unlink entries inside it, so adoption has to add it back first. Without this,
+# both `mv` and `rm -rf` fail with EACCES halfway through.
+make_writable() { chmod -R u+w "$1"; }
+
+# tree_manifest DIR: path, type and size (or link target) of every entry,
+# sorted. Comparing two manifests proves a copy is complete without reading
+# every byte. Directories carry no size: their on-disk size depends on the
+# filesystem's directory layout, not on their contents.
+tree_manifest() {
+    ( cd "$1" &&
+      find . -mindepth 1 -type d -printf '%P\td\t-\t\n'
+      find . -mindepth 1 ! -type d -printf '%P\t%y\t%s\t%l\n' ) | LC_ALL=C sort
+}
+
+# adopt_dir LOCAL TARGET: TARGET is empty and LOCAL holds the only copy.
+# Moves LOCAL into TARGET, or copies it and verifies the copy when the two live
+# on different filesystems. Either TARGET ends up complete or LOCAL is left
+# untouched and nothing is linked, so a failed adoption never loses a tree.
+adopt_dir() {
+    local src="$1" dst="$2" tmp
+    make_writable "$src" || return 1
+    # A leftover link from the broken adoption that put the link inside the
+    # tree: point it at TARGET as a real entry or mkosi would see a self-loop.
+    if [ -L "$src/$(basename "$dst")" ]; then
+        rm -f "$src/$(basename "$dst")"
+    fi
+    if [ "$(stat -c %d "$src")" = "$(stat -c %d "$dst")" ] && mv -T "$src" "$dst"; then
+        return 0
+    fi
+    note "copying $src into $dst (one-time move across filesystems)"
+    tmp="$dst.adopting.$$"
+    rm -rf "$tmp" || return 1
+    mkdir -p "$tmp" || return 1
+    if ! cp -a "$src/." "$tmp/"; then
+        rm -rf "$tmp"
+        return 1
+    fi
+    if [ "$(tree_manifest "$src")" != "$(tree_manifest "$tmp")" ]; then
+        warn "$src did not copy exactly; discarding the copy"
+        rm -rf "$tmp"
+        return 1
+    fi
+    if ! mv -T "$tmp" "$dst"; then
+        rm -rf "$tmp"
+        return 1
+    fi
+    rm -rf "$src" || die "adopted $src into $dst but could not remove $src"
+}
+
 # link_shared LOCAL TARGET [dir]: make LOCAL a symlink to TARGET.
 #
 # The mkosi caches are directories, and a dangling link is not a cache: mkosi
@@ -42,6 +94,11 @@ shared_keys() { printf '%s\n' "$(data_root)/test-keys"; }
 link_shared() {
     local src="$1" dst="$2" kind="${3:-file}"
     mkdir -p "$(dirname "$dst")"
+    if [ "$kind" = dir ]; then
+        # Before any link exists, so the link never dangles. mkdir -p accepts an
+        # existing populated tree, which the adoption logic below relies on.
+        mkdir -p "$dst" || die "cannot create the shared directory $dst"
+    fi
     if [ -L "$src" ]; then
         [ "$(readlink -f "$src")" = "$(readlink -f "$dst")" ] && return 0
         # A checkout made under a different XDG root (or before sharing
@@ -51,12 +108,14 @@ link_shared() {
         rm -f "$src"
     elif [ -e "$src" ]; then
         if [ "$kind" = dir ] && [ -d "$src" ]; then
-            if [ -d "$dst" ] && [ -n "$(ls -A "$dst")" ]; then
+            if [ -n "$(ls -A "$dst")" ]; then
                 note "replacing local $src with the populated shared tree $dst"
-                rm -rf "$src"
+                make_writable "$src"
+                rm -rf "$src" ||
+                    die "cannot remove the local tree $src; keeping $dst and making no link"
             else
-                [ -d "$dst" ] && rmdir "$dst"
-                mv "$src" "$dst"
+                adopt_dir "$src" "$dst" ||
+                    die "could not adopt $src into $dst; the local tree is intact and no link was made"
             fi
         elif [ -e "$dst" ]; then
             if [ -f "$src" ] && [ -f "$dst" ] && cmp -s "$src" "$dst"; then
@@ -72,6 +131,24 @@ link_shared() {
         mkdir -p "$dst"
     fi
     ln -sfn "$dst" "$src"
+}
+
+# is_shared LOCAL TARGET: LOCAL is a symlink that resolves to TARGET.
+is_shared() {
+    [ -L "$1" ] && [ "$(readlink -f "$1")" = "$(readlink -f "$2")" ]
+}
+
+# shared_state LOCAL TARGET: human-readable summary for `make doctor`.
+shared_state() {
+    if is_shared "$1" "$2"; then
+        printf 'shared -> %s' "$(readlink -f "$1")"
+    elif [ -L "$1" ]; then
+        printf 'MISLINKED -> %s (expected %s)' "$(readlink -f "$1")" "$2"
+    elif [ -d "$1" ]; then
+        printf 'PRIVATE %s' "$PWD/$1"
+    else
+        printf 'absent (%s)' "$2"
+    fi
 }
 
 # Shared signing keys: one test identity for every worktree, so images and
@@ -103,12 +180,27 @@ init_keys() {
     link_shared mkosi.crt "$keys/mkosi.crt"
 }
 
+# init_shared: prepare the shared caches, keys and per-worktree state.
+#
+# Returns nonzero when a checkout could not be linked to a shared cache, so the
+# caller can make that fatal instead of silently building a private ~2 GB tools
+# tree. OPERATOR_ALLOW_PRIVATE_CACHE turns the failure into a warning.
 init_shared() {
-    mkdir -p "$(shared_cache)"
-    if ! ( link_shared mkosi.cache "$(shared_cache)" dir ); then note "package cache stays local (cannot share)"; fi
-    if ! ( link_shared mkosi.tools "$(shared_tools)" dir ); then note "tools tree stays local (cannot share)"; fi
+    local rc=0
+    mkdir -p "$(shared_cache)" ||
+        { warn "cannot create the shared package cache $(shared_cache)"; rc=1; }
+    ( link_shared mkosi.cache "$(shared_cache)" dir ) ||
+        { warn "the package cache is private to this worktree"; rc=1; }
+    ( link_shared mkosi.tools "$(shared_tools)" dir ) ||
+        { warn "the mkosi tools tree is private to this worktree; every build will build its own (~2 GB)"; rc=1; }
     init_keys
     state_dir >/dev/null
+    if [ "$rc" -ne 0 ]; then
+        warn "sharing the caches is what makes worktrees reuse one package cache and one tools tree"
+        [ -n "${OPERATOR_ALLOW_PRIVATE_CACHE:-}" ] || return 1
+        warn "continuing with private caches because OPERATOR_ALLOW_PRIVATE_CACHE is set"
+    fi
+    return 0
 }
 
 # --- ports -------------------------------------------------------------
