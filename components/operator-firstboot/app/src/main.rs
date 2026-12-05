@@ -103,21 +103,21 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Enroll a recovery key if needed and tell the console operator about it.
+/// Enroll a recovery key on every volume that lacks one and tell the console
+/// operator about it.
 fn print_recovery_key() {
-    if !recovery::recovery_required() {
-        return;
-    }
-    match recovery::enroll() {
-        Ok(key) => {
-            println!(
-                "\nA recovery key was enrolled for this disk.\n\
-                 Store it safely — it unlocks the disk if the TPM fails.\n\
-                 {key}\n"
-            );
-        }
-        Err(e) => {
-            eprintln!("operator-firstboot: recovery key enrollment failed: {e}");
+    for part in recovery::missing() {
+        match recovery::enroll(part) {
+            Ok(key) => {
+                println!(
+                    "\nA recovery key was enrolled for {part}.\n\
+                     Store it safely: it unlocks that volume if the TPM fails.\n\
+                     {key}\n"
+                );
+            }
+            Err(e) => {
+                eprintln!("operator-firstboot: recovery key enrollment failed: {e}");
+            }
         }
     }
 }

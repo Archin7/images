@@ -217,10 +217,12 @@ const ITEMS: [(ItemKind, &str); 7] = [
 pub struct Wizard<'a> {
     settings: &'a mut Settings,
     user: &'a mut Option<UserPlan>,
-    /// Whether the LUKS root volume still needs a recovery key enrolled.
+    /// Whether any Operator LUKS volume still needs a recovery key.
     recovery_needed: bool,
-    /// The recovery key shown to the user, if enrolled this run.
-    recovery: Option<String>,
+    /// How many volumes needed one when the wizard started.
+    recovery_total: usize,
+    /// The (volume, key) pairs enrolled this run.
+    recovery: Vec<(String, String)>,
     selected: usize,
     error: Option<String>,
 }
@@ -231,8 +233,9 @@ pub fn run(settings: &mut Settings, user: &mut Option<UserPlan>) -> io::Result<(
     let mut wizard = Wizard {
         settings,
         user,
-        recovery_needed: recovery::recovery_required(),
-        recovery: None,
+        recovery_needed: !recovery::missing().is_empty(),
+        recovery_total: recovery::missing().len(),
+        recovery: Vec::new(),
         selected: 0,
         error: None,
     };
@@ -250,7 +253,7 @@ impl Wizard<'_> {
             ItemKind::Recovery => {
                 if !self.recovery_needed {
                     Some("not needed".into())
-                } else if self.recovery.is_some() {
+                } else if self.recovery.len() >= self.recovery_total {
                     Some("enrolled".into())
                 } else {
                     Some("enroll".into())
@@ -263,16 +266,17 @@ impl Wizard<'_> {
     /// Is the user done? The wizard cannot be aborted: everything but 'Done'
     /// just edits values, so this is the only exit.
     fn done(&self) -> bool {
-        self.user.is_some() && (!self.recovery_needed || self.recovery.is_some())
+        self.user.is_some() && (!self.recovery_needed || self.recovery.len() >= self.recovery_total)
     }
 
-    /// Enroll a recovery key and show it (with a QR code) on a fullscreen
-    /// screen, requiring the user to acknowledge having stored it.
+    /// Enroll a recovery key per Operator volume and show each (with a QR code)
+    /// on a fullscreen screen, requiring the user to acknowledge having stored
+    /// it.
     ///
     /// Used both at wizard start (when a recovery key is needed, enrollment
-    /// always runs — the key is the thing that saves your data if the TPM
-    /// dies) and from the menu's "Recovery key" item. Never skippable: if
-    /// enrollment fails, the dialog retries.
+    /// always runs: the key is the thing that saves your data if the TPM dies)
+    /// and from the menu's "Recovery key" item. Never skippable: if enrollment
+    /// fails for a volume, the dialog retries that volume.
     fn recovery_dialog(&mut self) -> io::Result<()> {
         if !self.recovery_needed {
             return self.status_dialog(
@@ -280,10 +284,14 @@ impl Wizard<'_> {
                 "This disk does not need a recovery key.\nPress Enter to continue.",
             );
         }
-        if let Some(key) = &self.recovery {
-            // Already enrolled — re-show the key so the user can look at it
-            // again (QR + text screens).
-            return self.show_recovery_key(key);
+        if self.recovery.len() >= self.recovery_total {
+            // Already enrolled this run: re-show every key so the user can
+            // look at them again (QR + text screens).
+            let keys = self.recovery.clone();
+            for (part, key) in &keys {
+                self.show_recovery_key(part, key)?;
+            }
+            return Ok(());
         }
 
         loop {
@@ -307,17 +315,27 @@ impl Wizard<'_> {
                 flush()?;
             }
 
-            match recovery::enroll() {
-                Ok(key) => {
-                    self.recovery = Some(key.clone());
-                    return self.show_recovery_key(&key);
+            // Enroll one volume at a time: a failure names the volume, and a
+            // retry picks up where this attempt stopped instead of enrolling
+            // a second key on a volume that already has one.
+            let mut failure = None;
+            for part in recovery::missing() {
+                match recovery::enroll(part) {
+                    Ok(key) => self.recovery.push((part.to_string(), key)),
+                    Err(e) => {
+                        failure = Some(format!("{part}: {e}"));
+                        break;
+                    }
                 }
-                Err(e) => {
+            }
+            match failure {
+                None => break,
+                Some(e) => {
                     self.status_dialog(
                         "Recovery key",
                         &format!(
-                            "Enrollment failed: {e}\n\
-                             The recovery key is required — without it your data is\n\
+                            "Enrollment failed for {e}\n\
+                             The recovery key is required: without it the volume is\n\
                              unrecoverable if the TPM ever fails.\n\
                              Press Enter to try again.",
                         ),
@@ -325,11 +343,18 @@ impl Wizard<'_> {
                 }
             }
         }
+
+        let keys = self.recovery.clone();
+        for (part, key) in &keys {
+            self.show_recovery_key(part, key)?;
+        }
+        Ok(())
     }
 
     /// Two fullscreen screens showing the recovery key: first a scannable QR code,
     /// then the key as text. Each requires pressing Enter to advance/continue.
-    fn show_recovery_key(&self, key: &str) -> io::Result<()> {
+    fn show_recovery_key(&self, part: &str, key: &str) -> io::Result<()> {
+        let title = format!("Recovery key ({part})");
         // Split into groups of four for the text screen. The helper tolerates
         // unexpected tool output so the wizard can't panic (which would leave
         // the machine without an admin user).
@@ -339,13 +364,7 @@ impl Wizard<'_> {
         loop {
             let (cols, rows) = size();
             frame(cols, rows)?;
-            put_center(
-                2,
-                cols,
-                "Recovery key".with(ORANGE).bold(),
-                "Recovery key".len(),
-            )?;
-
+            put_center(2, cols, title.clone().with(ORANGE).bold(), title.len())?;
             if step == 0 {
                 // QR code screen.
                 let qr = render_qr(key);
@@ -453,7 +472,7 @@ impl Wizard<'_> {
         // Always enroll a missing recovery key on first boot — the recovery
         // key is the last line of defense if the TPM dies, so enrollment runs
         // before the menu. The user can re-open it from the menu item.
-        if self.recovery_needed && self.recovery.is_none() {
+        if self.recovery_needed && self.recovery.len() < self.recovery_total {
             self.recovery_dialog()?;
         }
         loop {

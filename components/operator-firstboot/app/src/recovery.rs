@@ -2,29 +2,40 @@
 
 //! Recovery-key enrollment for the first-boot wizard.
 //!
-//! On first boot the root partition is LUKS (created by systemd-repart) and
-//! already unlocked by the TPM, so we can enroll a human recovery key: ask
-//! systemd-cryptenroll to generate one and add it as a new keyslot.
+//! On first boot the Operator volumes are LUKS (created by systemd-repart) and
+//! already unlocked by the TPM, so we can enroll a human recovery key on each:
+//! ask systemd-cryptenroll to generate one and add it as a new keyslot.
 //! `systemd-cryptenroll --recovery-key` prints the freshly generated key to
 //! stdout; we capture it and render key + QR inside the wizard so the user
 //! can actually see and store it.
+//!
+//! Swap needs one as much as root does: `operator-pcrlock-enroll` removes the
+//! value-based repart token from every Operator volume once the pcrlock token
+//! carries the boot, and it refuses to do so while a volume has no recovery
+//! keyslot, because a broken pcrlock policy would then leave the volume with no
+//! way in at all.
 
 use std::io;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-/// The root partition's disk label, as written by the runtime repart configs.
-const ROOT_PART: &str = "/dev/disk/by-partlabel/Operator-root";
+/// The LUKS volumes systemd-repart creates, in the order keys are shown.
+pub const VOLUMES: [&str; 2] = ["Operator-root", "Operator-swap"];
 
-/// Is the root partition a LUKS volume at all? (If the machine boots from an
-/// unencrypted disk — e.g. a live shell — there is nothing to enroll.)
-fn root_is_luks() -> bool {
-    if !Path::new(ROOT_PART).exists() {
+fn device(part: &str) -> String {
+    format!("/dev/disk/by-partlabel/{part}")
+}
+
+/// Is the volume a LUKS volume at all? (If the machine boots from an
+/// unencrypted disk, e.g. a live shell, there is nothing to enroll.)
+fn is_luks(part: &str) -> bool {
+    let path = device(part);
+    if !Path::new(&path).exists() {
         return false;
     }
     Command::new("cryptsetup")
         .arg("isLuks")
-        .arg(ROOT_PART)
+        .arg(&path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -35,10 +46,10 @@ fn root_is_luks() -> bool {
 
 /// Is a recovery key already enrolled? Mirrors the old script's
 /// `luksDump | grep -qi systemd-recovery` check.
-fn has_recovery_key() -> bool {
+fn has_recovery_key(part: &str) -> bool {
     let Ok(out) = Command::new("cryptsetup")
         .arg("luksDump")
-        .arg(ROOT_PART)
+        .arg(device(part))
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
@@ -55,17 +66,21 @@ fn has_recovery_key() -> bool {
     dump.to_lowercase().contains("systemd-recovery")
 }
 
-/// Does the machine still need a recovery key enrolled?
-pub fn recovery_required() -> bool {
-    root_is_luks() && !has_recovery_key()
+/// The volumes that still need a recovery key.
+pub fn missing() -> Vec<&'static str> {
+    VOLUMES
+        .into_iter()
+        .filter(|part| is_luks(part) && !has_recovery_key(part))
+        .collect()
 }
 
-/// Enroll a fresh recovery key via systemd-cryptenroll and return the key as
-/// printed by the tool. Unlocks the volume through the TPM (the same
-/// mechanism the initrd used to unlock root), so no password is prompted.
-pub fn enroll() -> io::Result<String> {
+/// Enroll a fresh recovery key on one volume and return the key as printed by
+/// the tool. Unlocks the volume through the TPM (the same mechanism the initrd
+/// used to unlock it), so no password is prompted.
+pub fn enroll(part: &str) -> io::Result<String> {
+    let dev = device(part);
     let out = Command::new("systemd-cryptenroll")
-        .arg(ROOT_PART)
+        .arg(&dev)
         .arg("--unlock-tpm2-device=auto")
         .arg("--recovery-key")
         .stdin(Stdio::null())
@@ -73,18 +88,17 @@ pub fn enroll() -> io::Result<String> {
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return Err(io::Error::other(format!(
-            "systemd-cryptenroll failed: {err}"
+            "systemd-cryptenroll failed for {part}: {err}"
         )));
     }
     let key = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if key.is_empty() {
-        return Err(io::Error::other(
-            "systemd-cryptenroll printed no recovery key",
-        ));
+        return Err(io::Error::other(format!(
+            "systemd-cryptenroll printed no recovery key for {part}"
+        )));
     }
     Ok(key)
 }
-
 /// Split a recovery key into two display lines of four dash-separated groups
 /// each. Tolerates unexpected group counts (short or long) so the wizard
 /// never panics on unexpected tool output.
