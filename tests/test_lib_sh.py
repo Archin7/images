@@ -340,3 +340,36 @@ def test_tpmstate_without_image_survives(tmp_path: Path) -> None:
     result = reset_stale_tpmstate(tmp_path)
     assert result.returncode == 0, result.stderr
     assert state.is_dir()
+
+
+BUILD_SCRIPT = f"""
+set -euo pipefail
+. "{ROOT}/tools/lib.sh"
+cd "$1"
+drop_stale_vendor_build
+"""
+
+
+def test_stale_vendor_build_is_dropped(tmp_path: Path) -> None:
+    """A leftover setuptools build tree gets packaged into the installed mkosi."""
+    build = tmp_path / "vendor" / "mkosi" / "build" / "lib" / "mkosi"
+    build.mkdir(parents=True)
+    (build / "stale.py").write_text("x")
+    result = subprocess.run(
+        ["bash", "-c", BUILD_SCRIPT, "drop_stale_vendor_build", str(tmp_path)],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "vendor" / "mkosi" / "build").exists()
+    assert "mixed-install trap" in result.stdout
+
+
+def test_missing_vendor_build_is_not_an_error(tmp_path: Path) -> None:
+    (tmp_path / "vendor" / "mkosi").mkdir(parents=True)
+    result = subprocess.run(
+        ["bash", "-c", BUILD_SCRIPT, "drop_stale_vendor_build", str(tmp_path)],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr

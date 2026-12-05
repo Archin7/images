@@ -131,13 +131,7 @@ setup:
 > @. "$(LIB)"
 > cd_root
 > require_submodules
-> # A leftover build tree from an older mkosi checkout makes uv sync install a
-> # mixed package ("'postmarketos' is not a valid Distribution"). It is a build
-> # artifact; drop it before doing anything else.
-> if [ -d vendor/mkosi/build ]; then
->     note "removing stale vendor/mkosi/build (mixed-install trap)"
->     rm -rf vendor/mkosi/build
-> fi
+> drop_stale_vendor_build
 > note "building operator-provision"
 > cargo build --release --locked --manifest-path components/operator-core/provisioner/Cargo.toml
 > install -Dm0755 components/operator-core/provisioner/target/release/operator-provision \
@@ -190,6 +184,7 @@ sysext: init
 lint:
 > @. "$(LIB)"
 > cd_root
+> drop_stale_vendor_build
 > require_cmd cargo
 > for app in components/operator-core/provisioner components/operator-firstboot/app components/extctl/app; do
 >     note "lint $$app"
