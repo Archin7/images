@@ -40,6 +40,55 @@ The live image is a distinct artifact (`Operator-Live_*.raw`).
 - Ships the production image as the payload at
   `/usr/install/operator.raw`.
 
+## CD/DVD medium (ISO 9660)
+
+`make iso` builds the live installer and publishes it as
+`mkosi.output/Operator-Live_<version>_<arch>.iso`, an ISO 9660 medium with
+an El Torito EFI boot entry. It is the same image as the USB `.raw` (a
+hardlink where the filesystem allows), so the two media are never out of
+sync and `make sign KIND=live` signs both.
+
+The live profile sets `ElTorito=yes`, so systemd-repart (from the Fedora 45
+tools tree, >= 261) writes an ISO 9660 volume descriptor and an El Torito
+boot catalog whose EFI entry points at the image's ESP. The ISO 9660
+filesystem itself is only a small descriptor stub: the installer content
+lives in the GPT partitions, so do not expect to mount the medium and copy
+files out of it.
+
+Booting from an optical device takes a different path from USB. The kernel
+exposes no partition nodes for `sr0`, so systemd's `mount.usr=dissect`
+attaches the medium to a loop device through `systemd-loop@<dev>.service`,
+which runs `systemd-dissect`. That binary lives in `systemd-container` and
+is not part of mkosi's initrd by default, so the live profile adds
+`InitrdPackages=systemd-container`. Without it the unit fails ("Unable to
+locate executable /usr/bin/systemd-dissect"), the by-designator `usr`
+device times out after 45 s and the boot drops to emergency mode.
+
+`make iso` checks the artifact with `file`, `blkid` and `xorriso` (ISO
+9660, El Torito boot record, EFI boot image) and publishes it.
+`PAYLOAD=<signed production .raw>` skips the production build, exactly like
+`make live`.
+
+Verified in QEMU: `make iso-test` boots it from a virtual CD-ROM with OVMF
+and reaches the live console (`login: live`). Real optical drives and
+burners are not tested.
+
+`make iso-test` boots the newest ISO from QEMU's CD-ROM drive with OVMF
+(the medium is EFI-only, so SeaBIOS has nothing to run) and fails unless the
+firmware reports the DVD-ROM drive and the live session reaches its console:
+
+```sh
+qemu-system-x86_64 -machine q35 -m 4096 -smp 4 \
+    -drive if=pflash,format=raw,readonly=on,file=$OVMF_CODE \
+    -drive if=pflash,format=raw,file=.state/iso-test-vars.fd \
+    -cdrom mkosi.output/Operator-Live_<version>_<arch>.iso \
+    -boot order=d,menu=off -display none \
+    -serial file:.state/iso-test-serial.log -monitor none -no-reboot
+```
+
+The serial log stays in `.state/iso-test-serial.log`. `OVMF_CODE` and
+`OVMF_VARS` default to the system firmware under `/usr/share/edk2/ovmf/`.
+
 ## Installing
 
 1. Build the live image:

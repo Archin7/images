@@ -33,9 +33,10 @@ PORT ?=
 KIND ?=
 VERSION ?=
 CHANNEL ?=
+ISO ?=
 DIR ?= mkosi.output
 
-.PHONY: help init keys doctor setup rpm build live sysext lint test \
+.PHONY: help init keys doctor setup rpm build live iso iso-test sysext lint test \
         vm vnc shell run ssh update summary output stop \
         clean clean-setup distclean serve update-key sign-updates \
         publish prerelease sign release install-test burn
@@ -51,6 +52,8 @@ help:
 >   '  make setup           build and stage the Rust binaries, stage the extctl RPM' \
 >   '  make build           build the image (PROFILES=a,b overrides mkosi.local.conf)' \
 >   '  make live            build production then the live installer (PAYLOAD=... to reuse)' \
+>   '  make iso             build the live installer as a CD/DVD ISO 9660 medium' \
+>   '  make iso-test        boot that ISO from a virtual CD-ROM (OVMF)' \
 >   '  make sysext          build the sysext images in sysexts/' \
 >   '  make rpm             build the extctl RPM only' \
 >   '  make lint            rustfmt, clippy and shellcheck' \
@@ -155,6 +158,17 @@ live: init
 > require_submodules
 > "$(ROOT)/tools/build-live" $(if $(PAYLOAD),--payload "$(PAYLOAD)")
 
+iso: init
+> @. "$(LIB)"
+> cd_root
+> require_submodules
+> "$(ROOT)/tools/build-iso" $(if $(PAYLOAD),--payload "$(PAYLOAD)")
+
+iso-test: init
+> @. "$(LIB)"
+> cd_root
+> "$(ROOT)/tools/iso-test" $(if $(ISO),--iso "$(ISO)")
+
 sysext: init
 > @. "$(LIB)"
 > cd_root
@@ -172,6 +186,7 @@ lint:
 > uv run shellcheck -S warning \
 >     mkosi.bump mkosi.clean mkosi.postinst.initrd.chroot mkosi.finalize \
 >     mkosi.postinst.chroot tools/lib.sh tools/build-live tools/install-test \
+>     tools/build-iso tools/iso-test \
 >     tools/build-rpm tools/build-sysext tools/release tools/sign-image \
 >     updates/genkey.sh \
 >     components/operator-desktop/mkosi.extra/usr/lib/operator/operator-install-default-flatpaks.sh \
