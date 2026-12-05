@@ -23,11 +23,13 @@ desktop-family preset re-enables it.
   dedicated home partition. The partition itself is unencrypted; the
   per-user LUKS volumes are the encryption layer.
 - **Creation**: the engine calls homed's D-Bus `CreateHome` with a JSON
-  user record — admin groups (`sudo`, `wheel` and `systemd-journal`), plaintext
-  password plus a sha512 hash (via `openssl passwd -6`). The record is built
-  with `serde_json` and the call is made directly over D-Bus with `zbus` (no
-  `busctl`/`jq` subprocesses), so the password never appears in any process
-  argument list; it is fed to `openssl` on stdin.
+  user record — admin groups (`sudo`, `wheel` and `systemd-journal`), the
+  plaintext password plus a yescrypt verifier from libxcrypt's
+  `crypt_gensalt`/`crypt` (the scheme Fedora's own account tooling uses). The
+  record is built with `serde_json` and the call is made directly over D-Bus
+  with `zbus` (no `busctl`/`jq` subprocesses), and the verifier is computed
+  in-process, so the password never appears in an argument list or on another
+  process's stdin.
 - **Activation**: `CreateHome` activates then deactivates the home to store
   the LUKS key token. The engine re-activates with the plaintext password
   right after (when the caller passed plaintext) so SSH keys can be written

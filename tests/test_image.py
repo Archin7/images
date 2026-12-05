@@ -292,6 +292,24 @@ def test_homed_and_home_partition(machine) -> None:
     )
 
 
+def test_homed_verifier_is_yescrypt(machine) -> None:
+    """The homed identity carries a yescrypt verifier, not a weak hash.
+
+    Regression guard: the engine once shelled out to `openssl passwd -6`,
+    whose sha512-crypt round count cannot be raised from the CLI, leaving a
+    verifier that is cheap to crack offline.
+    """
+    enabled = machine.ssh("systemctl", "is-enabled", "systemd-homed")
+    if enabled.stdout.strip() != "enabled":
+        pytest.skip("non-desktop-family image (systemd-homed not enabled)")
+
+    identity = machine.ssh("cat", "/var/lib/systemd/home/smoke.identity")
+    assert identity.returncode == 0, f"cannot read smoke identity: {identity.stderr}"
+    assert '"$y$' in identity.stdout, (
+        "homed verifier is not yescrypt:\n" + identity.stdout
+    )
+
+
 def test_sysupdate_transfers_configured(machine) -> None:
     """All four OTA transfers ship and fetch over HTTPS from the same host."""
     listing = machine.ssh("ls", "/usr/lib/sysupdate.d")
