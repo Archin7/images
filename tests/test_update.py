@@ -22,8 +22,8 @@ The flow, and why each step asserts an outcome rather than restating config:
 7. Remove every value-based TPM2 token from root and swap and reboot once
    more: the pcrlock token alone must carry the boot, and the policy must
    still cover PCR 11 (kernel boot).
-8. Delete the UKI pcrlock descriptions, rebuild the policy and reboot: a
-   kernel the policy does not describe must not unlock root from the TPM.
+8. Boot a copy of the running UKI whose PCR 11 value the policy does not
+   authorise (one changed kernel argument): root must not unlock from the TPM.
 
 Each boot's journal, console, token inventory and pcrlock policy are kept as
 evidence in `.state/update-output/`; the upgrade is too expensive to re-run
@@ -38,6 +38,7 @@ import os
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import time
 from pathlib import Path
@@ -892,17 +893,65 @@ def test_pcrlock_alone_unlocks_the_updated_uki(upgrade: Upgrade) -> None:
     assert running == v2, f"the controlled boot rolled back to {running}"
 
 
-def test_pcrlock_refuses_an_undescribed_uki(upgrade: Upgrade) -> None:
-    """A UKI the policy does not describe must not unlock root from the TPM.
+def _cmdline_section(data: bytearray) -> tuple[int, int]:
+    """(file offset, raw size) of the .cmdline section of a PE/UKI."""
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    assert data[pe : pe + 4] == b"PE\0\0", "not a PE image"
+    count = struct.unpack_from("<H", data, pe + 6)[0]
+    optional = struct.unpack_from("<H", data, pe + 20)[0]
+    table = pe + 24 + optional
+    for index in range(count):
+        entry = table + index * 40
+        if data[entry : entry + 8].rstrip(b"\0") == b".cmdline":
+            _, _, size, offset = struct.unpack_from("<IIII", data, entry + 8)
+            return offset, size
+    raise AssertionError("the UKI carries no .cmdline section")
 
-    The policy authorises exactly the PCR 11 values that a .pcrlock description
-    predicted. Deleting the UKI descriptions and rebuilding the policy leaves
-    the running kernel undescribed. The value-based tokens are removed first:
-    while one exists it carries the boot regardless of PCR 11, and the refusal
-    would say nothing about the kernel binding.
+
+def _mutate_kernel_argument(source: Path, target: Path) -> None:
+    """Copy a UKI and change one kernel argument so its PCR 11 value moves.
+
+    The command line is measured into PCR 11, so the copy boots (`audit=1` is a
+    valid argument) while no description of the original can authorise it.
+    Deleting the description and rewriting the policy is not an option: the
+    policy's NV index refuses a rewrite once the boot has advanced PCR 11 (see
+    docs/known-issues.md), which is why the negative case changes the kernel.
+    """
+    data = bytearray(source.read_bytes())
+    offset, size = _cmdline_section(data)
+    line = bytes(data[offset : offset + size]).split(b"\0", 1)[0]
+    assert b"audit=0" in line, f"no audit=0 to change in the UKI cmdline: {line!r}"
+    changed = line.replace(b"audit=0", b"audit=1", 1)
+    data[offset : offset + size] = changed + bytes(size - len(changed))
+    target.write_bytes(data)
+
+
+def _pcr11_values(description: Path) -> set[str]:
+    """The sha256 PCR 11 values a .pcrlock description predicts."""
+    payload = json.loads(description.read_text())
+    return {
+        digest["digest"]
+        for record in payload.get("records", [])
+        if record.get("pcr") == 11
+        for digest in record.get("digests", [])
+        if digest.get("hashAlg") == "sha256"
+    }
+
+
+def test_pcrlock_refuses_an_undescribed_uki(upgrade: Upgrade) -> None:
+    """A kernel whose PCR 11 value the policy lacks must not unlock root.
+
+    The policy authorises exactly the PCR 11 values that a .pcrlock
+    description predicted. A copy of the running UKI with one changed kernel
+    argument still boots, but PCR 11 no longer matches the policy, so the
+    pcrlock token cannot unseal. The value-based tokens are removed first:
+    while one exists it carries the boot regardless of PCR 11.
     """
     machine = upgrade.machine
-    evidence_path = upgrade.directory.parent / "undescribed-uki-evidence.txt"
+    v2 = upgrade.version_after
+    arch = upgrade.arch
+    workdir = upgrade.directory.parent
+    evidence_path = workdir / "undescribed-uki-evidence.txt"
     lines = ["## undescribed UKI: the TPM must refuse to unlock root", ""]
 
     def record(*extra: str) -> None:
@@ -928,47 +977,75 @@ def test_pcrlock_refuses_an_undescribed_uki(upgrade: Upgrade) -> None:
     record("", "### LUKS2 tokens after removing the value-based ones")
     record(*_token_inventory(machine))
 
-    predict = machine.ssh("/usr/lib/systemd/systemd-pcrlock", "predict")
-    before = predict.stdout + predict.stderr
-    mask = re.search(r"^PCRs in protection mask: .*$", before, re.MULTILINE)
-    record("", "### systemd-pcrlock predict (descriptions installed)", before.rstrip())
-    assert mask and re.search(r"\b11 \(kernel-boot\)", mask.group(0)), (
-        "PCR 11 is not in the protection mask before the descriptions are "
-        "deleted, so this test would not measure the kernel binding\n" + before
-    )
+    source = workdir / f"Operator_{v2}_x86-64.efi"
+    assert source.is_file(), f"no v2 UKI artifact at {source}"
+    mutant = workdir / f"Operator_{int(v2) + 1}_{arch}+3-0.efi"
+    _mutate_kernel_argument(source, mutant)
 
-    deleted = machine.ssh("rm", "-rf", "/var/lib/pcrlock.d/650-uki.pcrlock.d")
-    assert deleted.returncode == 0, deleted.stderr
-    rebuilt = machine.ssh(
-        "/usr/lib/systemd/systemd-pcrlock",
-        "make-policy",
-        "--location=770",
+    installed = sorted(
+        name for name in _entries(machine) if name.startswith(f"Operator_{v2}_")
+    )
+    assert installed, f"no v2 UKI on the ESP: {sorted(_entries(machine))}"
+    installed_path = f"{UKI_DIR}/{installed[-1]}"
+    mutant_path = f"{UKI_DIR}/{mutant.name}"
+
+    uploaded = subprocess.run(
+        ["uv", "run", "mkosi", "--machine", MACHINE, "ssh", "--", "tee", mutant_path],
+        cwd=ROOT,
+        input=mutant.read_bytes(),
+        capture_output=True,
+        env=CHILD_ENV,
         timeout=300,
     )
-    rebuilt_output = rebuilt.stdout + rebuilt.stderr
+    assert uploaded.returncode == 0, (
+        "could not install the mutant UKI on the ESP: "
+        + uploaded.stderr.decode(errors="replace")
+    )
+    record("", f"installed {mutant_path} on the ESP")
+
+    def describe(uki: str, name: str) -> Path:
+        out = f"/run/{name}.pcrlock"
+        described = machine.ssh(
+            "/usr/lib/systemd/systemd-pcrlock", "lock-uki", uki, f"--pcrlock={out}"
+        )
+        assert described.returncode == 0, (
+            f"could not describe {uki}:\n{described.stdout}{described.stderr}"
+        )
+        fetched = machine.ssh("cat", out)
+        assert fetched.returncode == 0, fetched.stderr
+        path = workdir / f"{name}.pcrlock"
+        path.write_text(fetched.stdout)
+        return path
+
+    installed_values = _pcr11_values(describe(installed_path, "installed"))
+    mutant_values = _pcr11_values(describe(mutant_path, "mutant"))
+
+    policy = json.loads(_read(machine, "/var/lib/systemd/pcrlock.json"))
+    authorised = {
+        value
+        for entry in policy.get("pcrValues", [])
+        if entry.get("pcr") == 11
+        for value in entry.get("values", [])
+    }
     record(
         "",
-        "$ rm -rf /var/lib/pcrlock.d/650-uki.pcrlock.d",
-        f"$ systemd-pcrlock make-policy --location=770 -> {rebuilt.returncode}",
-        rebuilt_output.rstrip(),
+        f"installed UKI: {installed_path}",
+        f"mutant UKI: {mutant_path}",
+        f"policy PCR 11 values: {sorted(authorised)}",
+        f"installed UKI PCR 11 values: {sorted(installed_values)}",
+        f"mutant UKI PCR 11 values: {sorted(mutant_values)}",
     )
-    assert rebuilt.returncode == 0, (
-        "could not rebuild the TPM policy without the UKI descriptions:\n"
-        + rebuilt_output
+    assert installed_values <= authorised, (
+        "the policy does not authorise the UKI that is running, so the negative "
+        "case would not be measuring the kernel binding"
     )
-
-    predict = machine.ssh("/usr/lib/systemd/systemd-pcrlock", "predict")
-    after = predict.stdout + predict.stderr
-    record("", "### systemd-pcrlock predict (descriptions deleted)", after.rstrip())
-    mask = re.search(r"^PCRs in protection mask: .*$", after, re.MULTILINE)
-    assert mask and not re.search(r"\b11 \(kernel-boot\)", mask.group(0)), (
-        "PCR 11 is still in the protection mask after deleting the UKI "
-        "descriptions: the running kernel is still described somewhere, so the "
-        "next boot would not prove the negative\n" + after
+    assert not mutant_values & authorised, (
+        "the policy authorises the mutant's PCR 11 value, so a successful boot "
+        "would prove nothing"
     )
 
-    # Nothing describes this kernel before the initrd unlock, so the policy the
-    # TPM is asked to enforce cannot authorise PCR 11.
+    # Nothing describes the mutant, and nothing runs before the initrd unlock,
+    # so the TPM must refuse to unseal the volume key.
     console_from = machine.log.stat().st_size if machine.log.exists() else 0
     with pytest.raises(AssertionError):
         _reboot(machine, timeout=UNLOCK_BOOT_TIMEOUT)
