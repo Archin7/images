@@ -76,7 +76,7 @@ $(cat "$err")"
             *'"type"'*) ;;
             *) echo "$dev: token $id exported no type field" >&2; return 1 ;;
         esac
-        printf '%s\t%s\t%s\t%s\t%s\n' \
+        printf '%s|%s|%s|%s|%s\n' \
             "$id" \
             "$(printf '%s' "$flat" | sed -n 's/.*"type"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')" \
             "$(printf '%s' "$flat" | sed -n 's/.*"keyslots"[[:space:]]*:[[:space:]]*\[[[:space:]]*"\([0-9][0-9]*\)".*/\1/p')" \
@@ -91,8 +91,9 @@ $(cat "$err")"
 slot_of() {
     local dev="$1" want="$2" id type slot pcrlock recovery out="" rows
     rows="$(token_rows "$dev")" || return 1
-    while IFS=$'\t' read -r id type slot pcrlock recovery; do
+    while IFS='|' read -r id type slot pcrlock recovery; do
         [ -n "$out" ] && break
+        [ -n "$slot" ] || continue
         case "$want" in
         tpm2-value) [ "$type" = systemd-tpm2 ] && [ "$pcrlock" = no ] && out="$slot" ;;
         tpm2-pcrlock) [ "$type" = systemd-tpm2 ] && [ "$pcrlock" = yes ] && out="$slot" ;;
@@ -107,7 +108,7 @@ slot_of() {
 id_of() {
     local dev="$1" want="$2" id type slot pcrlock recovery out="" rows
     rows="$(token_rows "$dev")" || return 1
-    while IFS=$'\t' read -r id type slot pcrlock recovery; do
+    while IFS='|' read -r id type slot pcrlock recovery; do
         [ -n "$out" ] && break
         [ -n "$slot" ] || continue
         case "$want" in
@@ -159,20 +160,23 @@ for part in Operator-root Operator-swap; do
     esac
     note "  => $part is bound to the pcrlock policy (keyslot $pcrlock_slot)"
 
-    value_slot="$(slot_of "$dev" tpm2-value)" || die "$part: cannot enumerate the LUKS tokens"
-    [ -n "$value_slot" ] || continue
+    value_id="$(id_of "$dev" tpm2-value)" || die "$part: cannot enumerate the LUKS tokens"
+    [ -n "$value_id" ] || continue
 
     recovery_slot="$(slot_of "$dev" recovery)" || die "$part: cannot enumerate the LUKS tokens"
     [ -n "$recovery_slot" ] ||
         die "$part has no recovery token yet; keeping the value token (run the first-boot wizard first)"
 
-    note "Removing the value-based token from $part (keyslot $value_slot)..."
-    cryptsetup luksKillSlot "$dev" "$value_slot"
+    # Remove the token, not the keyslot: the keyslot then has no token that
+    # unlocks it automatically, and killing it would also destroy the sealed
+    # copy of the volume key. The recovery token stays as the fallback.
+    note "Removing the value-based token from $part (token $value_id)..."
+    cryptsetup token remove --token-id "$value_id" "$dev"
 
-    # Killing the value token must not have taken anything else with it, and a
-    # second value token must not stay behind (it would still carry the boot).
-    left="$(slot_of "$dev" tpm2-value)" || die "$part: cannot enumerate the LUKS tokens"
-    [ -z "$left" ] || die "$part still has a value-based token (keyslot $left) after removing $(printf '%s' "$value_slot")"
+    # The token must be gone, the pcrlock token and the recovery token must
+    # have survived.
+    left="$(id_of "$dev" tpm2-value)" || die "$part: cannot enumerate the LUKS tokens"
+    [ -z "$left" ] || die "$part still has a value-based token (token $left)"
     recovery_slot="$(slot_of "$dev" recovery)" || die "$part: cannot enumerate the LUKS tokens"
     [ -n "$recovery_slot" ] || die "$part lost its recovery token when the value token was removed"
     note "  => $part has no value-based token; the pcrlock token carries the next boot"
