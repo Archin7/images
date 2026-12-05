@@ -5,24 +5,25 @@
 #   make iso [PAYLOAD=prod.raw] [mkosi args...]
 #   tools/build-iso [--payload PROD.raw] [--from LIVE.raw]
 #
-# The medium is the live installer: stage 1 and 2 are `make live`
-# (tools/build-live). That builds (or reuses, with --payload) a signed
-# production image, bakes it in as /usr/install/operator.raw, and builds the
-# `live` profile. This tool adds the `live-iso` profile, which keeps the
-# content identical but builds the image with 2048-byte sectors: a CD-ROM
-# block device reports 2048-byte logical sectors and the kernel reads the
-# GPT at LBA 1 in those units, so a 512-byte-sector image has no visible
-# partitions on an optical medium and its usr partition cannot be dissected.
+# The medium is the live installer, not a second image: stage 1 and 2 are
+# `make live` (tools/build-live). That builds (or reuses, with --payload) a
+# signed production image, bakes it in as /usr/install/operator.raw, and
+# builds the `live` profile.
 #
-# The live profile sets ElTorito=yes, so systemd-repart (>= 261) also writes
-# an ISO 9660 volume descriptor and an El Torito boot catalog whose EFI entry
+# The live profile sets ElTorito=yes, so systemd-repart (>= 261) writes an
+# ISO 9660 volume descriptor and an El Torito boot catalog whose EFI entry
 # points at the image's ESP. The ISO 9660 filesystem itself is a small
-# descriptor stub; the content lives in the GPT partitions.
+# descriptor stub; the installer content lives in the GPT partitions.
 #
-# The CD variant is built into mkosi.output/cd; this tool publishes it as
-# mkosi.output/Operator-Live_<version>_<arch>.iso (a hardlink when the
-# filesystem allows) after checking that it really is ISO 9660 with an El
-# Torito boot record. The USB medium stays the 512-byte `live` .raw.
+# On an optical device the kernel exposes no partition nodes for sr0, so
+# systemd's mount.usr=dissect attaches the medium to a loop device through
+# systemd-loop@<dev>.service, which runs systemd-dissect. The live profile
+# therefore carries systemd-container in InitrdPackages; without it that
+# unit fails and the boot drops to emergency after a 45s wait.
+#
+# This tool publishes the live image under a .iso name (a hardlink when the
+# filesystem allows, so signing the .raw in place also updates the .iso) and
+# checks that it really is ISO 9660 with an El Torito boot record.
 #
 # --from skips the build and only publishes/verifies an existing live image.
 set -euo pipefail
@@ -74,12 +75,12 @@ if [ -n "$from" ]; then
     [ -f "$from" ] || die "no such live image: $from"
     live="$from"
 else
-    build_args=(--profile=live-iso)
+    build_args=()
     [ -n "$payload" ] && build_args+=(--payload "$payload")
     "$PWD/tools/build-live" "${build_args[@]}" "${mkosi_args[@]}"
-    live="$(find mkosi.output/cd -maxdepth 1 -name 'Operator-Live_*_x86-64.raw' \
+    live="$(find mkosi.output -maxdepth 1 -name 'Operator-Live_*_x86-64.raw' \
         -type f -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-)"
-    [ -n "$live" ] || die "no Operator-Live_*_x86-64.raw produced in mkosi.output/cd"
+    [ -n "$live" ] || die "no Operator-Live_*_x86-64.raw produced in mkosi.output"
 fi
 
 case "$live" in

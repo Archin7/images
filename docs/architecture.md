@@ -34,10 +34,9 @@ Profiles are selected in the untracked `mkosi.local.conf`
   update server instead of the production one. |
 | `live` | The live installer image (`Operator-Live`): boots a live session
   (autologin `live` user) that flashes the baked production image to a disk
-  via `operator-install`. The same content also builds as an ISO 9660/El
-  Torito medium for optical media (`make iso`); see docs/live-install.md for
-  its current boot limitation. Never enabled in production builds —
-  see docs/live-install.md |
+  via `operator-install`. The same image is also an ISO 9660/El Torito
+  medium (`make iso`) that boots from CD/DVD as well as USB. Never enabled
+  in production builds — see docs/live-install.md |
 
 Profiles are additive: enabling `desktop,shell` merges both config trees.
 The `desktop` profile is a prerequisite for `shell`.
