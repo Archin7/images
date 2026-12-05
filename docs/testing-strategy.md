@@ -61,8 +61,18 @@ credentials) and the whole suite shares that single boot:
   into the immutable factory, not mutable copies or missing files
 - `test_firstboot_settings_applied` — locale, keymap and timezone
   credentials were all applied, not only the hostname
-- `test_sysupdate_transfers_configured` — each of the four transfers is
-  parsed: HTTPS source, target path and match pattern
+- `test_sysupdate_transfers_configured` — the four transfers share one
+  source origin (HTTPS, or the devel gateway for a devel build), write to
+  read-only partitions, and boot-count the UKI with two instances
+- `test_sysupdate_definitions_parse` — systemd-sysupdate itself loads the
+  shipped transfers (`list --offline`) and resolves the running version and
+  its three partition targets; any parse diagnostic fails the run
+- `test_sysupdate_reports_malformed_transfer` — the negative control: a copy
+  of the transfers with one broken file is reported, so the clean run above
+  means something
+- `test_shipped_update_manifest_trust_chain` — a manifest signed by
+  `updates/sign.py` verifies with gpgv against the image's keyring, and one
+  altered digest behind the same signature is rejected
 - `test_boot_counting_configuration` — `/etc/kernel/tries` is 3 and
   `loader.conf` carries no `default` line; a missing `bootctl` fails
 - `test_sysupdate_timer_enabled` — the OTA poll timer
@@ -92,6 +102,35 @@ extctl signing tests demonstrate the pattern: one trust store is generated
 per session (`extctl keygen` refuses to clobber a key, and regenerating it
 invalidates installed extensions), and each signing test removes both stale
 installs before it begins.
+
+### OTA upgrade (`make test-update`)
+
+`tests/test_update.py` is the only test that upgrades a machine. It is not
+part of `make test`: it mutates the running system and costs two builds.
+
+- It boots the newest built image and records its version. The image must
+  be a devel build, whose transfers point at the host's dev update server
+  through qemu's user-mode networking gateway (`10.0.2.2`).
+- It builds the next version from the same tree and serves its artifacts
+  with `updates/serve.py`, which signs `SHA256SUMS` with the dev key.
+- It tampers with the served manifest. systemd-sysupdate must refuse the
+  update and leave the running system and its partitions untouched.
+- It restores the manifest and upgrades for real: the new version's boot
+  entry must carry a fresh three-try counter, the inactive A/B partitions
+  must be rewritten, and `systemd-sysupdate pending` must report it.
+- It reboots twice. The new version must run, the boot counter must
+  decrement on each boot (`+3-0` to `+2-1` to `+1-2`), and nothing may
+  roll back.
+
+After a run, the second build and an `upgrade-evidence.txt` transcript of what
+the guest reported stay in `.state/update-output` (gitignored). The version
+pointer is restored and the partial build history is dropped, so `make vm`
+keeps booting the image the tree was built with.
+
+Invoke it as `make test-update PROFILES=devel` after building v1 with the
+same profile. The dev server must listen on the worktree's update port
+(`make doctor` prints it), and the dev update key must be the one the
+image shipped, so run `make update-key` before building v1.
 
 ### Pure helper tests
 

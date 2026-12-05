@@ -44,6 +44,12 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="accepted for compatibility; the image tests already run by default",
     )
     parser.addoption(
+        "--run-update",
+        action="store_true",
+        default=False,
+        help="run the OTA upgrade test (make test-update; builds a second image)",
+    )
+    parser.addoption(
         "--skip-image",
         action="store_true",
         default=False,
@@ -52,6 +58,14 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if not config.getoption("--run-update"):
+        for item in items:
+            if "update" in item.keywords:
+                item.add_marker(
+                    pytest.mark.skip(
+                        reason="OTA upgrade test: run `make test-update` (it builds v2)"
+                    )
+                )
     if not config.getoption("--skip-image"):
         return
     for item in items:

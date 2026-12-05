@@ -13,13 +13,17 @@ configuration which produced it is still spelled the same way.
 
 from __future__ import annotations
 
+import base64
 import ctypes
+import hashlib
 import json
 import re
+import shlex
+from pathlib import Path
 
 import pytest
 
-from smokeenv import ADMIN_PASSWORD, ADMIN_USER, HOSTNAME
+from smokeenv import ADMIN_PASSWORD, ADMIN_USER, HOSTNAME, ROOT, run_host
 
 # Journal/service failures that are expected on a clean first boot. Anything
 # else matching the checks below is a test failure. Keep every pattern
@@ -356,39 +360,316 @@ def _ini(text: str) -> dict[str, dict[str, str]]:
     return sections
 
 
-def test_sysupdate_transfers_configured(machine) -> None:
-    """All four OTA transfers ship and can actually fetch their artifact.
+SYSUPDATE_DEFINITIONS = "/usr/lib/sysupdate.d"
+IMPORT_PUBRING = "/usr/lib/systemd/import-pubring.pgp"
 
-    Counting the files would restate the config; each transfer is parsed and
-    its source URL, target path and match pattern are asserted, because a
-    transfer with a wrong URL or pattern never updates and never errors.
+# Where a transfer may fetch from: the production server over HTTPS, or - on a
+# devel build - the qemu host gateway that updates/serve.py listens on.
+SOURCE_URL = re.compile(r"^(?:https://[^/]+/|http://10\.0\.2\.2:\d+/)$")
+
+# systemd-sysupdate logs a transfer file it cannot use and carries on with exit
+# status 0, so a typo in the shipped config is only visible in its output.
+PARSE_DIAGNOSTIC = re.compile(
+    r"Failed to parse|Invalid argument|Unknown key|Unknown section|ignoring"
+)
+
+# A transfer systemd must reject: Type= takes an enum and an unknown value is
+# reported (an unknown key is only warned about, and never fails an update).
+MALFORMED_TRANSFER = """\
+[Transfer]
+ProtectVersion=%A
+
+[Source]
+Type=not-a-resource-type
+Path=/tmp/sysupdate-malformed/source
+MatchPattern=%M_@v_%a.efi
+
+[Target]
+Type=regular-file
+Path=/tmp/sysupdate-malformed/target
+MatchPattern=%M_@v_%a.efi
+"""
+
+
+def _sysupdate(machine) -> str:
+    """Absolute path of systemd-sysupdate, which systemd installs outside $PATH."""
+    found = machine.ssh("command", "-v", "systemd-sysupdate")
+    if found.returncode == 0 and found.stdout.strip():
+        return found.stdout.strip()
+    if machine.ssh("test", "-x", "/usr/lib/systemd/systemd-sysupdate").returncode == 0:
+        return "/usr/lib/systemd/systemd-sysupdate"
+    raise AssertionError(
+        "systemd-sysupdate is not installed, so the shipped OTA transfers and "
+        "the enabled timer can never act"
+    )
+
+
+def _os_release(machine) -> dict[str, str]:
+    result = machine.ssh("cat", "/usr/lib/os-release")
+    assert result.returncode == 0, f"cannot read /usr/lib/os-release: {result.stderr}"
+    fields = {}
+    for line in result.stdout.splitlines():
+        if "=" in line and not line.startswith("#"):
+            key, value = line.split("=", 1)
+            fields[key] = value.strip().strip('"')
+    return fields
+
+
+def _boot_entry(machine) -> tuple[str, str]:
+    """Version and architecture of the running version's boot-counted UKI."""
+    version = _os_release(machine)["VERSION_ID"]
+    listing = machine.ssh("ls", "/boot/EFI/Linux")
+    assert listing.returncode == 0, f"cannot list /boot/EFI/Linux: {listing.stderr}"
+    for name in sorted(listing.stdout.split()):
+        match = re.fullmatch(r"Operator_([^_]+)_([^+]+)\+[^/]*\.efi", name)
+        if match and match.group(1) == version:
+            return match.group(1), match.group(2)
+    raise AssertionError(
+        f"/boot/EFI/Linux has no boot-counted entry for {version}: "
+        f"{listing.stdout!r}"
+    )
+
+
+def _output(result) -> str:
+    return result.stdout + result.stderr
+
+
+def _push(machine, path: str, data: bytes) -> None:
+    """Write a small host file into the guest without an ssh file-copy path.
+
+    The command travels as one argv token: mkosi ssh joins its arguments and the
+    guest's shell parses the result, so a script with spaces would lose its
+    quoting on the way.
     """
-    listing = machine.ssh("ls", "/usr/lib/sysupdate.d")
+    encoded = base64.b64encode(data).decode()
+    script = f"mkdir -p $(dirname {path}) && printf %s {encoded} | base64 -d > {path}"
+    result = machine.ssh("sh -c " + shlex.quote(script))
+    assert result.returncode == 0, f"cannot write {path}: {result.stderr}"
+
+
+def test_sysupdate_transfers_configured(machine) -> None:
+    """The four OTA transfers agree on one source and carry usable settings.
+
+    Counting the files would restate the config. What each transfer must get
+    right to ever update anything is its source, its target and its match
+    pattern; systemd-sysupdate's own verdict on the files is asserted in
+    test_sysupdate_definitions_parse.
+    """
+    listing = machine.ssh("ls", SYSUPDATE_DEFINITIONS)
     assert listing.returncode == 0, listing.stderr
     transfers = sorted(
         name for name in listing.stdout.split() if name.endswith(".transfer")
     )
     assert len(transfers) == 4, f"expected 4 transfers, got: {transfers}"
 
-    hosts = set()
+    urls = set()
+    partition_targets = 0
+    boot_counter = None
     for name in transfers:
-        content = machine.ssh("cat", f"/usr/lib/sysupdate.d/{name}")
+        content = machine.ssh("cat", f"{SYSUPDATE_DEFINITIONS}/{name}")
         assert content.returncode == 0, content.stderr
         sections = _ini(content.stdout)
         source = sections.get("Source", {})
         target = sections.get("Target", {})
+        transfer = sections.get("Transfer", {})
+        assert transfer.get("ProtectVersion") == "%A", (
+            f"{name}: the running version is not protected: {transfer}"
+        )
         assert source.get("Type") == "url-file", (
             f"{name}: Source is not url-file: {source}"
         )
         url = source.get("Path", "")
-        assert url.startswith("https://"), (
-            f"{name}: Source.Path is not HTTPS: {url!r}"
+        assert SOURCE_URL.match(url), (
+            f"{name}: Source.Path is neither the production server nor the dev "
+            f"gateway: {url!r}"
         )
-        hosts.add(url.split("/")[2])
+        urls.add(url)
         assert source.get("MatchPattern"), f"{name}: no Source.MatchPattern"
         assert target.get("Path"), f"{name}: no Target.Path"
         assert target.get("MatchPattern"), f"{name}: no Target.MatchPattern"
-    assert len(hosts) == 1, f"transfers fetch from different hosts: {sorted(hosts)}"
+        if target.get("Type") == "partition":
+            partition_targets += 1
+            assert target.get("ReadOnly") == "1", (
+                f"{name}: the target partition is writable: {target}"
+            )
+        else:
+            boot_counter = target
+    assert len(urls) == 1, f"transfers fetch from different origins: {sorted(urls)}"
+    assert partition_targets == 3, (
+        "expected usr, usr-verity and usr-verity-sig partition targets, got "
+        f"{partition_targets} of {len(transfers)}"
+    )
+    # The UKI is the entry point: boot counted, and only two versions kept.
+    assert boot_counter is not None, "no regular-file (UKI) transfer"
+    assert boot_counter.get("TriesLeft") == "3", boot_counter
+    assert boot_counter.get("TriesDone") == "0", boot_counter
+    assert boot_counter.get("InstancesMax") == "2", boot_counter
+
+
+def test_sysupdate_definitions_parse(machine) -> None:
+    """systemd-sysupdate itself loads the shipped transfers and resolves them.
+
+    --offline keeps the updater to what is installed, so this needs no server
+    and no network: it is systemd's verdict on the four files in
+    /usr/lib/sysupdate.d. A broken transfer is logged and skipped with exit
+    status 0, which is why the output is checked for diagnostics and not only
+    the exit status: a typo would otherwise never update and never fail.
+    """
+    version = _os_release(machine)["VERSION_ID"]
+    binary = _sysupdate(machine)
+
+    result = machine.ssh(binary, "list", "--offline", "--json=short")
+    output = _output(result)
+    assert result.returncode == 0, f"systemd-sysupdate could not run:\n{output}"
+    assert not PARSE_DIAGNOSTIC.search(output), (
+        "systemd-sysupdate reported a problem with the shipped transfers:\n" + output
+    )
+    payload = [line for line in result.stdout.splitlines() if line.startswith("{")]
+    assert payload, f"systemd-sysupdate produced no version listing:\n{output}"
+    listed = json.loads(payload[-1])
+    assert listed.get("current") == version, (
+        f"systemd-sysupdate resolved version {listed.get('current')!r} while the "
+        f"image runs {version}"
+    )
+    assert version in listed.get("all", []), listed
+
+    # Per-resource resolution: the three partitions an update writes into are
+    # found by label and carry the UUIDs of the running version.
+    detail = machine.ssh(binary, "list", "--offline", version)
+    detail_output = _output(detail)
+    assert detail.returncode == 0, f"cannot list {version}:\n{detail_output}"
+    assert not PARSE_DIAGNOSTIC.search(detail_output), detail_output
+    resolved = [
+        line.split()
+        for line in detail.stdout.splitlines()
+        if line.strip().startswith("partition ")
+    ]
+    assert len(resolved) == 3, (
+        f"systemd-sysupdate resolved {len(resolved)} of 3 partition targets:\n"
+        + detail_output
+    )
+    on_disk = machine.ssh("lsblk", "-P", "-o", "PARTLABEL,PARTUUID")
+    assert on_disk.returncode == 0, on_disk.stderr
+    uuid_by_label = {}
+    for line in on_disk.stdout.splitlines():
+        fields = dict(re.findall(r'(\w+)="([^"]*)"', line))
+        uuid_by_label[fields.get("PARTLABEL", "")] = fields.get("PARTUUID", "")
+    expected = {
+        uuid_by_label[f"Operator_{version}_verity_sig"],
+        uuid_by_label[f"Operator_{version}_verity"],
+        uuid_by_label[f"Operator_{version}"],
+    }
+    reported = {row[2] for row in resolved}
+    assert reported == expected, (
+        "systemd-sysupdate resolved partitions other than the ones the running "
+        f"version owns: {sorted(reported)} != {sorted(expected)}"
+    )
+
+
+def test_sysupdate_reports_malformed_transfer(machine) -> None:
+    """A broken transfer really is flagged, so the clean run means something.
+
+    Negative control for test_sysupdate_definitions_parse: a copy of the
+    shipped transfers plus one malformed file must produce a diagnostic naming
+    that file. The exit status stays 0 (systemd skips what it cannot parse),
+    which is exactly why the suite asserts on the output.
+    """
+    binary = _sysupdate(machine)
+    scratch = "/tmp/sysupdate-malformed"
+    script = (
+        f"rm -rf {scratch} && mkdir -p {scratch} && "
+        f"cp {SYSUPDATE_DEFINITIONS}/*.transfer {scratch}/ && "
+        f"cat > {scratch}/99-broken.transfer <<'EOF'\n{MALFORMED_TRANSFER}EOF"
+    )
+    staged = machine.ssh("sh -c " + shlex.quote(script))
+    assert staged.returncode == 0, staged.stderr
+
+    broken = machine.ssh(binary, f"--definitions={scratch}", "list", "--offline")
+    broken_output = _output(broken)
+    assert PARSE_DIAGNOSTIC.search(broken_output), (
+        "systemd-sysupdate accepted a malformed transfer without reporting it, "
+        "so a typo in the shipped config would go unnoticed:\n" + broken_output
+    )
+    assert "99-broken.transfer" in broken_output, (
+        "the diagnostic does not name the broken transfer:\n" + broken_output
+    )
+
+    machine.ssh("rm", "-f", f"{scratch}/99-broken.transfer")
+    control = machine.ssh(binary, f"--definitions={scratch}", "list", "--offline")
+    assert not PARSE_DIAGNOSTIC.search(_output(control)), (
+        "the copied shipped transfers do not pass cleanly:\n" + _output(control)
+    )
+
+
+def test_shipped_update_manifest_trust_chain(machine, tmp_path) -> None:
+    """The image's update keyring accepts a real manifest, not a tampered one.
+
+    The manifest is produced and signed by updates/sign.py - the code behind
+    `make sign-updates` - and verified in the guest with gpgv against the
+    keyring baked into the image, which is the trust anchor an OTA update
+    relies on. One digest is then altered and the signature left in place, so
+    the same check must fail: a valid signature over different bytes cannot
+    pass.
+    """
+    if machine.ssh("test", "-f", IMPORT_PUBRING).returncode != 0:
+        pytest.skip(f"{IMPORT_PUBRING} is not shipped in this image")
+    dev_pubring = (
+        Path(ROOT)
+        / "mkosi.profiles/devel/mkosi.extra/usr/lib/systemd/import-pubring.pgp"
+    )
+    guest = machine.ssh("sha256sum", IMPORT_PUBRING)
+    assert guest.returncode == 0, guest.stderr
+    if guest.stdout.split()[0] != hashlib.sha256(dev_pubring.read_bytes()).hexdigest():
+        pytest.skip(
+            "the image was built with a different update keyring than this "
+            "checkout's dev update key"
+        )
+
+    version, arch = _boot_entry(machine)
+    uuid = "0123456789abcdef0123456789abcdef"
+    source = tmp_path / "update"
+    source.mkdir()
+    for name in (
+        f"Operator_{version}_{arch}.usr-{arch}-verity-sig.{uuid}.raw",
+        f"Operator_{version}_{arch}.usr-{arch}-verity.{uuid}.raw",
+        f"Operator_{version}_{arch}.usr-{arch}.{uuid}.raw",
+        f"Operator_{version}_{arch}.efi",
+    ):
+        (source / name).write_bytes(b"operator update artifact\n")
+
+    signed = run_host(
+        "uv", "run", "python", "updates/sign.py", "--dir", str(source), timeout=120
+    )
+    if signed.returncode != 0:
+        pytest.skip(
+            "the dev update-signing key is unavailable in this checkout "
+            f"(`make update-key`): {signed.stderr.strip()}"
+        )
+
+    guest_dir = "/tmp/sysupdate-manifest"
+    manifest = (source / "SHA256SUMS").read_bytes()
+    _push(machine, f"{guest_dir}/SHA256SUMS", manifest)
+    _push(machine, f"{guest_dir}/SHA256SUMS.gpg", (source / "SHA256SUMS.gpg").read_bytes())
+
+    verify = machine.ssh(
+        "gpgv", "--keyring", IMPORT_PUBRING,
+        f"{guest_dir}/SHA256SUMS.gpg", f"{guest_dir}/SHA256SUMS",
+    )
+    assert verify.returncode == 0, (
+        "gpgv rejected a manifest signed by the image's update key:\n" + _output(verify)
+    )
+
+    digest, separator, rest = manifest.partition(b" *")
+    tampered = bytes([ord("0") if digest[:1] != b"0" else ord("1")]) + digest[1:]
+    _push(machine, f"{guest_dir}/SHA256SUMS", tampered + separator + rest)
+    rejected = machine.ssh(
+        "gpgv", "--keyring", IMPORT_PUBRING,
+        f"{guest_dir}/SHA256SUMS.gpg", f"{guest_dir}/SHA256SUMS",
+    )
+    assert rejected.returncode != 0, (
+        "gpgv accepted a manifest that does not match its signature:\n"
+        + _output(rejected)
+    )
 
 
 def test_homed_and_home_partition(machine) -> None:

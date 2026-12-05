@@ -4,9 +4,32 @@
 from __future__ import annotations
 
 import hashlib
+import os
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+# The Autolith/Nix shell exports an LD_LIBRARY_PATH that makes Fedora binaries
+# (the system openssl, qemu helpers, gpg) fail with symbol errors; tools/lib.sh
+# unsets it for the same reason. Host children must not inherit it.
+CHILD_ENV = {
+    k: v for k, v in os.environ.items() if k not in ("LD_LIBRARY_PATH", "LD_PRELOAD")
+}
+
+
+def run_host(
+    *args: str, timeout: float | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run a repository tool on the host with the cleaned environment."""
+    return subprocess.run(
+        list(args),
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env=CHILD_ENV,
+        timeout=timeout,
+    )
 
 # One machine name per worktree: two checkouts running the suite at the same
 # time must not share a VM or an ssh port.
