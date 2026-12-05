@@ -83,15 +83,29 @@ done
 kill "$qemu_pid" 2>/dev/null || true
 wait "$qemu_pid" 2>/dev/null || true
 
+# Failure diagnostics: the initrd's designator-usr wait is in the serial log
+# even when the emergency text (console-only) is not, so print what the log has
+# before dying instead of sending the reader to a screenshot.
+fail_with_log() {
+    printf 'error: %s\n' "$*" >&2
+    if grep -q 'designator-usr' "$log" 2>/dev/null; then
+        printf 'last designator-usr line:\n' >&2
+        grep 'designator-usr' "$log" | tail -1 >&2
+    fi
+    printf 'last 10 lines of %s:\n' "$log" >&2
+    tail -10 "$log" >&2
+    exit 1
+}
+
 # Evidence that the boot came from the optical drive, not from a disk.
 grep -q 'UEFI QEMU DVD-ROM' "$log" ||
-    die "the firmware never booted the CD-ROM drive; see $log"
+    fail_with_log "the firmware never booted the CD-ROM drive"
 
 # A boot that fails the loop fallback drops to the emergency shell. That text
 # goes to the console, which the serial log mirrors only until switch-root, so
 # catch it whenever it did get written.
 if grep -qiE 'emergency mode|emergency\.target|Timed out waiting for device' "$log"; then
-    die "the boot dropped to the emergency shell; see $log"
+    fail_with_log "the boot dropped to the emergency shell"
 fi
 
 # The serial console stops at switch-root, so what this proves is that the initrd
@@ -100,7 +114,7 @@ fi
 if grep -qiE 'operator-live-setup|\[live@|login:' "$log"; then
     note "the live root came up from the optical medium (evidence in $log)"
 else
-    die "the live system did not come up from the medium within ${timeout_s}s; see $log"
+    fail_with_log "the live system did not come up from the medium within ${timeout_s}s"
 fi
 
 cat <<EOF
