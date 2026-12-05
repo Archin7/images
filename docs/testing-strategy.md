@@ -43,13 +43,15 @@ failures. Catches: missing etc.conf entries, broken PAM, wrong sudoers, bad
 service enablement, broken tmpfiles rules — all simultaneously.
 
 Implemented in `tests/` as pytest integration tests (`make test`, or
-`uv run pytest --run-image`). The `machine` fixture boots the built image
+`uv run pytest`; `--skip-image` runs only the pure tests). The `machine`
+fixture boots the built image
 once (ephemeral first boot, driven non-interactively via firstboot
 credentials) and the whole suite shares that single boot:
 
 - `test_no_unexpected_error_priority_entries` — `journalctl -p err`
   filtered through an explicit allowlist of known-benign VM noise
-- `test_admin_user_created` — the wizard provisioned the `smoke` user
+- `test_admin_user_created` — the wizard created a usable admin: uid, home,
+  `wheel` membership and a sudo rule that actually applies
 - `test_hostname_from_credential` — the firstboot hostname credential wins
   over the baked-in default
 - `test_no_failed_units` — `systemctl --failed` is empty
@@ -57,29 +59,53 @@ credentials) and the whole suite shares that single boot:
   `usr=signed` and encrypted root/swap
 - `test_factory_etc_whitelist` — whitelisted `/etc` entries are symlinks
   into the immutable factory, not mutable copies or missing files
+- `test_firstboot_settings_applied` — locale, keymap and timezone
+  credentials were all applied, not only the hostname
+- `test_sysupdate_transfers_configured` — each of the four transfers is
+  parsed: HTTPS source, target path and match pattern
 - `test_boot_counting_configuration` — `/etc/kernel/tries` is 3 and
-  `loader.conf` carries no `default` line
+  `loader.conf` carries no `default` line; a missing `bootctl` fails
 - `test_sysupdate_timer_enabled` — the OTA poll timer
   (`systemd-sysupdate-update.timer`) is enabled and active
-- `test_sysupdate_transfers_configured` — all four transfers are present and
-  fetch over HTTPS
-- `test_homed_and_home_partition` — skipped unless the image is
-  desktop-family; then asserts the home partition and an active homed
+- `test_homed_and_home_partition` — on desktop-family images (detected from
+  the desktop preset) asserts the home partition and an active homed; base
+  images skip
+- `test_homed_verifier_is_yescrypt` — the stored homed verifier is yescrypt
+  and verifies the password the suite provisioned
 - `test_extctl_*` — extctl present, `init` scaffolds against host
   os-release, `build` packages, and the keygen→sign→install→ls→remove happy
   path works
-- `test_pcrlock_policy_bound` — first boot leaves a pcrlock-bound root token
+- `test_pcrlock_policy_bound` — first boot leaves pcrlock-bound root and
+  swap tokens, and the policy covers PCR 11
 
-The tests skip unless an image exists (`make build` first) and unless
-`--run-image` is passed, so plain `pytest` stays fast during development.
+The image tests run by default. The suite is the only automated evidence
+that an image is sound, so a run that skips all of it is worse than no
+run: a missing image, a VM that never boots, or an ssh command that hangs
+is a failure with the console log attached. `--skip-image` opts out
+explicitly. `make test` also refuses an image older than the build inputs
+(`require_fresh_image`), and `make check` is the pre-merge ritual: lint
+plus the full suite.
 
 **Shared-boot hygiene**: the session boots once, so tests that mutate
 system state must clean up after *and* defend against earlier tests. The
-extctl signing tests demonstrate the pattern: `extctl keygen` refuses to
-clobber an existing key, and a stale signed extension in `/var/lib/extensions`
-fails verification against a regenerated trust store, blocking all later
-merges — so both signing tests remove stale installs and old keys before
-regenerating.
+extctl signing tests demonstrate the pattern: one trust store is generated
+per session (`extctl keygen` refuses to clobber a key, and regenerating it
+invalidates installed extensions), and each signing test removes both stale
+installs before it begins.
+
+### Pure helper tests
+
+`tests/test_publish.py` covers the update tooling's pure helpers and the
+publish contract: content types, key prefixes, artifact selection, manifest
+digests, atomic manifest replacement, upload order (artifacts, then the
+signature, then `SHA256SUMS` last), skip-existing, `--unsigned`, and refusal
+of a missing or invalid signature. The network path is still manual (see
+[update-server.md](update-server.md)).
+
+`tests/test_lib_sh.py` pins the shared-cache helper in `tools/lib.sh`: a
+directory target exists before the link (a dangling tools-tree symlink makes
+mkosi build a private tree), a populated local tree is adopted into an empty
+shared one, and differing files are an error.
 
 ### Live installer (end-to-end)
 
