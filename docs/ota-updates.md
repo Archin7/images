@@ -77,9 +77,11 @@ server reached through qemu user-mode networking at `10.0.2.2`):
 - `update` downloads usr/verity/verity-sig into the inactive A/B
   partitions and installs the UKI with a fresh `3`-try counter; `pending`
   reports the new version.
-- After the reboot systemd-boot counts the attempt down (`+3-0` to
-  `+2-1`, then `+1-2` on the next boot) and the new version keeps running:
-  no rollback.
+- After the reboot the new version keeps running and there is no rollback.
+  A clean boot is marked good by `systemd-bless-boot`, which drops the boot
+  counter (the entry becomes the plain, always-bootable one); a boot with a
+  failed unit instead leaves the counter decrementing, and zero tries falls
+  back to the previous entry (see `docs/boot-counting.md`).
 
 ### Activation: do NOT use `default @saved`
 
@@ -94,39 +96,35 @@ the next reboot, and boot counting still provides rollback. See
 ## Kernel PCR after an update
 
 PCR 11 (kernel boot) can only be covered by describing the installed UKI, so
-an update has to refresh that description before the reboot that activates it.
-`systemd-sysupdate-notify-pcrlock.socket` is enabled for exactly that: when
-sysupdate finishes, the notify service runs the UKI description first
-(`ExecStartPre`) and recomputes the policy afterwards. Both parts are
-measured to fail on the current tree, for different reasons:
+an update has to refresh that description and the policy before the reboot
+that activates it. `systemd-sysupdate-notify-pcrlock.socket` is enabled for
+exactly that: when sysupdate finishes, the notify service runs the UKI
+description first (`ExecStartPre`) and recomputes the policy afterwards,
+with the same component range as the boot-time policy (`760-:940-`, see
+`known-issues.md`).
 
-- The description step cannot hash a devel UKI: the devel profile adds a
-  second UKI profile, and `systemd-pcrlock lock-uki` rejects the resulting
-  image ("Failed to UKI hash PE binary: Bad message"). PCR 11 is dropped
-  from the policy on every devel boot, before and after an update. A desktop
-  UKI from the same commit is described without error.
-- Where the description does work, the recompute still cannot rewrite the
-  policy in its NV index at runtime, so a pending UKI is not authorised
-  before the reboot (see `known-issues.md`).
-
-What `make test-update` measures on the real upgrade (devel image, swtpm,
+Measured by `make test-update` on the real upgrade (devel image, swtpm,
 v1 -> v2, 2026-12-05):
 
-- The first boot of v2 unlocks without a prompt; the initrd logs
-  "Automatically discovered security TPM2 token unlocks volume".
-- Root and swap carry a value-based TPM2 token created by systemd-repart
-  with an empty PCR policy (`tpm2-pcrs: []`). It is the first token, it is
-  tried first, and it is the one that unlocks.
-- The pcrlock token is capable as well: with the value-based tokens removed
-  from both volumes, v2 boots unattended, because the devel policy does not
-  measure PCR 11 at all.
-- The devel image fails the smoke assertions that expect PCR 11 coverage
-  and no failed units, for the same description failure.
+- The notify hook describes the new UKI and rewrites the policy. After the
+  update the policy's PCR 11 carries eight phase values instead of the
+  single initrd value Fedora's `770` cutoff produced.
+- The first boot of v2 unlocks root in the initrd through the pcrlock token
+  with no prompt, and swap comes up at runtime without one. Root and swap
+  carry only the pcrlock and recovery tokens: the first boot's enrol
+  removed the value-based repart tokens.
+- With every value-based token already gone before the controlled reboot,
+  v2 still unlocks unattended, so the pcrlock token (not the repart token)
+  carries the updated UKI.
+- A UKI the policy does not describe does not unlock. A copy of the v2 UKI
+  with one changed kernel argument, re-signed with the image key so Secure
+  Boot loads it, still boots, but its PCR 11 values are not in the policy:
+  the next boot stops at "Please enter passphrase or recovery key for disk
+  Operator-root" instead of opening root. The boot is scripted; the recovery
+  key is the only way in.
 
-An OTA therefore never asks for the recovery key, but not because the new
-kernel was authorised: the token that unlocks is not bound to any
-measurement. Making the pcrlock token carry an update needs both the
-description failure and the NV rewrite solved.
+An OTA therefore never asks for the recovery key because the new UKI was
+described and authorised, not because an empty-policy token carried it.
 
 ## Signing keys
 
