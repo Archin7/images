@@ -28,14 +28,13 @@ todo:
   it — promotion/rollback automation and the production signing key still
   await the ceremony. Image smoke tests are manual too (an unsigned image
   can't boot under usr=signed)
-• build: mkosi 28's ElTorito=auto now writes an ISO 9660 descriptor and an
-  El Torito boot catalog into every disk image, so production .raw files are
-  CD-bootable hybrids whose first sectors changed (the live ISO relies on the
-  same feature). Confirm that is wanted for a production medium, which has no
-  live mode and cannot install itself from a read-only CD, and either document
-  it or pin ElTorito=no for non-live builds.
-
 done:
+• build: mkosi 28's ElTorito=auto writes an ISO 9660 descriptor and an
+  El Torito boot catalog into every disk image. Production images are plain
+  disk images (no live mode, nothing installable from read-only media), so
+  the base config now pins ElTorito=no; the live profile keeps ElTorito=yes
+  and the ISO medium is unchanged. `mkosi summary` shows El Torito disabled
+  for production and enabled for the live profile.
 • build: `scripts/` collapsed into a root Makefile; the programs with
   real logic live in `tools/`. Worktree-aware: `.state/` per checkout, a
   shared package cache behind a flock, one shared test keypair, and ports
