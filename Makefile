@@ -287,7 +287,15 @@ clean-setup:
 clean: clean-setup
 > @. "$(LIB)"
 > cd_root
-> rm -rf mkosi.output/*.tpmstate mkosi.packages
+> # Build leftovers that mkosi clean does not know about. All of these are
+> # gitignored build artifacts, never source or user data:
+> #   .test-target-*.raw    VM target disk, 40G sparse (tools/install-test)
+> #   live payload          a whole production image staged in the profile tree
+> #   sysexts/mkosi.output  sysext build trees and images
+> rm -f .test-target-*.raw
+> rm -f mkosi.profiles/live/mkosi.extra/usr/install/operator.raw \
+>     mkosi.profiles/live/mkosi.extra/usr/install/operator.raw.sha256
+> rm -rf sysexts/mkosi.output mkosi.output/*.tpmstate mkosi.packages
 > uv run mkosi -f clean
 
 distclean: clean
