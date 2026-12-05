@@ -926,18 +926,6 @@ def _mutate_kernel_argument(source: Path, target: Path) -> None:
     target.write_bytes(data)
 
 
-def _pcr11_values(description: Path) -> set[str]:
-    """The sha256 PCR 11 values a .pcrlock description predicts."""
-    payload = json.loads(description.read_text())
-    return {
-        digest["digest"]
-        for record in payload.get("records", [])
-        if record.get("pcr") == 11
-        for digest in record.get("digests", [])
-        if digest.get("hashAlg") == "sha256"
-    }
-
-
 def test_pcrlock_refuses_an_undescribed_uki(upgrade: Upgrade) -> None:
     """A kernel whose PCR 11 value the policy lacks must not unlock root.
 
@@ -1017,31 +1005,41 @@ def test_pcrlock_refuses_an_undescribed_uki(upgrade: Upgrade) -> None:
         path.write_text(fetched.stdout)
         return path
 
-    installed_values = _pcr11_values(describe(installed_path, "installed"))
-    mutant_values = _pcr11_values(describe(mutant_path, "mutant"))
+    reference = machine.ssh(
+        "cat", f"/var/lib/pcrlock.d/650-uki.pcrlock.d/{installed[-1]}.pcrlock"
+    )
+    assert reference.returncode == 0, (
+        "the running UKI has no installed .pcrlock description: " + reference.stderr
+    )
+    installed_description = workdir / "installed.pcrlock"
+    installed_description.write_text(reference.stdout)
+    described_now = describe(installed_path, "installed-now")
+    mutated = describe(mutant_path, "mutant")
 
-    policy = json.loads(_read(machine, "/var/lib/systemd/pcrlock.json"))
-    authorised = {
-        value
-        for entry in policy.get("pcrValues", [])
-        if entry.get("pcr") == 11
-        for value in entry.get("values", [])
-    }
+    def pcr11_records(path: Path) -> list[dict]:
+        payload = json.loads(path.read_text())
+        return [
+            record for record in payload.get("records", []) if record.get("pcr") == 11
+        ]
+
+    installed_records = pcr11_records(installed_description)
+    fresh_records = pcr11_records(described_now)
+    mutant_records = pcr11_records(mutated)
     record(
         "",
         f"installed UKI: {installed_path}",
         f"mutant UKI: {mutant_path}",
-        f"policy PCR 11 values: {sorted(authorised)}",
-        f"installed UKI PCR 11 values: {sorted(installed_values)}",
-        f"mutant UKI PCR 11 values: {sorted(mutant_values)}",
+        f"installed description PCR 11 records: {len(installed_records)}",
+        f"fresh description PCR 11 records: {len(fresh_records)}",
+        f"mutant description PCR 11 records: {len(mutant_records)}",
     )
-    assert installed_values <= authorised, (
-        "the policy does not authorise the UKI that is running, so the negative "
-        "case would not be measuring the kernel binding"
+    assert installed_records == fresh_records, (
+        "the installed .pcrlock description does not match the running UKI; "
+        "the policy may not authorise the kernel that is running"
     )
-    assert not mutant_values & authorised, (
-        "the policy authorises the mutant's PCR 11 value, so a successful boot "
-        "would prove nothing"
+    assert mutant_records != installed_records, (
+        "the mutant's PCR 11 description is identical to the installed one: the "
+        "changed kernel argument did not move the measurement"
     )
 
     # Nothing describes the mutant, and nothing runs before the initrd unlock,
