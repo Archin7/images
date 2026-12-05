@@ -115,34 +115,68 @@ its success grep saw an empty string.
 **Fix**: capture stderr too (`cryptsetup luksDump "$dev" 2>&1`) before
 grepping for the token.
 
-## A UKI the policy does not describe needs the recovery key
+## The token that unlocks root carries no PCR policy (open)
 
-**Symptom**: After a kernel change installed by something other than
-sysupdate (a hand-copied UKI on the ESP, a `bootctl install`), the next boot
-stops in the initrd asking for the recovery key even though the TPM works.
+**Symptom**: the first boot of an updated system unlocks root without a
+prompt, and a debug re-attach shows libcryptsetup choosing the first token
+and unsealing with an empty policy:
 
-**Root cause**: PCR 11 is covered by describing the installed UKI with
-`systemd-pcrlock lock-uki`; that description tells the policy which section
-measurements to allow. A UKI that was never described is not in the policy,
-so its PCR 11 value matches no authorised state and the pcrlock token cannot
-unseal root. `operator-pcrlock-lock-uki` re-generates the descriptions from
-the ESP on every measured boot, so a hand-copied UKI is described at its
-first boot, but only for the boot after that.
+    Trying to open keyslot 0 with token 0 (type systemd-tpm2)
+    Session policy digest: 00000000000000000000000000000000
 
-**Fix**: boot a kernel the policy still authorises (the previous one), so
-the description is picked up by a boot-time policy build, or unlock with the
-recovery key once and rebuild the policy from that boot. The policy cannot
-be rewritten from a boot whose PCR 11 is not already authorised (see the
-next entry).
+**Root cause**: the root and swap definitions in `repart.d` use
+`Encrypt=tpm2` without a PCR mask, so systemd-repart seals the volume key to
+the TPM's storage root key with an empty policy; the exported token carries
+`"tpm2-pcrs": []` and an all-zero policy hash. That token is created first,
+so it is tried first. `operator-pcrlock-enroll.service` adds a pcrlock token
+afterwards, but it is never consulted while the value-based token exists.
+
+**Impact**: the volumes are bound to the TPM, not to any boot measurement.
+Any kernel that boots on the machine can unseal them, which is why an OTA
+never asks for the recovery key. The pcrlock binding is bypassed in practice
+even where it would work.
+
+**Fix** (open): bind the repart token to PCRs, or remove it once the pcrlock
+token can carry a kernel update (next entries). Tracked in `TODO`.
+
+## systemd-pcrlock cannot describe the devel profile's UKI (open)
+
+**Symptom**: with `Profiles=devel`, the profile `make test-update` requires,
+`operator-pcrlock-lock-uki.service` fails on every measured boot, before and
+after an update:
+
+    systemd-pcrlock[…]: Failed to UKI hash PE binary: Bad message
+
+`systemd-pcrlock` then drops PCR 11 ("PCR 11 (kernel-boot) event log contains
+unrecognized measurements") and the policy covers PCRs 0, 2, 3, 7, 13 and 14
+only. The same `.efi` is rejected by the host's own `systemd-pcrlock`, so it
+is the UKI that cannot be hashed, not the ESP or the swtpm.
+
+**Root cause**: the devel profile adds a second UKI profile
+(`mkosi.uki-profiles/99-debug.conf`), so the UKI carries two `.profile`
+sections. A desktop UKI from the same commit has none and is described
+without error (`systemd-pcrlock lock-uki` succeeds on the host), so the extra
+`.profile` sections are the difference to chase; the rejection is in
+systemd's UKI hashing path, not in the image (the UKI boots).
+
+**Impact**: on a devel image PCR 11 is absent from the policy, so the pcrlock
+token does not bind the kernel at all; an updated UKI unlocks because its
+PCR 11 value is never predicted. Production images are expected to cover
+PCR 11; the next entry describes what an update does there. Because of the
+entry above, the pcrlock token is not even the one that unlocks.
+
+**Fix**: make `lock-uki` accept a UKI with more than one profile, or stop
+embedding a second profile in the devel build. `tests/test_update.py`
+asserts the coverage as a strict xfail, so it turns red when this is fixed.
 
 ## Pcrlock policy cannot be recomputed at runtime (open)
 
 **Symptom**: `systemd-sysupdate-notify-pcrlock@.service`, and a manual
 `systemd-pcrlock make-policy --location=770`, fail with `Failed to submit
 AuthorizeNV policy: Remote address changed` (`EREMCHG`) as soon as the
-freshly described UKIs change the prediction, and
-`/var/lib/systemd/pcrlock.json` is left untouched. The description directory
-*is* refreshed first: the ExecStartPre drop-in does its job.
+freshly described UKIs change the prediction, and the policy file is left
+untouched. The description directory *is* refreshed first: the ExecStartPre
+drop-in does its job.
 
 **Root cause**: the policy lives in a TPM2 NV index whose auth policy is the
 PCR policy stored when the index was created. `PolicyAuthorizeNV` only
@@ -154,11 +188,15 @@ extended by the boot phases and no longer matches, so the TPM refuses.
 index stored policy" (see `src/shared/tpm2-util.c`).
 
 **Impact**: the notify hook cannot authorise a pending UKI before the
-reboot. A sysupdate that replaces the UKI describes it, but the new kernel's
-first boot still needs the recovery key; the policy is only rebuilt by a
-boot whose PCR 11 is still authorised (the previous kernel), after which the
-new UKI is covered. Verified in the swtpm VM by adding a second UKI to the
-ESP and calling the notify socket directly.
+reboot. On the devel image (`make test-update`) it does not even reach the
+submission: `lock-uki` fails (entry above), PCR 11 drops out of the
+prediction, and `make-policy` reports "Prediction is identical to current
+policy, skipping update". On a production image, where the UKI is described,
+the prediction does change and the submission is refused; that was measured
+by adding a second UKI to the ESP and calling the notify socket, not yet in a
+full OTA. In both cases the updated system boots without a recovery-key
+prompt, because the empty-policy token from the first entry is tried first
+and unlocks it.
 
 **Fix**: none yet. Recomputing the policy while the running PCR state is
 still authorised is the open question (early boot, or before the pcrphase

@@ -2,7 +2,7 @@
 """End-to-end OTA upgrade (`make test-update`).
 
 This is the one test that runs a real upgrade. It costs two image builds and
-three guest boots, which is why it is not part of `make test` (one image, one
+four guest boots, which is why it is not part of `make test` (one image, one
 boot, no builds).
 
 The flow, and why each step asserts an outcome rather than restating config:
@@ -19,11 +19,20 @@ The flow, and why each step asserts an outcome rather than restating config:
 5. Reboot: v2 must be running and the counter must have been decremented.
 6. Reboot again: the counter decrements again and the system does not roll
    back.
+7. Remove every value-based TPM2 token from root and swap and reboot once
+   more: the pcrlock token alone must carry the boot. It does today because
+   the devel policy does not cover PCR 11 (see docs/known-issues.md), which
+   is asserted separately as a strict xfail.
+
+Each boot's journal, console, token inventory and pcrlock policy are kept as
+evidence in `.state/update-output/`; the upgrade is too expensive to re-run
+just to read a line.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -43,6 +52,21 @@ SSH_TIMEOUT = 300
 REBOOT_TIMEOUT = 360
 UKI_DIR = "/boot/EFI/Linux"
 SYSUPDATE = "/usr/lib/systemd/systemd-sysupdate"
+
+PARTITIONS = ("Operator-root", "Operator-swap")
+# A boot that is waiting for a passphrase never becomes reachable. A normal boot
+# is reachable in well under a minute, so the controlled boot is bounded tightly.
+UNLOCK_BOOT_TIMEOUT = 120
+# systemd-cryptsetup does not log which token unlocked a volume, so everything
+# that could describe the path is collected and the token inventory is evidence
+# in its own right.
+UNLOCK_LOG = re.compile(
+    r"systemd-cryptsetup|pcrlock|tpm2|ask-password|recovery|token|unlock|luks",
+    re.IGNORECASE,
+)
+# systemd-cryptsetup asks for help only through a prompt, so these lines are what
+# a TPM unlock failure looks like from outside the initrd.
+PROMPT = re.compile(r"please enter|enter passphrase", re.IGNORECASE)
 
 
 def _images(directory: Path = ROOT / "mkosi.output") -> list[Path]:
@@ -159,11 +183,11 @@ def _boot(workdir: Path) -> Machine:
     return machine
 
 
-def _reboot(machine: Machine) -> str:
+def _reboot(machine: Machine, timeout: float = REBOOT_TIMEOUT) -> str:
     """Reboot the guest and return the new boot id once it is back."""
     before = _read(machine, "/proc/sys/kernel/random/boot_id").strip()
     machine.ssh("systemctl", "reboot", timeout=30)
-    deadline = time.monotonic() + REBOOT_TIMEOUT
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         time.sleep(3)
         try:
@@ -174,7 +198,18 @@ def _reboot(machine: Machine) -> str:
             continue
         if after and after != before:
             return after
-    raise AssertionError("the guest did not come back after a reboot\n" + machine.console())
+    try:
+        console = machine.log.read_text(errors="replace").splitlines()
+    except OSError:
+        console = []
+    prompts = [line for line in console if PROMPT.search(line)]
+    hint = ""
+    if prompts:
+        hint = "the console shows an unlock prompt:\n" + "\n".join(prompts) + "\n"
+    raise AssertionError(
+        f"the guest did not come back within {timeout:.0f}s\n{hint}"
+        + machine.console()
+    )
 
 
 def _read(machine: Machine, path: str) -> str:
@@ -208,6 +243,234 @@ def _partitions(machine: Machine) -> dict[str, str]:
         if fields.get("PARTLABEL"):
             found[fields["PARTLABEL"]] = fields.get("PARTUUID", "")
     return found
+
+
+def _journal(machine: Machine) -> str:
+    """The running boot's journal, initrd included (journald forwards it)."""
+    result = machine.ssh("journalctl", "-b", "--no-pager", timeout=180)
+    assert result.returncode == 0, f"journalctl failed: {result.stderr}"
+    return result.stdout
+
+
+def _console_since(machine: Machine, offset: int) -> str:
+    """The guest console output written after `offset` bytes of the host log."""
+    try:
+        with machine.log.open("rb") as handle:
+            handle.seek(offset)
+            return handle.read().decode(errors="replace")
+    except OSError as exc:
+        return f"(cannot read {machine.log}: {exc})"
+
+
+def _luks_dump(machine: Machine, part: str) -> str:
+    """luksDump for one Operator volume; cryptsetup 2.8 prints tokens on stderr."""
+    dumped = machine.ssh("cryptsetup", "luksDump", f"/dev/disk/by-partlabel/{part}")
+    assert dumped.returncode == 0, f"luksDump {part} failed: {dumped.stderr}"
+    return dumped.stdout + dumped.stderr
+
+
+def _tokens(machine: Machine, part: str) -> dict[int, dict]:
+    """Every LUKS2 token of one volume, as exported JSON, keyed by token id.
+
+    One guest process for all ids: each `mkosi ssh` costs a second, and the
+    ids are not known up front.
+    """
+    script = (
+        "for i in 0 1 2 3 4 5 6 7; do "
+        'echo "@@ token $i"; '
+        'cryptsetup token export --token-id "$i" '
+        f"/dev/disk/by-partlabel/{part} 2>/dev/null || echo '@@ absent'; "
+        "done"
+    )
+    result = machine.ssh(script)
+    tokens: dict[int, dict] = {}
+    for section in result.stdout.split("@@ token ")[1:]:
+        header, _, body = section.partition("\n")
+        if body.strip().startswith("@@ absent"):
+            continue
+        try:
+            tokens[int(header.strip())] = json.loads(body.strip())
+        except ValueError:
+            tokens[int(header.strip())] = {"unparsed": body.strip()}
+    return tokens
+
+
+def _is_pcrlock(token: dict) -> bool:
+    """A systemd-tpm2 token that unseals through the pcrlock NV index.
+
+    The exported JSON spells the flag `tpm2_pcrlock` (underscore, boolean) even
+    though luksDump prints `tpm2-pcrlock`. Only the explicit flag counts: the
+    neighbouring `tpm2_pcrlock_nv` is the NV policy blob and says nothing about
+    the token type.
+    """
+    value = token.get("tpm2_pcrlock", token.get("tpm2-pcrlock"))
+    if isinstance(value, bool):
+        return value
+    return isinstance(value, str) and value.strip().lower() == "true"
+
+
+def _policy_pcrs(policy: dict) -> str:
+    """Which PCRs a pcrlock policy authorises, and how many values each."""
+    covered = [
+        f"PCR {entry.get('pcr')}={len(entry.get('values', []))}"
+        for entry in policy.get("pcrValues", [])
+    ]
+    return " ".join(covered) or "(no PCR values)"
+
+
+def _token_kind(token: dict) -> str:
+    """How a systemd-tpm2 token unseals: a PCR value, or an authorised NV policy."""
+    if _is_pcrlock(token):
+        return "pcrlock token (authorised through the pcrlock NV index)"
+    if token.get("type") == "systemd-recovery":
+        return "recovery key"
+    return f"value-based TPM2 token, PCR mask {token.get('tpm2_pcrs')}"
+
+
+def _token_inventory(machine: Machine) -> list[str]:
+    lines = []
+    for part in PARTITIONS:
+        exported = _tokens(machine, part)
+        if not exported:
+            lines.append(f"{part}: no LUKS2 tokens")
+        for token_id, token in sorted(exported.items()):
+            lines.append(f"{part}: token {token_id} = {_token_kind(token)}")
+            fields = {
+                key: (value if len(str(value)) <= 80 else str(value)[:77] + "...")
+                for key, value in token.items()
+                if key not in ("tpm2-blob", "tpm2-pubkey", "unparsed")
+            }
+            lines.append("  fields: " + json.dumps(fields, sort_keys=True))
+    return lines
+
+
+def _policy_evidence(machine: Machine, directory: Path, slug: str) -> list[str]:
+    """The pcrlock policy in force, and whether the kernel is in its mask."""
+    lines = ["", "### pcrlock policy (/var/lib/systemd/pcrlock.json)"]
+    policy_text = machine.ssh("cat", "/var/lib/systemd/pcrlock.json")
+    if policy_text.returncode != 0:
+        lines.append(f"(no policy: {policy_text.stderr.strip()})")
+        return lines
+    (directory / f"{slug}-pcrlock.json").write_text(policy_text.stdout)
+    try:
+        policy = json.loads(policy_text.stdout)
+    except ValueError:
+        lines.append("(policy is not valid JSON)")
+        return lines
+    lines.append(_policy_pcrs(policy))
+    covered = any(entry.get("pcr") == 11 for entry in policy.get("pcrValues", []))
+    lines.append(f"covers PCR 11 (kernel boot): {covered}")
+    predict = machine.ssh("/usr/lib/systemd/systemd-pcrlock", "predict")
+    for line in (predict.stdout + predict.stderr).splitlines():
+        if "protection mask" in line:
+            lines.append(line.strip())
+    return lines
+
+
+def _uki_evidence(machine: Machine, directory: Path, slug: str) -> list[str]:
+    """The UKIs on the ESP, and what describing them says on this boot.
+
+    Repeating the description the boot-time unit attempts separates "the UKI
+    changed" from "the description step itself fails on this boot". A copy on
+    tmpfs is described too, so a failure can be attributed to the file content
+    rather than to the ESP's filesystem.
+    """
+    lines = ["", "### ESP UKIs and their pcrlock descriptions"]
+    listing = machine.ssh("ls", "-la", UKI_DIR)
+    lines += (listing.stdout or listing.stderr).rstrip().splitlines()
+    probed = machine.ssh(
+        f"for uki in {UKI_DIR}/*.efi; do "
+        'echo "@@ $uki"; '
+        'stat -c "size=%s" "$uki"; '
+        'head -c 4 "$uki" | od -An -c; '
+        'cp "$uki" /run/copy.efi; '
+        "/usr/lib/systemd/systemd-pcrlock lock-uki /run/copy.efi "
+        '--pcrlock=/run/copy.pcrlock 2>&1; echo "tmpfs rc=$?"; '
+        "/usr/lib/systemd/systemd-pcrlock lock-uki \"$uki\" "
+        '--pcrlock=/run/check.pcrlock 2>&1; echo "esp rc=$?"; '
+        "done"
+    )
+    text = probed.stdout + probed.stderr
+    (directory / f"{slug}-uki-probe.txt").write_text(text)
+    lines += text.rstrip().splitlines()
+    return lines
+
+
+def _attach_probe(machine: Machine, directory: Path, slug: str) -> list[str]:
+    """Unlock root a second time at debug level, to see the token chosen.
+
+    systemd-cryptsetup names only the token *type* at the default level, and
+    libcryptsetup reports the token it tries only at debug. The pcrlock policy
+    in force does not cover PCR 11 (recorded in the evidence above), so the
+    runtime PCR state does not change which tokens can unseal and this probe
+    reflects the initrd's choice.
+    """
+    lines = ["", "### re-attach probe (SYSTEMD_LOG_LEVEL=debug)"]
+    probed = machine.ssh(
+        "SYSTEMD_LOG_LEVEL=debug timeout 20 systemd-cryptsetup attach ALprobe "
+        "/dev/disk/by-partlabel/Operator-root - tpm2-device=auto 2>&1; "
+        'echo "attach rc=$?"; '
+        "systemd-cryptsetup detach ALprobe 2>&1; "
+        'echo "detach rc=$?"',
+        timeout=90,
+    )
+    text = probed.stdout + probed.stderr
+    (directory / f"{slug}-attach-probe.txt").write_text(text)
+    interesting = re.compile(
+        r"token|keyslot|activate|tpm2|pcrlock|unlock", re.IGNORECASE
+    )
+    lines += [line for line in text.splitlines() if interesting.search(line)]
+    return lines
+
+
+def _unlock_evidence(
+    machine: Machine, directory: Path, slug: str, console_from: int
+) -> tuple[list[str], list[str]]:
+    """Record what a boot says about how root and swap unlocked.
+
+    Returns the report section and the prompt lines it found. The raw journal
+    and console go next to it: three boots are too expensive to re-run just to
+    read a line that was already there.
+    """
+    journal = _journal(machine)
+    console = _console_since(machine, console_from)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / f"{slug}-journal.txt").write_text(journal)
+    (directory / f"{slug}-console.txt").write_text(console)
+
+    lines = [f"## {slug}", "", "### LUKS2 tokens"]
+    lines += _token_inventory(machine)
+    for part in PARTITIONS:
+        lines += [
+            "",
+            f"### cryptsetup luksDump {part}",
+            _luks_dump(machine, part).rstrip(),
+        ]
+
+    lines += _uki_evidence(machine, directory, slug)
+    lines += _attach_probe(machine, directory, slug)
+
+    lines += ["", "### journalctl -b, lines on the unlock path"]
+    lines += [line for line in journal.splitlines() if UNLOCK_LOG.search(line)]
+
+    prompts = [
+        line
+        for line in console.splitlines() + journal.splitlines()
+        if PROMPT.search(line)
+    ]
+    lines += ["", "### prompts seen on the console or in the journal"]
+    lines += prompts or ["none"]
+    return lines, prompts
+
+
+def _record_unlock(
+    machine: Machine, path: Path, slug: str, console_from: int
+) -> list[str]:
+    """Append one boot's unlock evidence to `path` and return its prompt lines."""
+    lines, prompts = _unlock_evidence(machine, path.parent, slug, console_from)
+    with path.open("a") as handle:
+        handle.write("\n".join(lines) + "\n")
+    return prompts
 
 
 def _update_port(machine: Machine) -> int:
@@ -358,10 +621,16 @@ def upgrade(tmp_path_factory: pytest.TempPathFactory) -> Upgrade:
 
     version_file = ROOT / "mkosi.version"
     saved_version = version_file.read_text() if version_file.exists() else None
-    # A build into another output directory also rewrites the history in the
-    # config dir; without it `mkosi vm` cannot resolve the built image.
-    history = ROOT / "mkosi.output" / ".mkosi-private" / "history" / "latest.json"
-    saved_history = history.read_bytes() if history.exists() else None
+    # mkosi keeps one history file per output directory: the worktree-level one
+    # for the default output dir, and mkosi.output/.mkosi-private for this
+    # image. A build into another output directory rewrites the worktree-level
+    # file, and a stale entry there makes the next `mkosi vm` resolve the
+    # discarded directory and report the image as not built, so both are kept.
+    histories = [
+        ROOT / ".mkosi-private" / "history" / "latest.json",
+        ROOT / "mkosi.output" / ".mkosi-private" / "history" / "latest.json",
+    ]
+    saved_history = {path: path.read_bytes() for path in histories if path.exists()}
     output = ROOT / ".state" / "update-output"
     output.parent.mkdir(parents=True, exist_ok=True)
     shutil.rmtree(output, ignore_errors=True)
@@ -400,7 +669,12 @@ def upgrade(tmp_path_factory: pytest.TempPathFactory) -> Upgrade:
         _stop(machine)
         if saved_version is not None:
             version_file.write_text(saved_version)
-        history.unlink(missing_ok=True)
+        for path in histories:
+            if path in saved_history:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(saved_history[path])
+            else:
+                path.unlink(missing_ok=True)
 
 
 def test_upgrade(upgrade: Upgrade) -> None:
@@ -417,6 +691,9 @@ def test_upgrade(upgrade: Upgrade) -> None:
     def record(*lines: str) -> None:
         evidence.extend(lines)
         evidence_path.write_text("\n".join(evidence) + "\n")
+    unlock_path = evidence_path.parent / "unlock-evidence.txt"
+    unlock_path.unlink(missing_ok=True)
+    _record_unlock(machine, unlock_path, "v1-boot", 0)
 
     # 1. A manifest whose bytes do not match its signature is refused, and the
     #    system stays exactly where it was.
@@ -454,6 +731,10 @@ def test_upgrade(upgrade: Upgrade) -> None:
     updated_output = updated.stdout + updated.stderr
     record("", f"$ systemd-sysupdate update -> {updated.returncode}", updated_output.rstrip())
     assert updated.returncode == 0, f"the update failed:\n{updated_output}"
+    # Capture the notify hook's own attempt while the update is still pending:
+    # this is the boot whose PCR state the NV index policy was written with.
+    console_from = machine.log.stat().st_size if machine.log.exists() else 0
+    _record_unlock(machine, unlock_path, "v1-after-sysupdate", console_from)
     entries = _entries(machine)
     installed = f"Operator_{v2}_{arch}+3-0.efi"
     assert installed in entries, (
@@ -486,11 +767,27 @@ def test_upgrade(upgrade: Upgrade) -> None:
         "the running system changed before the reboot"
     )
 
-    # 3. The reboot activates v2 and systemd-boot counts the attempt.
+    # 3. The reboot activates v2 and systemd-boot counts the attempt. This is
+    #    the boot that has to unseal an updated UKI, so record how it did before
+    #    anything else touches the machine.
+    console_from = machine.log.stat().st_size if machine.log.exists() else 0
     _reboot(machine)
     running = _os_release(machine)["VERSION_ID"]
     entries = _entries(machine)
     record("", f"after first reboot: running {running}", f"entries: {sorted(entries)}")
+    unlock_path = evidence_path.parent / "unlock-evidence.txt"
+    prompts = _record_unlock(machine, unlock_path, "v2-first-boot", console_from)
+    record("", f"unlock path recorded in {unlock_path}")
+    assert not prompts, (
+        "the first boot of the updated UKI asked for a passphrase or a recovery "
+        "key instead of unlocking unattended:\n" + "\n".join(prompts)
+    )
+
+    journal = (evidence_path.parent / "v2-first-boot-journal.txt").read_text()
+    assert "TPM2 token unlocks volume" in journal, (
+        "the first boot of the updated UKI did not unlock through a TPM2 token:\n"
+        + machine.console()
+    )
     assert running == v2, (
         f"the reboot did not activate v2 ({v2}):\n" + machine.console()
     )
@@ -512,3 +809,98 @@ def test_upgrade(upgrade: Upgrade) -> None:
         "the boot counter did not decrement on the second boot: "
         f"{sorted(entries)}"
     )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "P0: the devel profile's UKI carries two .profile sections and "
+        "systemd-pcrlock cannot describe it ('Failed to UKI hash PE binary: "
+        "Bad message'), so PCR 11 (kernel boot) is dropped "
+        "from the protection mask on every boot, before and after an update. "
+        "The pcrlock policy therefore binds firmware, Secure Boot policy and "
+        "sysext measurements only: the kernel is not bound, and an updated UKI "
+        "unlocks because PCR 11 is not part of the prediction at all. When "
+        "lock-uki works again this test passes, the strict xfail turns red, "
+        "and docs/known-issues.md plus docs/ota-updates.md must be updated."
+    ),
+)
+def test_pcrlock_policy_covers_the_kernel_after_an_update(upgrade: Upgrade) -> None:
+    """The pcrlock policy must still cover PCR 11 on the updated boot.
+
+    This is the property the OTA depends on: the policy is built from the UKI
+    descriptions, and a policy without PCR 11 authorises any kernel.
+    """
+    captured = upgrade.directory.parent / "v2-first-boot-pcrlock.json"
+    policy = json.loads(captured.read_text())
+    pcrs = {entry["pcr"] for entry in policy.get("pcrValues", [])}
+    assert 11 in pcrs, (
+        "the pcrlock policy after the OTA does not cover PCR 11 (kernel boot); "
+        f"it covers {sorted(pcrs)}"
+    )
+
+
+def test_pcrlock_alone_unlocks_the_updated_uki(upgrade: Upgrade) -> None:
+    """Root must unlock from the pcrlock token after the UKI was replaced.
+
+    The unmodified first boot of v2 cannot say which token unlocked it:
+    systemd-cryptsetup does not log the token, and a value-based and a pcrlock
+    token are both enrolled. Removing the value-based one makes the answer
+    unambiguous: what is left is the pcrlock token and the recovery key.
+    """
+    machine = upgrade.machine
+    v2 = upgrade.version_after
+    evidence_path = upgrade.directory.parent / "unlock-evidence.txt"
+    value: dict[str, list[int]] = {}
+    for part in PARTITIONS:
+        exported = _tokens(machine, part)
+        value[part] = sorted(
+            token_id
+            for token_id, token in exported.items()
+            if token.get("type") == "systemd-tpm2" and not _is_pcrlock(token)
+        )
+        assert any(_is_pcrlock(token) for token in exported.values()), (
+            f"{part} has no pcrlock token; there is no binding to test"
+        )
+        assert value[part], (
+            f"{part} has no value-based TPM2 token to remove, so this test no "
+            "longer measures what it says: the bypass is gone or changed shape"
+        )
+
+    lines = ["", "## controlled boot: every value-based TPM2 token removed"]
+    lines += _policy_evidence(machine, evidence_path.parent, "control")
+    for part in PARTITIONS:
+        device = f"/dev/disk/by-partlabel/{part}"
+        exported = _tokens(machine, part)
+        for token_id in value[part]:
+            lines.append(
+                f"removed {part} token {token_id}: " + _token_kind(exported[token_id])
+            )
+            removed = machine.ssh(
+                "cryptsetup", "token", "remove", "--token-id", str(token_id), device
+            )
+            assert removed.returncode == 0, (
+                f"could not remove {part} token {token_id}: {removed.stderr}"
+            )
+    lines += _token_inventory(machine)
+
+    console_from = machine.log.stat().st_size if machine.log.exists() else 0
+    try:
+        _reboot(machine, timeout=UNLOCK_BOOT_TIMEOUT)
+    except AssertionError:
+        lines += ["", "the boot did not complete", ""]
+        lines += _console_since(machine, console_from).splitlines()[-60:]
+        with evidence_path.open("a") as handle:
+            handle.write("\n".join(lines) + "\n")
+        raise
+
+    running = _os_release(machine)["VERSION_ID"]
+    lines += ["", f"the boot completed on v2 (running {running})"]
+    with evidence_path.open("a") as handle:
+        handle.write("\n".join(lines) + "\n")
+    prompts = _record_unlock(machine, evidence_path, "pcrlock-only-boot", console_from)
+    assert not prompts, (
+        "the pcrlock-only boot asked for a passphrase or a recovery key:\n"
+        + "\n".join(prompts)
+    )
+    assert running == v2, f"the controlled boot rolled back to {running}"
