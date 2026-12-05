@@ -16,9 +16,10 @@ The flow, and why each step asserts an outcome rather than restating config:
    and leave the system on v1 - the signature no longer covers the bytes.
 4. Restore the manifest and upgrade for real. v2 must land in the inactive A/B
    slot with a fresh 3-try boot counter.
-5. Reboot: v2 must be running and the counter must have been decremented.
-6. Reboot again: the counter decrements again and the system does not roll
-   back.
+5. Reboot: v2 must be running; the entry is either marked good (the
+   counter dropped by systemd-bless-boot) or still counted with the tries
+   reduced.
+6. Reboot again: v2 keeps running and does not roll back.
 7. Remove every value-based TPM2 token from root and swap and reboot once
    more: the pcrlock token alone must carry the boot, and the policy must
    still cover PCR 11 (kernel boot).
@@ -455,6 +456,7 @@ def _unlock_evidence(
         ]
 
     lines += _uki_evidence(machine, directory, slug)
+    lines += _policy_evidence(machine, directory, slug)
     lines += _attach_probe(machine, directory, slug)
 
     lines += ["", "### journalctl -b, lines on the unlock path"]
@@ -798,11 +800,18 @@ def test_upgrade(upgrade: Upgrade) -> None:
     assert running == v2, (
         f"the reboot did not activate v2 ({v2}):\n" + machine.console()
     )
+    # Boot counting has two documented safe outcomes: systemd-bless-boot
+    # marked the clean boot good and dropped the counter, or the entry is
+    # still counted with one try used. Which one happens depends on the
+    # mark-good chain reaching boot-complete.target, i.e. on the boot being
+    # clean. Either way the entry must have moved off +3-0.
+    blessed = f"Operator_{v2}_{arch}.efi"
     counted = f"Operator_{v2}_{arch}+2-1.efi"
-    assert counted in entries, (
-        f"systemd-boot did not decrement the boot counter ({counted}): "
-        f"{sorted(entries)}"
+    assert blessed in entries or counted in entries, (
+        "the v2 entry is neither marked good (counter dropped) nor "
+        f"decremented ({blessed} or {counted}): {sorted(entries)}"
     )
+    record("", f"v2 entry after first reboot: {'blessed' if blessed in entries else 'counted'}")
 
     # 4. A second reboot keeps counting and does not roll back to v1.
     _reboot(machine)
@@ -812,9 +821,9 @@ def test_upgrade(upgrade: Upgrade) -> None:
     assert running == v2, (
         "the second reboot rolled the system back\n" + machine.console()
     )
-    assert f"Operator_{v2}_{arch}+1-2.efi" in entries, (
-        "the boot counter did not decrement on the second boot: "
-        f"{sorted(entries)}"
+    assert blessed in entries or f"Operator_{v2}_{arch}+1-2.efi" in entries, (
+        "the second boot neither kept the blessed entry nor decremented the "
+        f"counter: {sorted(entries)}"
     )
 
 def test_pcrlock_policy_covers_the_kernel_after_an_update(upgrade: Upgrade) -> None:
