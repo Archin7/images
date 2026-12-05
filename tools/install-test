@@ -12,6 +12,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$PWD"
+. ./tools/lib.sh
 
 if ! ls mkosi.output/Operator-Live_*.raw >/dev/null 2>&1; then
     echo "No live image found. Building it now (this also builds production) ..."
@@ -38,6 +39,9 @@ TARGET=".test-target-$(date +%Y%m%dT%H%M%S).raw"
 truncate -s 40G "$TARGET"
 echo "Target disk: $TARGET"
 
+# mkosi keys the swtpm state to the image name and keeps it across a rebuild;
+# drop it so the target boots with a fresh TPM, like a fresh machine.
+reset_stale_tpmstate
 # bootindex=0 on vdb means: first boot vdb is empty so OVMF falls through
 # to vda (the live image); after operator-install flashes vdb, the next
 # reboot boots the installed system.

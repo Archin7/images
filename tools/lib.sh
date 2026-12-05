@@ -312,6 +312,22 @@ require_fresh_image() {
         die "$img is older than the build inputs; run 'make build' before 'make test' ($(date -d "@$newest" '+%F %T'))"
     fi
 }
+# mkosi keys its swtpm state to the output name (<output>.tpmstate) and,
+# unlike the .mutable boot copy, never re-creates it when the image is
+# rebuilt. A rebuilt image booted against that state inherits the previous
+# image's pcrlock NV state, so drop a state directory whose image is newer.
+reset_stale_tpmstate() {
+    local d img
+    shopt -s nullglob
+    for d in mkosi.output/*.tpmstate; do
+        img="${d%.tpmstate}.raw"
+        [ -f "$img" ] || continue
+        if [ "$img" -nt "$d" ]; then
+            note "dropping stale TPM state $d (its image is newer)"
+            rm -rf "$d"
+        fi
+    done
+}
 
 # A checked-out submodule has content; a missing one is an empty directory,
 # so probe for a file that only the real tree has.

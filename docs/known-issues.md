@@ -199,3 +199,26 @@ sacrificial auth call in the `operator-shell` PAM service absorbs
 systemd#20619 (first PAM prompt dropping the password) and the account phase
 uses `pam_permit.so` because greetd's IPC conversation can't handle a
 password prompt there. See docs/auth.md for the full stack.
+
+## A rebuilt image boots with the previous image's TPM state
+
+**Symptom**: an image rebuilt in place (same version) boots as if its TPM
+already held state: the guest's pcrlock NV index and lock state describe
+the previous build, so first-boot enrollment and unlock decisions are not
+those of a fresh machine. Inconsistent results between two boots of what
+looks like the same image.
+
+**Root cause**: mkosi keeps the swtpm state in
+`mkosi.output/<output>.tpmstate`, keyed to the output name and never reset
+when the image is rebuilt. Only the `.mutable` boot copy is re-created
+when the pristine image is newer (the fork's `mutable_image`). `make build`
+bumps the version (`-B`) and so gets a fresh name, which hides the problem;
+`make shell`, `make run` or a direct `mkosi -f build` rebuild in place and
+do not.
+
+**Fix**: `make vm`, `make vnc` and `make install-test` drop a `.tpmstate`
+directory whose image is newer before booting (`reset_stale_tpmstate` in
+`tools/lib.sh`), and `make clean` removes them all. The guard lives in the
+Makefile because the vendored mkosi fork cannot be pushed; resetting the
+state in `start_swtpm` when the pristine image is newer is the fix in the
+right place if the fork is ever rebased upstream.

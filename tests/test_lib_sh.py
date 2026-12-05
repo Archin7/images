@@ -283,3 +283,60 @@ def test_parallel_init_adopts_exactly_one_tree(tmp_path: Path) -> None:
     adopted = (shared / "usr" / "bin" / "marker").read_text()
     assert adopted in ("a", "b")
     assert not list(shared.parent.glob("*.adopting.*")), "left a temporary tree behind"
+
+
+RESET_SCRIPT = f"""
+set -euo pipefail
+. "{ROOT}/tools/lib.sh"
+cd "$1"
+reset_stale_tpmstate
+"""
+
+
+def reset_stale_tpmstate(worktree: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", "-c", RESET_SCRIPT, "reset_stale_tpmstate", str(worktree)],
+        capture_output=True,
+        text=True,
+    )
+
+
+def make_tpmstate(worktree: Path, name: str, *, image_at: int, state_at: int) -> Path:
+    """A pristine image and its swtpm state with explicit mtimes."""
+    out = worktree / "mkosi.output"
+    out.mkdir(exist_ok=True)
+    state = out / f"{name}.tpmstate"
+    state.mkdir()
+    (state / "tpm2-00.permall").write_text("x")
+    image = out / f"{name}.raw"
+    image.write_text("")
+    os.utime(state, (state_at, state_at))
+    os.utime(image, (image_at, image_at))
+    return state
+
+
+def test_tpmstate_older_than_its_image_is_dropped(tmp_path: Path) -> None:
+    """A rebuilt image must not inherit the previous image's pcrlock NV state."""
+    state = make_tpmstate(tmp_path, "Operator_1_x86-64", image_at=2000, state_at=1000)
+    result = reset_stale_tpmstate(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert not state.exists()
+    assert "dropping stale TPM state" in result.stdout
+
+
+def test_tpmstate_newer_than_its_image_survives(tmp_path: Path) -> None:
+    state = make_tpmstate(tmp_path, "Operator_1_x86-64", image_at=1000, state_at=2000)
+    result = reset_stale_tpmstate(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert state.is_dir()
+
+
+def test_tpmstate_without_image_survives(tmp_path: Path) -> None:
+    """Only a state directory that belongs to a rebuilt image is removed."""
+    out = tmp_path / "mkosi.output"
+    out.mkdir()
+    state = out / "Operator_1_x86-64.tpmstate"
+    state.mkdir()
+    result = reset_stale_tpmstate(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert state.is_dir()

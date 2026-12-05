@@ -220,12 +220,14 @@ vm: init
 > @. "$(LIB)"
 > cd_root
 > require_image
+> reset_stale_tpmstate
 > run_recorded vm uv run mkosi vm
 
 vnc: init
 > @. "$(LIB)"
 > cd_root
 > require_image
+> reset_stale_tpmstate
 > port="$$(wt_port vnc)"
 > note "VNC on 127.0.0.1:$$port (viewer: vncviewer 127.0.0.1:$$port)"
 > run_recorded vnc uv run mkosi vm --qemu-args="-vnc 127.0.0.1:$$port -vga virtio"
