@@ -125,6 +125,13 @@ setup:
 > @. "$(LIB)"
 > cd_root
 > require_submodules
+> # A leftover build tree from an older mkosi checkout makes uv sync install a
+> # mixed package ("'postmarketos' is not a valid Distribution"). It is a build
+> # artifact; drop it before doing anything else.
+> if [ -d vendor/mkosi/build ]; then
+>     note "removing stale vendor/mkosi/build (mixed-install trap)"
+>     rm -rf vendor/mkosi/build
+> fi
 > note "building operator-provision"
 > cargo build --release --locked --manifest-path components/operator-core/provisioner/Cargo.toml
 > install -Dm0755 components/operator-core/provisioner/target/release/operator-provision \
@@ -197,9 +204,12 @@ lint:
 test: init
 > @. "$(LIB)"
 > cd_root
-> require_image
-> uv run pytest --run-image
+> require_fresh_image
+> uv run pytest
 
+> # The pre-merge ritual: what has to pass before a branch is called done.
+> check: lint test
+> 
 vm: init
 > @. "$(LIB)"
 > cd_root
