@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -34,15 +35,42 @@ def link_shared(
     return subprocess.run(args, capture_output=True, text=True)
 
 
-def make_tree(root: Path, mode: int = 0o555) -> Path:
+def make_tree(root: Path, mode: int = 0o555, marker: str = "x") -> Path:
     """A miniature tools tree shaped like mkosi leaves one: read-only dirs."""
     (root / "usr" / "bin").mkdir(parents=True)
-    (root / "usr" / "bin" / "marker").write_text("x")
+    (root / "usr" / "bin" / "marker").write_text(marker)
     (root / "usr" / "lib").mkdir()
     (root / "usr" / "lib" / "data").write_text("y" * 1024)
     for d in (root / "usr" / "lib", root / "usr" / "bin", root / "usr", root):
         os.chmod(d, mode)
     return root
+
+
+INIT_SCRIPT = f"""
+set -euo pipefail
+. "{ROOT}/tools/lib.sh"
+init_keys() {{ :; }}
+init_shared
+"""
+
+
+def init_env(cache_home: Path, data_home: Path) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if k != "OPERATOR_ALLOW_PRIVATE_CACHE"}
+    env["XDG_CACHE_HOME"] = str(cache_home)
+    env["XDG_DATA_HOME"] = str(data_home)
+    return env
+
+
+def init_shared_worktree(
+    worktree: Path, cache_home: Path, data_home: Path
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", "-c", INIT_SCRIPT],
+        cwd=worktree,
+        env=init_env(cache_home, data_home),
+        capture_output=True,
+        text=True,
+    )
 
 
 def test_missing_directory_target_is_created(tmp_path: Path) -> None:
@@ -195,3 +223,63 @@ def test_symlink_to_elsewhere_is_repointed(tmp_path: Path) -> None:
     result = link_shared(src, dst, "dir")
     assert result.returncode == 0, result.stderr
     assert src.resolve() == dst.resolve()
+
+
+def test_init_shared_waits_for_the_adoption_lock(tmp_path: Path) -> None:
+    """Adoption is serialised: a second init blocks while one holds the lock."""
+    cache = tmp_path / "cache"
+    data = tmp_path / "data"
+    work = tmp_path / "wt"
+    work.mkdir()
+    lock = cache / "operator" / "init.lock"
+    lock.parent.mkdir(parents=True)
+    held = tmp_path / "held"
+    holder = subprocess.Popen(
+        ["flock", str(lock), "bash", "-c", f'touch "{held}"; sleep 1']
+    )
+    try:
+        deadline = time.monotonic() + 5
+        while not held.exists():
+            assert time.monotonic() < deadline, "the lock holder never started"
+            time.sleep(0.01)
+        started = time.monotonic()
+        result = init_shared_worktree(work, cache, data)
+        elapsed = time.monotonic() - started
+    finally:
+        holder.wait()
+    assert result.returncode == 0, result.stderr
+    assert elapsed >= 0.8, f"init_shared did not wait for the lock ({elapsed:.2f}s)"
+
+
+def test_parallel_init_adopts_exactly_one_tree(tmp_path: Path) -> None:
+    """Two worktrees starting at once leave one shared tree, not a swap."""
+    cache = tmp_path / "cache"
+    data = tmp_path / "data"
+    worktrees = {}
+    for name in ("a", "b"):
+        worktree = tmp_path / name
+        worktree.mkdir()
+        make_tree(worktree / "mkosi.tools", marker=name)
+        worktrees[name] = worktree
+    procs = {
+        name: subprocess.Popen(
+            ["bash", "-c", INIT_SCRIPT],
+            cwd=worktree,
+            env=init_env(cache, data),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for name, worktree in worktrees.items()
+    }
+    outputs = {name: proc.communicate() for name, proc in procs.items()}
+    for name, proc in procs.items():
+        assert proc.returncode == 0, outputs[name][1]
+    shared = cache / "operator" / "mkosi-tools"
+    for name, worktree in worktrees.items():
+        link = worktree / "mkosi.tools"
+        assert link.is_symlink(), f"{name} kept a private tree"
+        assert link.resolve() == shared.resolve()
+    adopted = (shared / "usr" / "bin" / "marker").read_text()
+    assert adopted in ("a", "b")
+    assert not list(shared.parent.glob("*.adopting.*")), "left a temporary tree behind"

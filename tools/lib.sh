@@ -180,6 +180,22 @@ init_keys() {
     link_shared mkosi.crt "$keys/mkosi.crt"
 }
 
+# lock_init: serialise cache adoption across worktrees for the rest of the
+# calling shell, holding fd 8 until init_shared closes it.
+#
+# Two worktrees first run at once, and adopting a tree moves or deletes
+# directories. The lock sits beside the cache rather than inside it: adopting a
+# local mkosi.cache replaces that directory, which would take the lock file
+# with it. fd 9 belongs to lock_build, which a build takes later.
+lock_init() {
+    local lock
+    lock="$(cache_root)/init.lock"
+    mkdir -p "$(cache_root)" || die "cannot create $(cache_root)"
+    exec 8>"$lock" || die "cannot open the shared cache init lock ($lock)"
+    flock -w "${LOCK_TIMEOUT:-3600}" 8 ||
+        die "timed out waiting for the shared cache init lock ($lock)"
+}
+
 # init_shared: prepare the shared caches, keys and per-worktree state.
 #
 # Returns nonzero when a checkout could not be linked to a shared cache, so the
@@ -189,10 +205,15 @@ init_shared() {
     local rc=0
     mkdir -p "$(shared_cache)" ||
         { warn "cannot create the shared package cache $(shared_cache)"; rc=1; }
+    # Check-then-adopt has to be atomic: a worktree that loses the race finds a
+    # populated shared tree and drops its own copy instead of swapping it in.
+    lock_init
     ( link_shared mkosi.cache "$(shared_cache)" dir ) ||
         { warn "the package cache is private to this worktree"; rc=1; }
     ( link_shared mkosi.tools "$(shared_tools)" dir ) ||
         { warn "the mkosi tools tree is private to this worktree; every build will build its own (~2 GB)"; rc=1; }
+    exec 8>&-
+    # Key links are single files and need no lock.
     init_keys
     state_dir >/dev/null
     if [ "$rc" -ne 0 ]; then
