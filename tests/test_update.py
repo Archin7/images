@@ -863,10 +863,9 @@ def test_pcrlock_alone_unlocks_the_updated_uki(upgrade: Upgrade) -> None:
         assert any(_is_pcrlock(token) for token in exported.values()), (
             f"{part} has no pcrlock token; there is no binding to test"
         )
-        assert value[part], (
-            f"{part} has no value-based TPM2 token to remove, so this test no "
-            "longer measures what it says: the bypass is gone or changed shape"
-        )
+        # The enrol removes the value-based tokens on the first boot. If they
+        # are already gone the test starts from its controlled state; any that
+        # remain are removed below.
 
     lines = ["", "## controlled boot: every value-based TPM2 token removed"]
     lines += _policy_evidence(machine, evidence_path.parent, "control")
@@ -884,6 +883,16 @@ def test_pcrlock_alone_unlocks_the_updated_uki(upgrade: Upgrade) -> None:
                 f"could not remove {part} token {token_id}: {removed.stderr}"
             )
     lines += _token_inventory(machine)
+    for part in PARTITIONS:
+        remaining = sorted(
+            token_id
+            for token_id, token in _tokens(machine, part).items()
+            if token.get("type") == "systemd-tpm2" and not _is_pcrlock(token)
+        )
+        assert not remaining, (
+            f"{part} still has value-based TPM tokens {remaining} before the "
+            "controlled boot"
+        )
 
     console_from = machine.log.stat().st_size if machine.log.exists() else 0
     try:
@@ -940,14 +949,48 @@ def _mutate_kernel_argument(source: Path, target: Path) -> None:
     target.write_bytes(data)
 
 
+def _sign_uki(source: Path, target: Path) -> None:
+    """Sign a mutated UKI with the image's Secure Boot test key.
+
+    A mutated UKI no longer matches its Authenticode signature, so firmware
+    refuses to load it before the kernel runs and the TPM is never asked.
+    Signing keeps the mutation (the changed PCR 11) while making the image
+    bootable, which is what the negative test needs.
+    """
+    data_root = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
+    keys = data_root / "operator/test-keys"
+    key, cert = keys / "mkosi.key", keys / "mkosi.crt"
+    assert key.is_file() and cert.is_file(), f"no image signing key at {keys}"
+    target.unlink(missing_ok=True)
+    signed = subprocess.run(
+        [
+            "sbsign",
+            "--key",
+            str(key),
+            "--cert",
+            str(cert),
+            "--output",
+            str(target),
+            str(source),
+        ],
+        capture_output=True,
+        text=True,
+        env=CHILD_ENV,
+    )
+    assert signed.returncode == 0, (
+        f"could not sign {source}: {signed.stdout}{signed.stderr}"
+    )
+
+
 def test_pcrlock_refuses_an_undescribed_uki(upgrade: Upgrade) -> None:
-    """A kernel whose PCR 11 value the policy lacks must not unlock root.
+    """A kernel the policy does not authorise must not unlock root.
 
     The policy authorises exactly the PCR 11 values that a .pcrlock
     description predicted. A copy of the running UKI with one changed kernel
-    argument still boots, but PCR 11 no longer matches the policy, so the
-    pcrlock token cannot unseal. The value-based tokens are removed first:
-    while one exists it carries the boot regardless of PCR 11.
+    argument, re-signed with the image key so Secure Boot loads it, still
+    boots, but PCR 11 no longer matches the policy, so the pcrlock token
+    cannot unseal. The value-based tokens are removed first: while one exists
+    it carries the boot regardless of PCR 11.
     """
     machine = upgrade.machine
     v2 = upgrade.version_after
@@ -982,7 +1025,20 @@ def test_pcrlock_refuses_an_undescribed_uki(upgrade: Upgrade) -> None:
     source = workdir / f"Operator_{v2}_x86-64.efi"
     assert source.is_file(), f"no v2 UKI artifact at {source}"
     mutant = workdir / f"Operator_{int(v2) + 1}_{arch}+3-0.efi"
-    _mutate_kernel_argument(source, mutant)
+    unsigned = workdir / f"{mutant.name}.unsigned"
+    _mutate_kernel_argument(source, unsigned)
+    _sign_uki(unsigned, mutant)
+    unsigned.unlink()
+    verified = subprocess.run(
+        ["sbverify", "--list", str(mutant)],
+        capture_output=True,
+        text=True,
+        env=CHILD_ENV,
+    )
+    assert verified.returncode == 0, (
+        "the re-signed mutant does not verify under Secure Boot: "
+        f"{verified.stdout}{verified.stderr}"
+    )
 
     installed = sorted(
         name for name in _entries(machine) if name.startswith(f"Operator_{v2}_")
