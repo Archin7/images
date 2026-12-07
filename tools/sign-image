@@ -3,8 +3,9 @@
 # Sign a built "unsigned" Operator image (mkosi.profiles/unsigned) with the
 # production Secure Boot / verity key, on the signing host.
 #
-#   make sign [--key FILE] [--cert FILE] [--dir DIR]
-#                      [--kind prod|live] [--check] [--verify] [VERSION]
+#   make sign [--key FILE|URI] [--cert FILE] [--private-key-source SRC]
+#                      [--dir DIR] [--kind prod|live] [--check] [--verify]
+#                      [VERSION]
 #
 # Finds the newest Operator_<version>_x86-64 build in DIR (default
 # mkosi.output; --kind live selects Operator-Live_<version>_x86-64), then:
@@ -16,6 +17,10 @@
 #   4. emits the signed <out>.usr-<arch>-verity-sig.<uuid>.raw split
 #      artifact the sysupdate transfers expect.
 #
+# The key is either a file or, with --private-key-source provider:pkcs11, a
+# PKCS#11 URI; the certificate stays a public file in both cases. A token key
+# signs the UKI with systemd-sbsign and the verity roothash with systemd-repart,
+# both of which take the URI directly, so no private key touches this host.
 # With --check, nothing is signed: the artifact is inspected and the script
 # exits 0 if its UKI carries a Secure Boot signature and the verity-sig split
 # artifact is present, else 1. This is what make live uses to refuse
@@ -39,6 +44,7 @@ keyutil="$(command -v systemd-keyutil || echo /usr/lib/systemd/systemd-keyutil)"
 
 key="mkosi.key"
 cert="mkosi.crt"
+key_source="file"
 dir="mkosi.output"
 kind="prod"
 check=false
@@ -48,6 +54,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --key) key="$2"; shift 2 ;;
         --cert) cert="$2"; shift 2 ;;
+        --private-key-source) key_source="$2"; shift 2 ;;
         --dir) dir="$2"; shift 2 ;;
         --kind) kind="$2"; shift 2 ;;
         --check) check=true; shift ;;
@@ -116,8 +123,33 @@ if $check; then
     exit 1
 fi
 
-[ -s "$key" ] || { echo "error: key '$key' not found" >&2; exit 1; }
+case "$key" in
+    pkcs11:* | provider:*)
+        if [ "$key_source" = file ]; then
+            echo "error: '$key' is a token URI; pass --private-key-source provider:pkcs11" >&2
+            exit 1
+        fi
+        ;;
+    *)
+        [ -s "$key" ] || { echo "error: key '$key' not found" >&2; exit 1; }
+        ;;
+esac
 [ -s "$cert" ] || { echo "error: cert '$cert' not found" >&2; exit 1; }
+
+if [ "$key_source" != file ]; then
+    case "$key_source" in
+        provider:* | engine:*) ;;
+        *)
+            echo "error: --private-key-source takes 'file' or provider:NAME" >&2
+            exit 1
+            ;;
+    esac
+    sbsign_tool="$(command -v systemd-sbsign || echo /usr/lib/systemd/systemd-sbsign)"
+    [ -x "$sbsign_tool" ] || {
+        echo "error: systemd-sbsign not found (needed for '$key_source')" >&2
+        exit 1
+    }
+fi
 
 for f in "$raw" "$uki" "$roothash" "$repartd" "$osrelease"; do
     [ -e "$f" ] || { echo "error: missing $f — build with mkosi.profiles/unsigned" >&2; exit 1; }
@@ -138,19 +170,33 @@ rh="$(cat "$roothash")"
 echo "==> Signing UKI $uki"
 # Sign into the temp dir; the original UKI is only replaced once everything
 # has succeeded, so a mid-run failure can't leave mkosi.output half-signed.
-sbsign --key "$key" --cert "$cert" --output "$tmp/uki.signed" "$uki"
+if [ "$key_source" = file ]; then
+    sbsign --key "$key" --cert "$cert" --output "$tmp/uki.signed" "$uki"
+else
+    "$sbsign_tool" --private-key="$key" --private-key-source="$key_source" \
+        --certificate="$cert" --output="$tmp/uki.signed" sign "$uki"
+fi
 
 echo "==> Building verity root-hash signature (usrhash $rh)"
-printf '%s' "$rh" | xxd -r -p > "$tmp/rh.bin"
-openssl dgst -sha256 -sign "$key" -out "$tmp/rh.pkcs1" "$tmp/rh.bin"
-"$keyutil" --certificate "$cert" --signature "$tmp/rh.pkcs1" \
-    --content "$tmp/rh.bin" --output "$tmp/rh.p7s" pkcs7
+repart_args=(--certificate "$cert" --definitions "$repartd" --root "$tmp/root"
+    --dry-run=no --split=yes)
+if [ "$key_source" = file ]; then
+    printf '%s' "$rh" | xxd -r -p > "$tmp/rh.bin"
+    openssl dgst -sha256 -sign "$key" -out "$tmp/rh.pkcs1" "$tmp/rh.bin"
+    "$keyutil" --certificate "$cert" --signature "$tmp/rh.pkcs1" \
+        --content "$tmp/rh.bin" --output "$tmp/rh.p7s" pkcs7
+    repart_args+=(--join-signature "$rh:$tmp/rh.p7s")
+else
+    # systemd-repart signs the roothash itself when given the token key, which
+    # is the same operation as joining a signature made here, without the key
+    # ever leaving the token.
+    repart_args+=(--private-key "$key" --private-key-source "$key_source")
+fi
 
 echo "==> Populating the deferred verity-sig partition + re-splitting"
 mkdir -p "$tmp/root/usr/lib"
 cp "$osrelease" "$tmp/root/usr/lib/os-release"
-systemd-repart --join-signature "$rh:$tmp/rh.p7s" --certificate "$cert" \
-    --definitions "$repartd" --root "$tmp/root" --dry-run=no --split=yes "$work"
+systemd-repart "${repart_args[@]}" "$work"
 
 echo "==> Replacing the UKI inside the image's ESP"
 esp_off="$(systemd-repart --json=short "$work" | jq -r '.[] | select(.type=="esp") | .offset')"

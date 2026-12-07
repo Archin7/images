@@ -151,24 +151,66 @@ shared_state() {
     fi
 }
 
+# The shared test identity. mkosi's own `genkey` hardcodes RSA-2048, which the
+# December 2026 NSA advisory classes as legacy-only; the test keys are
+# generated at RSA-4096 instead, so the suite exercises the size the fleet will
+# use. These are test keys: a production signing key is never generated here.
+gen_test_key() {
+    umask 077
+    OPENSSL_CONF=/dev/null openssl req -new -x509 -newkey rsa:4096 -sha256 \
+        -nodes -days 3650 -subj "/CN=Operator test signing/" \
+        -addext "basicConstraints=critical,CA:FALSE" \
+        -addext "keyUsage=critical,digitalSignature" \
+        -addext "extendedKeyUsage=codeSigning" \
+        -keyout mkosi.key -out mkosi.crt
+    chmod 600 mkosi.key
+    chmod 644 mkosi.crt
+}
+
+# signing_key_ok CERT: the certificate carries an RSA key of at least 3072 bits.
+signing_key_ok() {
+    local bits
+    [ -s "$1" ] || return 1
+    bits="$(openssl x509 -in "$1" -noout -pubkey 2>/dev/null |
+        openssl pkey -pubin -noout -text 2>/dev/null |
+        awk '/Public-Key:/ { gsub(/[()]/, "", $2); print $2; exit }')"
+    [ -n "$bits" ] && [ "$bits" -ge 3072 ]
+}
+
 # Shared signing keys: one test identity for every worktree, so images and
 # sysexts built anywhere boot and verify anywhere.
 init_keys() {
-    local keys
+    local keys stamp
     keys="$(shared_keys)"
     mkdir -p "$keys"
-    if [ ! -f "$keys/mkosi.key" ] || [ ! -f "$keys/mkosi.crt" ]; then
-        if [ -f mkosi.key ] && [ -f mkosi.crt ]; then
-            note "adopting this checkout's signing keys as the shared set"
-            install -m600 mkosi.key "$keys/mkosi.key"
-            install -m644 mkosi.crt "$keys/mkosi.crt"
-            rm -f mkosi.key mkosi.crt
-        else
-            note "generating shared test signing keys in $keys"
-            ( cd "$keys" && uv run mkosi genkey ) ||
-                die "mkosi genkey failed; is openssl working on this host?"
+    ( # Generation and upgrade touch the same two paths from every worktree,
+      # so they take a lock of their own; fd 8 belongs to cache adoption.
+        flock -w "${LOCK_TIMEOUT:-3600}" 7 ||
+            die "timed out waiting for the shared signing-key lock in $keys"
+        if [ ! -f "$keys/mkosi.key" ] || [ ! -f "$keys/mkosi.crt" ]; then
+            if [ -f mkosi.key ] && [ -f mkosi.crt ]; then
+                note "adopting this checkout's signing keys as the shared set"
+                install -m600 mkosi.key "$keys/mkosi.key"
+                install -m644 mkosi.crt "$keys/mkosi.crt"
+                rm -f mkosi.key mkosi.crt
+            else
+                note "generating shared test signing keys (RSA-4096) in $keys"
+                ( cd "$keys" && gen_test_key ) ||
+                    die "generating the shared signing key failed; is openssl working?"
+            fi
         fi
-    fi
+        # Keys generated before this check existed are RSA-2048. They are test
+        # identities, so upgrade them in place instead of making every worktree
+        # fail until someone deletes the shared directory by hand.
+        if ! signing_key_ok "$keys/mkosi.crt"; then
+            note "upgrading the shared test signing key to RSA-4096 (old key kept aside)"
+            stamp="$(date +%Y%m%dT%H%M%S)"
+            mv "$keys/mkosi.key" "$keys/mkosi.key.aside-$stamp"
+            mv "$keys/mkosi.crt" "$keys/mkosi.crt.aside-$stamp"
+            ( cd "$keys" && gen_test_key ) ||
+                die "regenerating the shared signing key failed; is openssl working?"
+        fi
+    ) 7>"$keys/.lock" || die "could not initialise the shared signing keys in $keys"
     # A local key that differs from the shared one is kept aside, never deleted.
     for f in mkosi.key mkosi.crt; do
         if [ -f "$f" ] && [ ! -L "$f" ] && ! cmp -s "$f" "$keys/$f"; then
@@ -214,8 +256,8 @@ drop_stale_vendor_build() {
 # keeping a private cache. OPERATOR_ALLOW_PRIVATE_CACHE turns it into a warning.
 init_shared() {
     local rc=0
-    # Before the adoption lock and before anything runs uv: init_keys below may
-    # call `uv run mkosi genkey`, which a stale build tree would poison.
+    # Before the adoption lock and before anything runs uv: a stale build tree
+    # poisons every uv run in this checkout, including mkosi's own build.
     drop_stale_vendor_build
     mkdir -p "$(shared_cache)" ||
         { warn "cannot create the shared package cache $(shared_cache)"; rc=1; }
