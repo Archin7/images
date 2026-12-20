@@ -48,9 +48,11 @@ authority; keep the signing key out of the publish path.
 
 ## Release flow
 
-There is deliberately no CI/CD: builds and signing are manual steps (see
-`docs/releases.md`). The signing key lives on the signing host, apart from
-whatever produces the build, so a release is two steps:
+The GitHub Actions release workflow (`.github/workflows/release.yml`)
+builds unsigned, signs the image and manifest with repository secrets,
+and publishes to the R2 update store on every push to the release
+branch; see `docs/releases.md`. The manual flow keeps the signing key
+on a signing host, apart from whatever produces the build, in two steps:
 
 1. **Build & stage.** Build the image unsigned and upload its artifacts to a
    *staging store* under a per-version channel (`<version>/`) — for example
@@ -107,6 +109,10 @@ Under each prefix the keys are the same: `BUCKET` (required), `ENDPOINT`
 use the standard `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` names; one
 set is used for both stores, so scope each bucket's access at the provider.
 
+The GitHub Actions release workflow maps these release-store variables
+from repository variables and takes its R2 credentials from repository
+secrets. Local runs set the same `UPDATE_S3_*` variables directly.
+
 The tools can create the bucket and, for simple setups, apply a public-read
 policy; on a CDN-fronted bucket those are configured at the provider instead.
 
@@ -135,10 +141,11 @@ image.
 The publisher never sees a private key, but it does verify: before uploading
 it checks `SHA256SUMS.gpg` against `SHA256SUMS` with `gpgv` (override the
 trusted keyring with `--keyring`) and refuses to publish a mismatched pair.
-The production signing key is the fleet's root of trust and never leaves the
-signing host; `make release` runs it there. Today that is the dev key
-(`make update-key`); the production key awaits the ceremony in
-`docs/production-readiness.md`.
+The production signing key is the fleet's root of trust. The manual
+release flow keeps it on the signing host; the GitHub Actions workflow
+instead supplies the manifest key from a repository secret. Today that
+is the dev key (`make update-key`); the production key awaits the
+ceremony in `docs/production-readiness.md`.
 
 This is separate from the *image* signature (Secure Boot / dm-verity): the
 image is built unsigned, and `make sign` signs the UKI and the
@@ -147,9 +154,8 @@ verity root hash on the signing host before the manifest is signed. See
 
 ## Known gaps
 
-- Scheduled publishing is not wired up: a release is a manual
-  `make release` run, signed by hand.
-- No promotion or rollback automation, and no progressive rollout:
-  sysupdate's `url-file` source has no cohort logic, so staged rollout means
-  separate channels, not per-machine percentages.
+- Publishing is automatic on pushes to the release branch; there is no
+  promotion or rollback automation, and no progressive rollout:
+  sysupdate's `url-file` source has no cohort logic, so staged rollout
+  means separate channels, not per-machine percentages.
 - No delta updates: every release re-downloads the changed `usr` + verity.

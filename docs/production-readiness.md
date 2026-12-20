@@ -49,15 +49,18 @@
 - Still missing: tests for the greeter wrapper and the build-time postinst
   assertions; the terminal wizard and the shared engine are unit-tested.
 
-### Releases (manual; not scheduled)
-- Build **unsigned** (`OPERATOR_UNSIGNED=1 make build`), sign the image on
-  the signing host (`make sign`), then sign the manifest and publish
-  (`make release`) — see docs/releases.md.
+### Releases (GitHub Actions; production keys pending)
+- `.github/workflows/release.yml` builds the image unsigned, signs the
+  image and update manifest from repository secrets, and publishes the
+  signed artifacts to Cloudflare R2 on every push to the release
+  branch; see docs/releases.md.
+- The manual two-host signing flow remains available for local and
+  offline releases.
 - Image smoke tests are manual: an unsigned image can't boot under
   `usr=signed`.
-- The live installer's signing order is enforced now: `make live`
-  refuses an unsigned production payload and accepts `--payload` so a signed
-  build is staged without a rebuild (see docs/releases.md).
+- The live installer's signing order is enforced: `make live` refuses
+  an unsigned production payload and accepts `--payload` so a signed
+  build is staged without a rebuild.
 - Remaining: the production signing keys (Secure Boot + update) and the
   promotion/rollback story await the key ceremony below.
 

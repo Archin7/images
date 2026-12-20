@@ -1,8 +1,8 @@
 # Releases
 
-How Operator images are built, signed, and published. There is deliberately
-**no CI/CD** at the moment — builds and signing are manual steps you run
-yourself.
+How Operator images are built, signed, and published. The GitHub Actions
+release workflow runs on pushes to the release branch; the manual steps
+below remain for local testing and the live installer.
 
 ## Building
 
@@ -67,6 +67,28 @@ Publishing is a two-step, two-store flow (an unsigned build is staged first,
 then signed and published) so the signing key and bucket-write authority stay
 apart; see docs/update-server.md for the store configuration.
 
+## GitHub Actions
+
+`.github/workflows/release.yml` builds, signs and publishes the
+production image on every push to the release branch (and on demand).
+It runs on the self-hosted Fedora/KVM builder: mkosi needs the Fedora
+toolchain and a clean workspace. The job builds unsigned for the
+`desktop,shell` profiles (override with the `OPERATOR_PROFILES`
+repository variable), signs the UKI and verity root hash, signs the
+update manifest, and publishes the signed artifacts to the R2 update
+store configured by the `UPDATE_S3_*` repository variables.
+
+The image identity (`MKOSI_KEY`, `MKOSI_CERT`), manifest key
+(`UPDATE_GPG_KEY`) and R2 write credentials
+(`UPDATE_AWS_ACCESS_KEY_ID`, `UPDATE_AWS_SECRET_ACCESS_KEY`) come
+from repository secrets. The manual two-host flow below remains
+available when signing must stay off the build host.
+
+The uv download cache, the mkosi package cache and the Cargo registry
+and build trees are cached across runs. The mkosi tools tree and
+`mkosi.output` are not cached: the tools tree is per-worktree by
+design and each release needs fresh outputs.
+
 ## The live installer
 
 The live image bakes a *whole* production image as its payload, so that image
@@ -99,5 +121,6 @@ live .raw>` after signing. See
 
 ## What is still not wired up
 
-- **Automation.** Nothing schedules builds or signing, and the smoke tests
-  (`make build` + `make vm` + `make test`) are run by hand.
+- **Smoke tests.** Image smoke tests (`make build` + `make vm` +
+  `make test`) are still run by hand; only the release build, signing
+  and publish run in GitHub Actions.
