@@ -113,6 +113,9 @@ jobs:
         run: |
           set -euo pipefail
           [ -n "$UPDATE_GPG_KEY" ] || { echo "error: UPDATE_GPG_KEY secret is not set" >&2; exit 1; }
+          if command -v gpgconf >/dev/null 2>&1; then
+            gpgconf --homedir "$PWD/updates/gnupg" --kill gpg-agent 2>/dev/null || true
+          fi
           rm -rf updates/gnupg
           install -d -m 0700 updates/gnupg
           printf '%s\n' "$UPDATE_GPG_KEY" |
@@ -136,5 +139,8 @@ jobs:
       - name: Remove signing material
         if: always()
         run: |
+          if command -v gpgconf >/dev/null 2>&1; then
+            gpgconf --homedir "$PWD/updates/gnupg" --kill gpg-agent 2>/dev/null || true
+          fi
           rm -f mkosi.key mkosi.crt
           rm -rf "$XDG_DATA_HOME/operator" updates/gnupg
