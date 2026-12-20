@@ -1,0 +1,140 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Build, sign and publish the production image on every push to the release
+# branch. Runs on the self-hosted Fedora builder: mkosi builds need the Fedora
+# toolchain and a clean workspace (no PRs ever run here).
+#
+# Repository secrets: MKOSI_KEY, MKOSI_CERT (Secure Boot/verity identity),
+# UPDATE_GPG_KEY (update-manifest key), UPDATE_AWS_ACCESS_KEY_ID and
+# UPDATE_AWS_SECRET_ACCESS_KEY (Cloudflare R2 credentials).
+# Repository variables: UPDATE_S3_BUCKET, UPDATE_S3_ENDPOINT, UPDATE_S3_REGION,
+# UPDATE_S3_PREFIX, UPDATE_S3_CHANNEL, UPDATE_S3_ADDRESSING_STYLE, and
+# OPERATOR_PROFILES (default desktop,shell). See docs/releases.md.
+
+name: Release image
+
+on:
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, sign and publish
+    runs-on: [self-hosted, linux, x64, kvm, fedora, ci-vm]
+    timeout-minutes: 240
+    env:
+      OPERATOR_UNSIGNED: "1"
+      PROFILES: ${{ vars.OPERATOR_PROFILES || 'desktop,shell' }}
+      # Keep the adopted signing identity job-private instead of sharing the
+      # runner account's ~/.local/share/operator/test-keys directory.
+      XDG_DATA_HOME: ${{ runner.temp }}/operator-data
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Fetch public submodules over HTTPS
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          git submodule update --init --recursive
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          enable-cache: false
+
+      - name: Cache uv downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: ${{ runner.os }}-uv-${{ hashFiles('uv.lock', 'pyproject.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-uv-
+
+      - name: Cache mkosi package cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/operator/mkosi-cache
+          key: >-
+            ${{ runner.os }}-mkosi-packages-${{
+            hashFiles('mkosi.conf', 'components/**/mkosi.conf',
+            'components/**/mkosi.conf.d/**', 'mkosi.profiles/**/mkosi.conf',
+            'mkosi.profiles/**/mkosi.conf.d/**') }}
+          restore-keys: |
+            ${{ runner.os }}-mkosi-packages-
+
+      - name: Cache Cargo registry and build trees
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            components/operator-core/provisioner/target
+            components/operator-firstboot/app/target
+            components/extctl/app/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('components/**/Cargo.lock', 'components/**/Cargo.toml') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-${{ hashFiles('components/**/Cargo.lock', 'components/**/Cargo.toml') }}-
+            ${{ runner.os }}-cargo-
+
+      - name: Install image signing identity
+        env:
+          MKOSI_KEY: ${{ secrets.MKOSI_KEY }}
+          MKOSI_CERT: ${{ secrets.MKOSI_CERT }}
+        run: |
+          set -euo pipefail
+          [ -n "$MKOSI_KEY" ] || { echo "error: MKOSI_KEY secret is not set" >&2; exit 1; }
+          [ -n "$MKOSI_CERT" ] || { echo "error: MKOSI_CERT secret is not set" >&2; exit 1; }
+          rm -f mkosi.key mkosi.crt
+          umask 077
+          printf '%s\n' "$MKOSI_KEY" > mkosi.key
+          printf '%s\n' "$MKOSI_CERT" > mkosi.crt
+          chmod 600 mkosi.key
+          chmod 644 mkosi.crt
+
+      - name: Build image unsigned
+        run: make build
+
+      - name: Sign UKI and verity root-hash signature
+        run: make sign VERIFY=1
+
+      - name: Install update-manifest signing key
+        env:
+          UPDATE_GPG_KEY: ${{ secrets.UPDATE_GPG_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "$UPDATE_GPG_KEY" ] || { echo "error: UPDATE_GPG_KEY secret is not set" >&2; exit 1; }
+          rm -rf updates/gnupg
+          install -d -m 0700 updates/gnupg
+          printf '%s\n' "$UPDATE_GPG_KEY" |
+            gpg --homedir "$PWD/updates/gnupg" --batch --import
+
+      - name: Sign update manifest
+        run: make sign-updates
+
+      - name: Publish signed artifacts to Cloudflare R2
+        env:
+          UPDATE_S3_BUCKET: ${{ vars.UPDATE_S3_BUCKET }}
+          UPDATE_S3_ENDPOINT: ${{ vars.UPDATE_S3_ENDPOINT }}
+          UPDATE_S3_REGION: ${{ vars.UPDATE_S3_REGION || 'auto' }}
+          UPDATE_S3_PREFIX: ${{ vars.UPDATE_S3_PREFIX }}
+          UPDATE_S3_CHANNEL: ${{ vars.UPDATE_S3_CHANNEL }}
+          UPDATE_S3_ADDRESSING_STYLE: ${{ vars.UPDATE_S3_ADDRESSING_STYLE || 'auto' }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.UPDATE_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.UPDATE_AWS_SECRET_ACCESS_KEY }}
+        run: make publish
+
+      - name: Remove signing material
+        if: always()
+        run: |
+          rm -f mkosi.key mkosi.crt
+          rm -rf "$XDG_DATA_HOME/operator" updates/gnupg
