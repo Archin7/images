@@ -50,8 +50,8 @@ authority; keep the signing key out of the publish path.
 
 The GitHub Actions release workflow (`.github/workflows/release.yml`)
 builds unsigned, signs the image and manifest with repository secrets,
-and publishes to the R2 update store on every push to the release
-branch; see `docs/releases.md`. The manual flow keeps the signing key
+and publishes to the R2 update store when the workflow is dispatched
+manually; see `docs/releases.md`. The manual flow keeps the signing key
 on a signing host, apart from whatever produces the build, in two steps:
 
 1. **Build & stage.** Build the image unsigned and upload its artifacts to a

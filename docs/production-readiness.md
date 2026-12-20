@@ -52,8 +52,8 @@
 ### Releases (GitHub Actions; production keys pending)
 - `.github/workflows/release.yml` builds the image unsigned, signs the
   image and update manifest from repository secrets, and publishes the
-  signed artifacts to Cloudflare R2 on every push to the release
-  branch; see docs/releases.md.
+    signed artifacts to Cloudflare R2 when the workflow is dispatched
+    manually; see docs/releases.md.
 - The manual two-host signing flow remains available for local and
   offline releases.
 - Image smoke tests are manual: an unsigned image can't boot under

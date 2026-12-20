@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Build, sign and publish the production image on every push to the release
-# branch. Runs on the self-hosted Fedora builder: mkosi builds need the Fedora
-# toolchain and a clean workspace (no PRs ever run here).
+# Build, sign and publish the production image when the workflow is
+# dispatched manually. Runs on the self-hosted Fedora builder: mkosi builds
+# need the Fedora toolchain and a clean workspace (no PRs ever run here).
 #
 # Repository secrets: MKOSI_KEY, MKOSI_CERT (Secure Boot/verity identity),
 # UPDATE_GPG_KEY (update-manifest key), UPDATE_AWS_ACCESS_KEY_ID and
@@ -13,8 +13,6 @@
 name: Release image
 
 on:
-  push:
-    branches: [master, main]
   workflow_dispatch:
 
 permissions:

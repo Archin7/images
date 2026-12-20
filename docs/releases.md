@@ -70,7 +70,7 @@ apart; see docs/update-server.md for the store configuration.
 ## GitHub Actions
 
 `.github/workflows/release.yml` builds, signs and publishes the
-production image on every push to the release branch (and on demand).
+production image when the workflow is dispatched manually.
 It runs on the self-hosted Fedora/KVM builder: mkosi needs the Fedora
 toolchain and a clean workspace. The job builds unsigned for the
 `desktop,shell` profiles (override with the `OPERATOR_PROFILES`

@@ -35,8 +35,8 @@ todo:
 • CD: promotion/rollback automation and the production signing key still
   await the ceremony; the GitHub Actions release workflow now builds the
   image unsigned, signs the UKI + verity signature and update manifest
-  from repository secrets, and publishes to Cloudflare R2 on every push
-  to the release branch. Image smoke tests are manual too (an unsigned
+   from repository secrets, and publishes to Cloudflare R2 on manual
+   dispatch. Image smoke tests are manual too (an unsigned
   image can't boot under usr=signed)
 done:
 • build: mkosi 28's ElTorito=auto writes an ISO 9660 descriptor and an
