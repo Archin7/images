@@ -32,13 +32,12 @@ todo:
   UKI has no signed initrd PCR policy, so runtime extension fails ("Could
   not extend NvPCR"). Embed the definitions and use ukify's
   --sign-initrd-pcrs; the volume still unlocks via the pcrlock token
-• CD: the release flow is wired but entirely manual (build the image
-  **unsigned**, stage it to the prerelease store with make prerelease;
-  make sign signs the UKI + verity signature on the signing host,
-  then make release signs the manifest and publishes) and nothing schedules
-  it — promotion/rollback automation and the production signing key still
-  await the ceremony. Image smoke tests are manual too (an unsigned image
-  can't boot under usr=signed)
+• CD: promotion/rollback automation and the production signing key still
+  await the ceremony; the GitHub Actions release workflow now builds the
+  image unsigned, signs the UKI + verity signature and update manifest
+  from repository secrets, and publishes to Cloudflare R2 on every push
+  to the release branch. Image smoke tests are manual too (an unsigned
+  image can't boot under usr=signed)
 done:
 • build: mkosi 28's ElTorito=auto writes an ISO 9660 descriptor and an
   El Torito boot catalog into every disk image. Production images are plain
