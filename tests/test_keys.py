@@ -9,10 +9,11 @@ tests fail if it ever accepts one.
 
 from __future__ import annotations
 
-import os
 import stat
 import subprocess
 from pathlib import Path
+
+from smokeenv import CHILD_ENV
 
 ROOT = Path(__file__).resolve().parent.parent
 LIB = ROOT / "tools" / "lib.sh"
@@ -34,8 +35,7 @@ signing_key_ok "$1"
 def run(
     script: str, *args: str, cwd: Path, data_home: Path
 ) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    env["XDG_DATA_HOME"] = str(data_home)
+    env = {**CHILD_ENV, "XDG_DATA_HOME": str(data_home)}
     return subprocess.run(
         ["bash", "-c", script, "bash", *args],
         cwd=cwd,
@@ -69,6 +69,7 @@ def generate(directory: Path, bits: int) -> Path:
         cwd=directory,
         check=True,
         capture_output=True,
+        env=CHILD_ENV,
     )
     return directory / "cert.pem"
 
@@ -79,6 +80,7 @@ def pubkey_bits(cert: Path) -> int:
         check=True,
         capture_output=True,
         text=True,
+        env=CHILD_ENV,
     ).stdout
     text = subprocess.run(
         ["openssl", "pkey", "-pubin", "-noout", "-text"],
@@ -86,6 +88,7 @@ def pubkey_bits(cert: Path) -> int:
         check=True,
         capture_output=True,
         text=True,
+        env=CHILD_ENV,
     ).stdout
     for line in text.splitlines():
         if line.startswith("Public-Key:"):
@@ -152,6 +155,7 @@ def test_sign_image_refuses_a_uri_without_a_provider_source(tmp_path: Path) -> N
         ],
         capture_output=True,
         text=True,
+        env=CHILD_ENV,
     )
     assert result.returncode != 0
     assert "token URI" in result.stderr
@@ -174,6 +178,7 @@ def test_sign_image_accepts_a_provider_uri(tmp_path: Path) -> None:
         ],
         capture_output=True,
         text=True,
+        env=CHILD_ENV,
     )
     assert result.returncode != 0
     # The URI is accepted; the run stops at the missing artifact, not the key.

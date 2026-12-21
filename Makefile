@@ -60,8 +60,8 @@ help:
 >   '  make sysext          build the sysext images in sysexts/' \
 >   '  make rpm             build the extctl RPM only' \
 >   '  make lint            rustfmt, clippy and shellcheck' \
->   '  make test            image smoke tests (needs a build)' \
->   '  make test-update     end-to-end OTA upgrade (boots, builds v2, upgrades)' \
+>   '  make test            image smoke tests + OTA upgrade (needs a build)' \
+>   '  make test-update     end-to-end OTA upgrade only (boots, builds v2, upgrades)' \
 >   '' \
 >   '  make vm              boot the image with a serial console' \
 >   '  make vnc             boot with VNC on this worktree port' \
@@ -212,14 +212,14 @@ test: init
 > @. "$(LIB)"
 > cd_root
 > require_fresh_image
-> uv run pytest
+> OPERATOR_TEST_UPDATE_PROFILES="$(PROFILES)" uv run pytest
 
 test-update: init
 > @. "$(LIB)"
 > cd_root
 > require_image
 > note "OTA upgrade test: boots the built image, builds the next version, upgrades in the guest"
-> OPERATOR_TEST_UPDATE_PROFILES="$(PROFILES)" uv run pytest tests/test_update.py --run-update
+> OPERATOR_TEST_UPDATE_PROFILES="$(PROFILES)" uv run pytest tests/test_update.py
 
 # The pre-merge ritual: what has to pass before a branch is called done.
 check: lint test

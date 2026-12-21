@@ -42,8 +42,8 @@ networking / SLIRP).
 
 ## Dev workflow
 
-Generate the dev key once, then let `make test-update` drive the whole
-cycle or run the steps by hand.
+Generate the dev key once, then let `make test` (or `make test-update` alone)
+drive the whole cycle or run the steps by hand.
 
 `make test-update PROFILES=devel` boots the built image, builds the next
 version, serves it with `updates/serve.py`, and asserts a real upgrade:
@@ -51,8 +51,8 @@ a tampered manifest is refused, the new version lands in the inactive A/B
 slot with a fresh boot counter, and two reboots keep it running (see
 [testing-strategy.md](testing-strategy.md)). It needs the devel profile on
 both builds, the dev key the image shipped, and the worktree's update port
-free. Two image builds and three guest boots are its cost, which is why it
-is not part of `make test`.
+free. The upgrade test also runs as part of `make test`; it costs two image
+builds and four guest boots.
 
 By hand:
 
@@ -67,8 +67,9 @@ By hand:
 
 ## Verification (what was tested)
 
-End to end, automatically, by `make test-update` (devel profile, host
-server reached through qemu user-mode networking at `10.0.2.2`):
+End to end, automatically, by `make test` (or `make test-update` alone)
+(devel profile, host server reached through qemu user-mode networking at
+`10.0.2.2`):
 
 - The server signs the manifest with the dev key and serves it over HTTP;
   systemd-sysupdate verifies it against the keyring baked into the image.

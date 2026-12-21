@@ -24,7 +24,7 @@ publish = [
 testpaths = ["tests"]
 markers = [
     "image: boots the built image in a VM (use --run-image)",
-    "update: end-to-end OTA upgrade (make test-update; builds a second image)",
+    "update: end-to-end OTA upgrade (builds a second image and upgrades the guest)",
 ]
 
 [tool.uv.sources]

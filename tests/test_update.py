@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""End-to-end OTA upgrade (`make test-update`).
+"""End-to-end OTA upgrade (`make test`, or `make test-update` alone).
 
 This is the one test that runs a real upgrade. It costs two image builds and
-four guest boots, which is why it is not part of `make test` (one image, one
-boot, no builds).
+four guest boots, so it is much slower than the rest of `make test`.
 
 The flow, and why each step asserts an outcome rather than restating config:
 
@@ -19,16 +18,16 @@ The flow, and why each step asserts an outcome rather than restating config:
 5. Reboot: v2 must be running; the entry is either marked good (the
    counter dropped by systemd-bless-boot) or still counted with the tries
    reduced.
-6. Reboot again: v2 keeps running and does not roll back.
-7. Remove every value-based TPM2 token from root and swap and reboot once
-   more: the pcrlock token alone must carry the boot, and the policy must
-   still cover PCR 11 (kernel boot).
-8. Boot a copy of the running UKI whose PCR 11 value the policy does not
+6. Remove every value-based TPM2 token from root and swap and reboot
+   again: v2 must keep running without rollback, the boot counter must
+   decrement, the pcrlock token alone must carry the boot, and the policy
+   must still cover PCR 11 (kernel boot).
+7. Boot a copy of the running UKI whose PCR 11 value the policy does not
    authorise (one changed kernel argument): root must not unlock from the TPM.
 
-Each boot's journal, console, token inventory and pcrlock policy are kept as
-evidence in `.state/update-output/`; the upgrade is too expensive to re-run
-just to read a line.
+Each boot's journal and console are kept as evidence in
+`.state/update-output/`, with the updated boot's token inventory and pcrlock
+policy; the upgrade is too expensive to re-run just to read a line.
 """
 
 from __future__ import annotations
@@ -38,6 +37,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -59,7 +59,7 @@ SYSUPDATE = "/usr/lib/systemd/systemd-sysupdate"
 PARTITIONS = ("Operator-root", "Operator-swap")
 # A boot that is waiting for a passphrase never becomes reachable. A normal boot
 # is reachable in well under a minute, so the controlled boot is bounded tightly.
-UNLOCK_BOOT_TIMEOUT = 120
+UNLOCK_BOOT_TIMEOUT = 60
 # systemd-cryptsetup does not log which token unlocked a volume, so everything
 # that could describe the path is collected and the token inventory is evidence
 # in its own right.
@@ -135,23 +135,27 @@ def _wait_for_ssh(machine: Machine, timeout: float = SSH_TIMEOUT) -> None:
             return
         if machine.proc.poll() is not None:
             raise RuntimeError(f"the VM exited early (status {machine.proc.returncode})")
-        time.sleep(2)
+        time.sleep(1)
     raise TimeoutError(f"the guest was not reachable within {timeout:.0f}s")
 
 
 def _stop(machine: Machine) -> None:
+    """Stop the guest immediately; it may be intentionally left at a prompt."""
+    proc = machine.proc
+    if proc.poll() is not None:
+        return
     try:
-        machine.ssh("systemctl", "poweroff", timeout=30)
-    except subprocess.TimeoutExpired:
-        pass
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
     try:
-        machine.proc.wait(timeout=90)
+        proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
-        machine.proc.terminate()
         try:
-            machine.proc.wait(timeout=60)
-        except subprocess.TimeoutExpired:
-            machine.proc.kill()
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait(timeout=5)
 
 
 def _boot(workdir: Path) -> Machine:
@@ -181,6 +185,7 @@ def _boot(workdir: Path) -> Machine:
             stdout=handle,
             stderr=subprocess.STDOUT,
             env=CHILD_ENV,
+            start_new_session=True,
         )
     machine = Machine(proc, log)
     try:
@@ -192,17 +197,29 @@ def _boot(workdir: Path) -> Machine:
 
 
 def _reboot(machine: Machine, timeout: float = REBOOT_TIMEOUT) -> str:
-    """Reboot the guest and return the new boot id once it is back."""
+    """Reboot the guest and return the new boot id once it is back.
+
+    Fails as soon as an unlock prompt reaches the console instead of waiting for
+    the full timeout: the negative test expects exactly that prompt.
+    """
     before = _read(machine, "/proc/sys/kernel/random/boot_id").strip()
     machine.ssh("systemctl", "reboot", timeout=30)
+    console_from = machine.log.stat().st_size if machine.log.exists() else 0
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        time.sleep(3)
+        time.sleep(0.5)
+        console = _console_since(machine, console_from)
+        prompts = [line for line in console.splitlines() if PROMPT.search(line)]
+        if prompts:
+            raise AssertionError(
+                "the guest asked for an unlock prompt instead of booting:\n"
+                + "\n".join(prompts)
+            )
         try:
             if machine.ssh("true", timeout=20).returncode != 0:
                 continue
             after = _read(machine, "/proc/sys/kernel/random/boot_id").strip()
-        except subprocess.TimeoutExpired:
+        except (RuntimeError, subprocess.TimeoutExpired):
             continue
         if after and after != before:
             return after
@@ -415,7 +432,7 @@ def _attach_probe(machine: Machine, directory: Path, slug: str) -> list[str]:
     """
     lines = ["", "### re-attach probe (SYSTEMD_LOG_LEVEL=debug)"]
     probed = machine.ssh(
-        "SYSTEMD_LOG_LEVEL=debug timeout 20 systemd-cryptsetup attach ALprobe "
+        "SYSTEMD_LOG_LEVEL=debug timeout 2 systemd-cryptsetup attach ALprobe "
         "/dev/disk/by-partlabel/Operator-root - tpm2-device=auto 2>&1; "
         'echo "attach rc=$?"; '
         "systemd-cryptsetup detach ALprobe 2>&1; "
@@ -432,7 +449,7 @@ def _attach_probe(machine: Machine, directory: Path, slug: str) -> list[str]:
 
 
 def _unlock_evidence(
-    machine: Machine, directory: Path, slug: str, console_from: int
+    machine: Machine, directory: Path, slug: str, console_from: int, *, full: bool = True
 ) -> tuple[list[str], list[str]]:
     """Record what a boot says about how root and swap unlocked.
 
@@ -446,18 +463,11 @@ def _unlock_evidence(
     (directory / f"{slug}-journal.txt").write_text(journal)
     (directory / f"{slug}-console.txt").write_text(console)
 
-    lines = [f"## {slug}", "", "### LUKS2 tokens"]
-    lines += _token_inventory(machine)
-    for part in PARTITIONS:
-        lines += [
-            "",
-            f"### cryptsetup luksDump {part}",
-            _luks_dump(machine, part).rstrip(),
-        ]
-
-    lines += _uki_evidence(machine, directory, slug)
-    lines += _policy_evidence(machine, directory, slug)
-    lines += _attach_probe(machine, directory, slug)
+    lines = [f"## {slug}"]
+    if full:
+        lines += ["", "### LUKS2 tokens"]
+        lines += _token_inventory(machine)
+        lines += _policy_evidence(machine, directory, slug)
 
     lines += ["", "### journalctl -b, lines on the unlock path"]
     lines += [line for line in journal.splitlines() if UNLOCK_LOG.search(line)]
@@ -473,10 +483,10 @@ def _unlock_evidence(
 
 
 def _record_unlock(
-    machine: Machine, path: Path, slug: str, console_from: int
+    machine: Machine, path: Path, slug: str, console_from: int, *, full: bool = True
 ) -> list[str]:
     """Append one boot's unlock evidence to `path` and return its prompt lines."""
-    lines, prompts = _unlock_evidence(machine, path.parent, slug, console_from)
+    lines, prompts = _unlock_evidence(machine, path.parent, slug, console_from, full=full)
     with path.open("a") as handle:
         handle.write("\n".join(lines) + "\n")
     return prompts
@@ -613,7 +623,7 @@ class Upgrade:
 
 
 @pytest.fixture(scope="module")
-def upgrade(tmp_path_factory: pytest.TempPathFactory) -> Upgrade:
+def upgrade(machine: Machine) -> Upgrade:
     """Boot v1, build and serve v2, and hand the scenario to the test.
 
     v2 is built into a scratch output directory: mkosi prunes older builds from
@@ -644,7 +654,6 @@ def upgrade(tmp_path_factory: pytest.TempPathFactory) -> Upgrade:
     output.parent.mkdir(parents=True, exist_ok=True)
     shutil.rmtree(output, ignore_errors=True)
 
-    machine = _boot(tmp_path_factory.mktemp("update"))
     server = None
     try:
         port = _update_port(machine)
@@ -702,7 +711,7 @@ def test_upgrade(upgrade: Upgrade) -> None:
         evidence_path.write_text("\n".join(evidence) + "\n")
     unlock_path = evidence_path.parent / "unlock-evidence.txt"
     unlock_path.unlink(missing_ok=True)
-    _record_unlock(machine, unlock_path, "v1-boot", 0)
+    _record_unlock(machine, unlock_path, "v1-boot", 0, full=False)
 
     # 1. A manifest whose bytes do not match its signature is refused, and the
     #    system stays exactly where it was.
@@ -743,7 +752,7 @@ def test_upgrade(upgrade: Upgrade) -> None:
     # Capture the notify hook's own attempt while the update is still pending:
     # this is the boot whose PCR state the NV index policy was written with.
     console_from = machine.log.stat().st_size if machine.log.exists() else 0
-    _record_unlock(machine, unlock_path, "v1-after-sysupdate", console_from)
+    _record_unlock(machine, unlock_path, "v1-after-sysupdate", console_from, full=False)
     entries = _entries(machine)
     installed = f"Operator_{v2}_{arch}+3-0.efi"
     assert installed in entries, (
@@ -813,18 +822,6 @@ def test_upgrade(upgrade: Upgrade) -> None:
     )
     record("", f"v2 entry after first reboot: {'blessed' if blessed in entries else 'counted'}")
 
-    # 4. A second reboot keeps counting and does not roll back to v1.
-    _reboot(machine)
-    running = _os_release(machine)["VERSION_ID"]
-    entries = _entries(machine)
-    record("", f"after second reboot: running {running}", f"entries: {sorted(entries)}")
-    assert running == v2, (
-        "the second reboot rolled the system back\n" + machine.console()
-    )
-    assert blessed in entries or f"Operator_{v2}_{arch}+1-2.efi" in entries, (
-        "the second boot neither kept the blessed entry nor decremented the "
-        f"counter: {sorted(entries)}"
-    )
 
 def test_pcrlock_policy_covers_the_kernel_after_an_update(upgrade: Upgrade) -> None:
     """The pcrlock policy must still cover PCR 11 on the updated boot.
@@ -851,10 +848,13 @@ def test_pcrlock_alone_unlocks_the_updated_uki(upgrade: Upgrade) -> None:
     """
     machine = upgrade.machine
     v2 = upgrade.version_after
+    arch = upgrade.arch
     evidence_path = upgrade.directory.parent / "unlock-evidence.txt"
+    exports: dict[str, dict[int, dict]] = {}
     value: dict[str, list[int]] = {}
     for part in PARTITIONS:
         exported = _tokens(machine, part)
+        exports[part] = exported
         value[part] = sorted(
             token_id
             for token_id, token in exported.items()
@@ -868,10 +868,9 @@ def test_pcrlock_alone_unlocks_the_updated_uki(upgrade: Upgrade) -> None:
         # remain are removed below.
 
     lines = ["", "## controlled boot: every value-based TPM2 token removed"]
-    lines += _policy_evidence(machine, evidence_path.parent, "control")
     for part in PARTITIONS:
         device = f"/dev/disk/by-partlabel/{part}"
-        exported = _tokens(machine, part)
+        exported = exports[part]
         for token_id in value[part]:
             lines.append(
                 f"removed {part} token {token_id}: " + _token_kind(exported[token_id])
@@ -882,7 +881,6 @@ def test_pcrlock_alone_unlocks_the_updated_uki(upgrade: Upgrade) -> None:
             assert removed.returncode == 0, (
                 f"could not remove {part} token {token_id}: {removed.stderr}"
             )
-    lines += _token_inventory(machine)
     for part in PARTITIONS:
         remaining = sorted(
             token_id
@@ -905,16 +903,22 @@ def test_pcrlock_alone_unlocks_the_updated_uki(upgrade: Upgrade) -> None:
         raise
 
     running = _os_release(machine)["VERSION_ID"]
-    lines += ["", f"the boot completed on v2 (running {running})"]
+    entries = _entries(machine)
+    lines += ["", f"the controlled boot completed on v2 (running {running})"]
     with evidence_path.open("a") as handle:
         handle.write("\n".join(lines) + "\n")
-    prompts = _record_unlock(machine, evidence_path, "pcrlock-only-boot", console_from)
+    prompts = _record_unlock(machine, evidence_path, "pcrlock-only-boot", console_from, full=False)
     assert not prompts, (
         "the pcrlock-only boot asked for a passphrase or a recovery key:\n"
         + "\n".join(prompts)
     )
     assert running == v2, f"the controlled boot rolled back to {running}"
-
+    blessed = f"Operator_{v2}_{arch}.efi"
+    counted = f"Operator_{v2}_{arch}+1-2.efi"
+    assert blessed in entries or counted in entries, (
+        "the controlled boot neither kept the blessed entry nor decremented the "
+        f"boot counter: {sorted(entries)}"
+    )
 
 def _cmdline_section(data: bytearray) -> tuple[int, int]:
     """(file offset, raw size) of the .cmdline section of a PE/UKI."""
@@ -1019,8 +1023,6 @@ def test_pcrlock_refuses_an_undescribed_uki(upgrade: Upgrade) -> None:
             assert removed.returncode == 0, (
                 f"could not remove {part} token {token_id}: {removed.stderr}"
             )
-    record("", "### LUKS2 tokens after removing the value-based ones")
-    record(*_token_inventory(machine))
 
     source = workdir / f"Operator_{v2}_x86-64.efi"
     assert source.is_file(), f"no v2 UKI artifact at {source}"
@@ -1048,7 +1050,7 @@ def test_pcrlock_refuses_an_undescribed_uki(upgrade: Upgrade) -> None:
     mutant_path = f"{UKI_DIR}/{mutant.name}"
 
     uploaded = subprocess.run(
-        ["uv", "run", "mkosi", "--machine", MACHINE, "ssh", "--", "tee", mutant_path],
+        ["uv", "run", "mkosi", "--machine", machine.name, "ssh", "--", "tee", mutant_path],
         cwd=ROOT,
         input=mutant.read_bytes(),
         capture_output=True,

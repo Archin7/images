@@ -44,9 +44,9 @@ service enablement, broken tmpfiles rules — all simultaneously.
 
 Implemented in `tests/` as pytest integration tests (`make test`, or
 `uv run pytest`; `--skip-image` runs only the pure tests). The `machine`
-fixture boots the built image
-once (ephemeral first boot, driven non-interactively via firstboot
-credentials) and the whole suite shares that single boot:
+fixture boots the built image once per pytest session (ephemeral first boot,
+driven non-interactively via firstboot credentials); the image and upgrade
+tests share that single boot:
 
 - `test_no_unexpected_error_priority_entries` — `journalctl -p err`
   filtered through an explicit allowlist of known-benign VM noise
@@ -98,21 +98,22 @@ The image tests run by default. The suite is the only automated evidence
 that an image is sound, so a run that skips all of it is worse than no
 run: a missing image, a VM that never boots, or an ssh command that hangs
 is a failure with the console log attached. `--skip-image` opts out
-explicitly. `make test` also refuses an image older than the build inputs
-(`require_fresh_image`), and `make check` is the pre-merge ritual: lint
-plus the full suite.
+explicitly. Direct `pytest` agrees with `make test`: the image fixture
+refuses an image older than the build inputs (`require_fresh_image`).
+`make check` is the pre-merge ritual: lint plus the full suite.
 
-**Shared-boot hygiene**: the session boots once, so tests that mutate
+**Shared-boot hygiene**: the VM boots once per session, so tests that mutate
 system state must clean up after *and* defend against earlier tests. The
 extctl signing tests demonstrate the pattern: one trust store is generated
-per session (`extctl keygen` refuses to clobber a key, and regenerating it
+per boot (`extctl keygen` refuses to clobber a key, and regenerating it
 invalidates installed extensions), and each signing test removes both stale
 installs before it begins.
 
-### OTA upgrade (`make test-update`)
+### OTA upgrade (in `make test`; `make test-update` alone)
 
-`tests/test_update.py` is the only test that upgrades a machine. It is not
-part of `make test`: it mutates the running system and costs two builds.
+`tests/test_update.py` is the only test that upgrades a machine. It runs as
+part of `make test` and alone via `make test-update`; it mutates the guest
+and costs two builds and four boots.
 
 - It boots the newest built image and records its version. The image must
   be a devel build, whose transfers point at the host's dev update server
@@ -133,10 +134,10 @@ the guest reported stay in `.state/update-output` (gitignored). The version
 pointer is restored and the partial build history is dropped, so `make vm`
 keeps booting the image the tree was built with.
 
-Invoke it as `make test-update PROFILES=devel` after building v1 with the
-same profile. The dev server must listen on the worktree's update port
-(`make doctor` prints it), and the dev update key must be the one the
-image shipped, so run `make update-key` before building v1.
+Either way, build v1 first with a devel profile (`PROFILES=devel` or
+`Profiles=devel` in `mkosi.local.conf`). The dev server must listen on the
+worktree's update port (`make doctor` prints it), and the dev update key must
+be the one the image shipped, so run `make update-key` before building v1.
 
 ### Pure helper tests
 

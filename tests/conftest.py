@@ -1,11 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Shared fixtures for the Operator image smoke tests.
 
-The `machine` fixture boots the built image once in a QEMU VM (ephemeral
-first boot, driven non-interactively via firstboot credentials) and exposes
-`Machine.ssh()` to run commands in it. Tests share this single boot and
-assert against its state, so the whole suite costs one boot instead of one
-per test.
+The `machine` fixture boots the built image once per pytest session in a
+QEMU VM (ephemeral first boot, driven non-interactively via firstboot
+credentials) and exposes `Machine.ssh()` to run commands in it. The image
+and upgrade suites share that boot and assert against its state.
 
 The image tests run by default: they are the project's only automated
 evidence that an image is sound, so a run that silently skips all of them is
@@ -17,13 +16,14 @@ failures with the console log attached.
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import time
 from pathlib import Path
 
 import pytest
 
-from smokeenv import FIRSTBOOT_CREDENTIALS, MACHINE, ROOT
+from smokeenv import FIRSTBOOT_CREDENTIALS, MACHINE, ROOT, run_host
 
 SSH_TIMEOUT = 180
 SSH_COMMAND_TIMEOUT = 120
@@ -44,34 +44,20 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="accepted for compatibility; the image tests already run by default",
     )
     parser.addoption(
-        "--run-update",
-        action="store_true",
-        default=False,
-        help="run the OTA upgrade test (make test-update; builds a second image)",
-    )
-    parser.addoption(
         "--skip-image",
         action="store_true",
         default=False,
-        help="skip the image smoke tests (no VM boot) and run only the pure tests",
+        help="skip the VM-backed tests (no VM boot) and run only the pure tests",
     )
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    if not config.getoption("--run-update"):
-        for item in items:
-            if "update" in item.keywords:
-                item.add_marker(
-                    pytest.mark.skip(
-                        reason="OTA upgrade test: run `make test-update` (it builds v2)"
-                    )
-                )
     if not config.getoption("--skip-image"):
         return
     for item in items:
-        if "image" in item.keywords:
+        if "image" in item.keywords or "update" in item.keywords:
             item.add_marker(
-                pytest.mark.skip(reason="image smoke tests skipped with --skip-image")
+                pytest.mark.skip(reason="VM-backed tests skipped with --skip-image")
             )
 
 
@@ -89,6 +75,13 @@ def run_mkosi(
     )
 
 
+def _require_fresh_image() -> None:
+    result = run_host(
+        "/bin/bash", "-c", ". tools/lib.sh\nrequire_fresh_image", timeout=30
+    )
+    if result.returncode != 0:
+        pytest.fail((result.stderr or result.stdout).strip())
+
 @pytest.fixture(scope="session")
 def image() -> Path:
     """The most recently built disk image. A missing image is an error.
@@ -97,6 +90,7 @@ def image() -> Path:
     not by name, or a stale image with a higher version sorts ahead of the one
     just built.
     """
+    _require_fresh_image()
     images = list(ROOT.glob("mkosi.output/Operator_*_x86-64.raw"))
     if not images:
         pytest.fail(
@@ -109,15 +103,20 @@ def image() -> Path:
 class Machine:
     """A running Operator VM reachable via `mkosi ssh`."""
 
-    def __init__(self, proc: subprocess.Popen[bytes] | None) -> None:
+    def __init__(
+        self, proc: subprocess.Popen[bytes] | None, log: Path, name: str
+    ) -> None:
+        self.proc = proc
         self._proc = proc
+        self.log = log
+        self.name = name
 
     def ssh(
         self, *command: str, timeout: float = SSH_COMMAND_TIMEOUT
     ) -> subprocess.CompletedProcess[str]:
         try:
             return run_mkosi(
-                ["--machine", MACHINE, "ssh", "--", *command],
+                ["--machine", self.name, "ssh", "--", *command],
                 check=False,
                 timeout=timeout,
             )
@@ -126,6 +125,13 @@ class Machine:
                 f"`mkosi ssh {' '.join(command)}` hung for {timeout:.0f}s"
             ) from None
 
+
+    def console(self, lines: int = 60) -> str:
+        try:
+            text = self.log.read_text(errors="replace").splitlines()
+        except OSError as exc:
+            return f"(cannot read {self.log}: {exc})"
+        return f"VM console log {self.log}:\n" + "\n".join(text[-lines:])
 
 def _generate_ssh_key(directory: Path) -> tuple[Path, Path]:
     key = directory / "smoke.key"
@@ -163,17 +169,18 @@ def machine(tmp_path_factory: pytest.TempPathFactory, image: Path) -> Machine:
             f"--ssh-certificate={cert}",
             "--vsock=yes",
             "--register=no",
-            "--console=headless",
+            "--console=read-only",
             "--machine", MACHINE,
             *FIRSTBOOT_CREDENTIALS,
         ],
         cwd=ROOT,
         stdout=log,
         stderr=subprocess.STDOUT,
-        env=_CHILD_ENV,
-    )
+            env=_CHILD_ENV,
+            start_new_session=True,
+        )
 
-    machine = Machine(proc)
+    machine = Machine(proc, vm_log, MACHINE)
 
     def console_tail() -> str:
         try:
@@ -197,18 +204,19 @@ def machine(tmp_path_factory: pytest.TempPathFactory, image: Path) -> Machine:
     try:
         yield machine
     finally:
-        try:
-            machine.ssh("systemctl", "poweroff", timeout=30)
-        except RuntimeError:
-            pass
-        try:
-            proc.wait(timeout=60)
-        except subprocess.TimeoutExpired:
-            proc.terminate()
+        if proc.poll() is None:
             try:
-                proc.wait(timeout=30)
+                machine.ssh("systemctl", "poweroff", timeout=10)
+            except (RuntimeError, subprocess.TimeoutExpired):
+                pass
+            try:
+                proc.wait(timeout=20)
             except subprocess.TimeoutExpired:
-                proc.kill()
+                proc.terminate()
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
 
 
 def _wait_for_ssh(machine: Machine) -> None:
@@ -224,17 +232,17 @@ def _wait_for_ssh(machine: Machine) -> None:
                 "VM exited before becoming ssh-accessible "
                 f"(exit {machine._proc.returncode})"
             )
-        time.sleep(2)
+        time.sleep(1)
     raise TimeoutError(f"VM did not become ssh-accessible within {SSH_TIMEOUT}s")
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def extctl_trust_store(machine: Machine) -> None:
     """One signing key per boot, created before the extctl signing tests.
 
     `extctl keygen` refuses to clobber /etc/extctl, and regenerating the trust
     store invalidates every already-installed signed extension. Generating it
-    once per session keeps the extctl tests independent of their order.
+    once per boot keeps the extctl tests independent of their order.
     """
     result = machine.ssh(
         "sh", "-c",
