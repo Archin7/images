@@ -19,6 +19,7 @@ import hashlib
 import json
 import re
 import shlex
+import time
 from pathlib import Path
 
 import pytest
@@ -800,8 +801,18 @@ def test_pcrlock_policy_bound(machine) -> None:
     /var/lib/systemd/pcrlock.json (a wrong flag or path silently leaves the
     value-based repart token as the only binding - see docs/install-flow.md).
     """
-    enrolled = machine.ssh("test", "-f", "/var/lib/.pcrlock-enrolled")
-    assert enrolled.returncode == 0, "operator-pcrlock-enroll did not complete"
+    # Enrollment runs after firstboot; with fast multiplexed ssh this test
+    # can reach the guest before the service has finished.
+    deadline = time.monotonic() + 120
+    while True:
+        try:
+            done = machine.ssh("test", "-f", "/var/lib/.pcrlock-enrolled", timeout=20).returncode == 0
+        except Exception:
+            done = False
+        if done:
+            break
+        assert time.monotonic() < deadline, "operator-pcrlock-enroll did not complete"
+        time.sleep(0.25)
 
     for part in ("Operator-root", "Operator-swap"):
         dump = machine.ssh("cryptsetup", "luksDump", f"/dev/disk/by-partlabel/{part}")

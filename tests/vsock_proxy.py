@@ -8,9 +8,9 @@ is available for the direct-ssh path in smokeenv.py; mkosi records a
 """
 
 import os
-import selectors
 import socket
 import sys
+import threading
 
 
 def main(argv: list[str]) -> int:
@@ -20,34 +20,33 @@ def main(argv: list[str]) -> int:
     cid, port = int(argv[1]), int(argv[2])
     sock = socket.socket(socket.AF_VSOCK, socket.SOCK_STREAM)
     sock.connect((cid, port))
-    sock.setblocking(False)
-    os.set_blocking(0, False)
-    sel = selectors.DefaultSelector()
-    sel.register(sock, selectors.EVENT_READ, "sock")
-    sel.register(0, selectors.EVENT_READ, "stdin")
-    while True:
-        for key, _ in sel.select():
-            if key.data == "stdin":
-                try:
-                    data = os.read(0, 65536)
-                except BlockingIOError:
-                    continue
+
+    def pump_stdin() -> None:
+        try:
+            while True:
+                data = os.read(0, 65536)
                 if not data:
-                    try:
-                        sock.shutdown(socket.SHUT_WR)
-                    except OSError:
-                        pass
-                    sel.unregister(0)
-                    continue
+                    break
                 sock.sendall(data)
-            else:
-                try:
-                    data = sock.recv(65536)
-                except BlockingIOError:
-                    continue
-                if not data:
-                    return 0
-                os.write(1, data)
+        except OSError:
+            pass
+        finally:
+            try:
+                sock.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
+
+    threading.Thread(target=pump_stdin, daemon=True).start()
+    try:
+        while True:
+            data = sock.recv(65536)
+            if not data:
+                return 0
+            view = memoryview(data)
+            while view:
+                view = view[os.write(1, view):]
+    except BrokenPipeError:
+        return 1
 
 
 if __name__ == "__main__":

@@ -225,6 +225,8 @@ def _reboot(machine: Machine, timeout: float = REBOOT_TIMEOUT) -> str:
     the full timeout: the negative test expects exactly that prompt.
     """
     before = _read(machine, "/proc/sys/kernel/random/boot_id").strip()
+    # Skip the 10s systemd-boot menu wait on this and later boots.
+    machine.ssh("bootctl", "set-timeout", "0", timeout=30)
     machine.ssh("systemctl", "reboot", timeout=30)
     machine.reset_ssh()
     console_from = machine.log.stat().st_size if machine.log.exists() else 0
