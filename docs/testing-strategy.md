@@ -48,6 +48,10 @@ fixture boots the built image once per pytest session (ephemeral first boot,
 driven non-interactively via firstboot credentials); the image and upgrade
 tests share that single boot:
 
+Guest commands run over a direct multiplexed ssh connection built from
+mkosi's recorded VM state, falling back to `mkosi ssh` when that state is
+absent; the multiplex master is reset whenever the guest reboots or stops.
+
 - `test_no_unexpected_error_priority_entries` — `journalctl -p err`
   filtered through an explicit allowlist of known-benign VM noise
 - `test_admin_user_created` — the wizard created a usable admin: uid, home,
@@ -120,6 +124,10 @@ and costs two builds and four boots.
   through qemu's user-mode networking gateway (`10.0.2.2`).
 - It builds the next version from the same tree and serves its artifacts
   with `updates/serve.py`, which signs `SHA256SUMS` with the dev key.
+  That build starts in the background as soon as mkosi has written the
+  shared session VM's state file during its boot, so it overlaps the
+  boot and the image tests instead of blocking the upgrade fixture;
+  the build log is kept at `.state/update-build.log`.
 - It tampers with the served manifest. systemd-sysupdate must refuse the
   update and leave the running system and its partitions untouched.
 - It restores the manifest and upgrades for real: the new version's boot

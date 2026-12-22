@@ -46,7 +46,15 @@ from pathlib import Path
 
 import pytest
 
-from smokeenv import CHILD_ENV, FIRSTBOOT_CREDENTIALS, ROOT
+from smokeenv import (
+    CHILD_ENV,
+    FIRSTBOOT_CREDENTIALS,
+    ROOT,
+    ssh_argv,
+    ssh_bytes,
+    ssh_control_exit,
+)
+from update_build import PendingBuild
 
 pytestmark = pytest.mark.update
 
@@ -85,7 +93,9 @@ def _version(image: Path) -> str:
 
 
 class Machine:
-    """The guest, driven over `mkosi ssh`, with its console log kept."""
+    """The guest, driven over ssh, with its console log kept."""
+
+    name = MACHINE
 
     def __init__(self, proc: subprocess.Popen[bytes], log: Path) -> None:
         self.proc = proc
@@ -94,14 +104,25 @@ class Machine:
     def ssh(
         self, *command: str, timeout: float = 120
     ) -> subprocess.CompletedProcess[str]:
+        argv = ssh_argv(MACHINE, command)
+        if argv is not None:
+            return subprocess.run(
+                argv, cwd=ROOT, capture_output=True, text=True,
+                env=CHILD_ENV, timeout=timeout,
+            )
         return subprocess.run(
             ["uv", "run", "mkosi", "--machine", MACHINE, "ssh", "--", *command],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            env=CHILD_ENV,
+            cwd=ROOT, capture_output=True, text=True, env=CHILD_ENV,
             timeout=timeout,
         )
+
+    def ssh_bytes(
+        self, *command: str, data: bytes, timeout: float = 300
+    ) -> subprocess.CompletedProcess[bytes]:
+        return ssh_bytes(MACHINE, command, data, timeout=timeout)
+
+    def reset_ssh(self) -> None:
+        ssh_control_exit(MACHINE)
 
     def console(self, lines: int = 60) -> str:
         try:
@@ -135,12 +156,13 @@ def _wait_for_ssh(machine: Machine, timeout: float = SSH_TIMEOUT) -> None:
             return
         if machine.proc.poll() is not None:
             raise RuntimeError(f"the VM exited early (status {machine.proc.returncode})")
-        time.sleep(1)
+        time.sleep(0.25)
     raise TimeoutError(f"the guest was not reachable within {timeout:.0f}s")
 
 
 def _stop(machine: Machine) -> None:
     """Stop the guest immediately; it may be intentionally left at a prompt."""
+    machine.reset_ssh()
     proc = machine.proc
     if proc.poll() is not None:
         return
@@ -204,10 +226,11 @@ def _reboot(machine: Machine, timeout: float = REBOOT_TIMEOUT) -> str:
     """
     before = _read(machine, "/proc/sys/kernel/random/boot_id").strip()
     machine.ssh("systemctl", "reboot", timeout=30)
+    machine.reset_ssh()
     console_from = machine.log.stat().st_size if machine.log.exists() else 0
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        time.sleep(0.5)
+        time.sleep(0.25)
         console = _console_since(machine, console_from)
         prompts = [line for line in console.splitlines() if PROMPT.search(line)]
         if prompts:
@@ -524,28 +547,23 @@ def _update_port(machine: Machine) -> int:
     return ports.pop()
 
 
-def _next_image(output: Path) -> Path:
-    """Build the next version from this tree and return its disk image.
+def _next_image(output: Path, pending: PendingBuild | None = None) -> Path:
+    """Return the next version's disk image, building it if needed.
 
     The build goes to `output` instead of mkosi.output: mkosi prunes older
-    builds from its output directory, which would delete the image and the live
-    TPM state of the guest that is running v1.
+    builds from its output directory, which would delete the image and the
+    live TPM state of the guest that is running v1. Normally `pending` is
+    the session's background build, already running since the VM booted;
+    without one the build runs here, synchronously.
     """
-    profiles = Path(ROOT, "mkosi.local.conf").exists()
-    command = ["make", "build", f"OUTPUT_DIR={output}"]
-    override = os.environ.get("OPERATOR_TEST_UPDATE_PROFILES", "")
-    if override:
-        command.append(f"PROFILES={override}")
-    elif not profiles:
-        command.append("PROFILES=devel")
-    result = subprocess.run(
-        command, cwd=ROOT, capture_output=True, text=True, env=CHILD_ENV, timeout=None
-    )
-    assert result.returncode == 0, (
-        "the v2 build failed; the last lines of its log follow\n"
-        + "\n".join((result.stdout + result.stderr).splitlines()[-40:])
-    )
-    return _images(output)[-1]
+    build = pending if pending is not None else PendingBuild(output=output).start()
+    try:
+        return build.result()
+    except RuntimeError as exc:
+        raise AssertionError(str(exc)) from exc
+    finally:
+        if pending is None:
+            build.close()
 
 
 def _stage_artifacts(image: Path, version: str) -> Path:
@@ -588,7 +606,7 @@ def _wait_for_server(port: int, directory: Path, timeout: float = 300) -> None:
             with socket.socket() as sock:
                 if sock.connect_ex(("127.0.0.1", port)) == 0:
                     return
-        time.sleep(1)
+        time.sleep(0.25)
     raise TimeoutError(
         f"updates/serve.py did not come up on port {port} (is the dev key present?)"
     )
@@ -623,13 +641,18 @@ class Upgrade:
 
 
 @pytest.fixture(scope="module")
-def upgrade(machine: Machine) -> Upgrade:
-    """Boot v1, build and serve v2, and hand the scenario to the test.
+def upgrade(
+    machine: Machine, background_update_build: PendingBuild | None
+) -> Upgrade:
+    """Boot v1, wait for the background v2 build, and serve it.
 
-    v2 is built into a scratch output directory: mkosi prunes older builds from
-    its output directory, and the booted image's TPM state lives there, so a
-    build into mkosi.output would delete the live state of the running guest.
-    The version pointer is restored afterwards.
+    v2 is built into a scratch output directory by the session-scoped
+    background build (see tests/update_build.py): mkosi prunes older builds
+    from its output directory, and the booted image's TPM state lives there,
+    so a build into mkosi.output would delete the live state of the running
+    guest. If no background build was started, one is built here on demand.
+    The version pointer and build histories are restored by the build
+    harness when it closes.
     """
     if not (ROOT / "updates/gnupg").is_dir():
         pytest.skip("no dev update-signing key (`make update-key`)")
@@ -638,21 +661,7 @@ def upgrade(machine: Machine) -> Upgrade:
     assert images, "no built image; run `make build PROFILES=devel` first"
     version_before = _version(images[-1])
 
-    version_file = ROOT / "mkosi.version"
-    saved_version = version_file.read_text() if version_file.exists() else None
-    # mkosi keeps one history file per output directory: the worktree-level one
-    # for the default output dir, and mkosi.output/.mkosi-private for this
-    # image. A build into another output directory rewrites the worktree-level
-    # file, and a stale entry there makes the next `mkosi vm` resolve the
-    # discarded directory and report the image as not built, so both are kept.
-    histories = [
-        ROOT / ".mkosi-private" / "history" / "latest.json",
-        ROOT / "mkosi.output" / ".mkosi-private" / "history" / "latest.json",
-    ]
-    saved_history = {path: path.read_bytes() for path in histories if path.exists()}
     output = ROOT / ".state" / "update-output"
-    output.parent.mkdir(parents=True, exist_ok=True)
-    shutil.rmtree(output, ignore_errors=True)
 
     server = None
     try:
@@ -661,7 +670,7 @@ def upgrade(machine: Machine) -> Upgrade:
             "the booted image does not report the version of the newest build"
         )
 
-        image = _next_image(output)
+        image = _next_image(output, background_update_build)
         version_after = _version(image)
         assert version_after > version_before, (
             f"the rebuild produced version {version_after}, not newer than "
@@ -685,14 +694,6 @@ def upgrade(machine: Machine) -> Upgrade:
             except subprocess.TimeoutExpired:
                 server.kill()
         _stop(machine)
-        if saved_version is not None:
-            version_file.write_text(saved_version)
-        for path in histories:
-            if path in saved_history:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(saved_history[path])
-            else:
-                path.unlink(missing_ok=True)
 
 
 def test_upgrade(upgrade: Upgrade) -> None:
@@ -1049,13 +1050,8 @@ def test_pcrlock_refuses_an_undescribed_uki(upgrade: Upgrade) -> None:
     installed_path = f"{UKI_DIR}/{installed[-1]}"
     mutant_path = f"{UKI_DIR}/{mutant.name}"
 
-    uploaded = subprocess.run(
-        ["uv", "run", "mkosi", "--machine", machine.name, "ssh", "--", "tee", mutant_path],
-        cwd=ROOT,
-        input=mutant.read_bytes(),
-        capture_output=True,
-        env=CHILD_ENV,
-        timeout=300,
+    uploaded = machine.ssh_bytes(
+        "tee", mutant_path, data=mutant.read_bytes(), timeout=300
     )
     assert uploaded.returncode == 0, (
         "could not install the mutant UKI on the ESP: "

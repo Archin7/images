@@ -15,15 +15,30 @@ failures with the console log attached.
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import subprocess
 import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 
-from smokeenv import FIRSTBOOT_CREDENTIALS, MACHINE, ROOT, run_host
+from smokeenv import (
+    FIRSTBOOT_CREDENTIALS,
+    MACHINE,
+    ROOT,
+    machine_state_path,
+    run_host,
+    ssh_argv,
+    ssh_bytes,
+    ssh_control_exit,
+)
+from update_build import PendingBuild
+
+UPDATE_SELECTED = pytest.StashKey[bool]()
+BACKGROUND_BUILD = pytest.StashKey[PendingBuild | None]()
 
 SSH_TIMEOUT = 180
 SSH_COMMAND_TIMEOUT = 120
@@ -52,13 +67,16 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    if not config.getoption("--skip-image"):
-        return
-    for item in items:
-        if "image" in item.keywords or "update" in item.keywords:
-            item.add_marker(
-                pytest.mark.skip(reason="VM-backed tests skipped with --skip-image")
-            )
+    if config.getoption("--skip-image"):
+        for item in items:
+            if "image" in item.keywords or "update" in item.keywords:
+                item.add_marker(
+                    pytest.mark.skip(reason="VM-backed tests skipped with --skip-image")
+                )
+    config.stash[UPDATE_SELECTED] = not config.getoption("--skip-image") and any(
+        "update" in item.keywords and item.get_closest_marker("skip") is None
+        for item in items
+    )
 
 
 def run_mkosi(
@@ -115,16 +133,28 @@ class Machine:
         self, *command: str, timeout: float = SSH_COMMAND_TIMEOUT
     ) -> subprocess.CompletedProcess[str]:
         try:
+            argv = ssh_argv(self.name, command)
+            if argv is not None:
+                return subprocess.run(
+                    argv, cwd=ROOT, capture_output=True, text=True,
+                    env=_CHILD_ENV, timeout=timeout,
+                )
             return run_mkosi(
                 ["--machine", self.name, "ssh", "--", *command],
-                check=False,
-                timeout=timeout,
+                check=False, timeout=timeout,
             )
         except subprocess.TimeoutExpired:
             raise RuntimeError(
                 f"`mkosi ssh {' '.join(command)}` hung for {timeout:.0f}s"
             ) from None
 
+    def ssh_bytes(
+        self, *command: str, data: bytes, timeout: float = 300
+    ) -> subprocess.CompletedProcess[bytes]:
+        return ssh_bytes(self.name, command, data, timeout=timeout)
+
+    def reset_ssh(self) -> None:
+        ssh_control_exit(self.name)
 
     def console(self, lines: int = 60) -> str:
         try:
@@ -153,7 +183,11 @@ def _generate_ssh_key(directory: Path) -> tuple[Path, Path]:
 
 
 @pytest.fixture(scope="session")
-def machine(tmp_path_factory: pytest.TempPathFactory, image: Path) -> Machine:
+def machine(
+    tmp_path_factory: pytest.TempPathFactory,
+    image: Path,
+    request: pytest.FixtureRequest,
+) -> Machine:
     """Boot the image once (ephemeral first boot) and keep it running for the session."""
     key, cert = _generate_ssh_key(tmp_path_factory.mktemp("ssh"))
 
@@ -189,17 +223,27 @@ def machine(tmp_path_factory: pytest.TempPathFactory, image: Path) -> Machine:
             return f"(cannot read {vm_log}: {exc})"
         return f"VM console log: {vm_log}\n" + "\n".join(lines[-40:])
 
-    try:
-        _wait_for_ssh(machine)
-    except Exception as exc:
-        proc.terminate()
+    started_build: PendingBuild | None = None
+
+    def start_background_build() -> None:
+        nonlocal started_build
+        if not request.config.stash.get(UPDATE_SELECTED, False):
+            return
+        if not (ROOT / "updates" / "gnupg").is_dir():
+            return
         try:
-            proc.wait(timeout=30)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        raise RuntimeError(f"{exc}\n{console_tail()}") from None
-    finally:
-        log.close()
+            started_build = PendingBuild().start()
+        except Exception:
+            return
+        request.config.stash[BACKGROUND_BUILD] = started_build
+
+    try:
+        _wait_for_ssh(machine, on_state=start_background_build)
+    except Exception as exc:
+        if started_build is not None:
+            started_build.close()
+            request.config.stash[BACKGROUND_BUILD] = None
+        proc.terminate()
 
     try:
         yield machine
@@ -217,11 +261,66 @@ def machine(tmp_path_factory: pytest.TempPathFactory, image: Path) -> Machine:
                     proc.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     proc.kill()
+        ssh_control_exit(MACHINE)
 
 
-def _wait_for_ssh(machine: Machine) -> None:
+@pytest.fixture(scope="session", autouse=True)
+def background_update_build(
+    request: pytest.FixtureRequest,
+) -> Iterator[PendingBuild | None]:
+    """Yield the v2 background build started by the `machine` fixture.
+
+    The build itself starts inside `machine`, as soon as mkosi writes the
+    VM state file (the image is resolved by then), so it overlaps the
+    whole boot and the image tests instead of blocking them. Only when
+    update tests are selected and will run (i.e. not skipped, e.g. by
+    `--skip-image`) and the dev signing key is present; otherwise yields
+    None and the upgrade fixture falls back to building on demand. This
+    fixture only guarantees the VM fixture ran (so the build had its
+    chance to start) and owns `close()`: it restores `mkosi.version` and
+    the build histories even if no test consumed the build.
+    """
+    pending: PendingBuild | None = None
+    if request.config.stash.get(UPDATE_SELECTED, False) and (
+        ROOT / "updates" / "gnupg"
+    ).is_dir():
+        try:
+            request.getfixturevalue("machine")
+        except Exception:
+            # Let the tests that need the VM (or the upgrade fixture's
+            # on-demand build) report the failure themselves; pure tests
+            # must still run.
+            pass
+        else:
+            pending = request.config.stash.get(BACKGROUND_BUILD, None)
+    try:
+        yield pending
+    finally:
+        if pending is not None:
+            pending.close()
+
+
+def _wait_for_ssh(
+    machine: Machine, on_state: Callable[[], None] | None = None
+) -> None:
     deadline = time.monotonic() + SSH_TIMEOUT
+    state = machine_state_path(machine.name)
+    announced = False
+    try:
+        baseline = state.read_bytes()
+    except OSError:
+        baseline = None
     while time.monotonic() < deadline:
+        if on_state is not None and not announced and state.is_file():
+            try:
+                current = state.read_bytes()
+                json.loads(current)
+            except (OSError, ValueError):
+                pass
+            else:
+                if current != baseline:
+                    announced = True
+                    on_state()
         try:
             if machine.ssh("true", timeout=20).returncode == 0:
                 return
@@ -232,7 +331,7 @@ def _wait_for_ssh(machine: Machine) -> None:
                 "VM exited before becoming ssh-accessible "
                 f"(exit {machine._proc.returncode})"
             )
-        time.sleep(1)
+        time.sleep(0.25)
     raise TimeoutError(f"VM did not become ssh-accessible within {SSH_TIMEOUT}s")
 
 
