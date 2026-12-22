@@ -18,7 +18,12 @@ STAGE="$(pwd)/mkosi.packages"
 fingerprint() {
     {
         # Same exclude set as the submodule's build-rpm when it tars Source0.
-        tar -C "$EXT/app" --exclude=target --exclude=rpmbuild -cf - .
+        # Owner/group/mtime are normalised: tar records the invoking uid/gid
+        # by default, so an unnormalised archive hashes differently under a
+        # user-namespace bind mount (root) than on the host, which would
+        # defeat the reuse check every time.
+        tar --sort=name --numeric-owner --owner=0 --group=0 --mtime=@0 \
+            -C "$EXT/app" --exclude=target --exclude=rpmbuild -cf - .
         cat "$EXT/extctl.spec"
     } | sha256sum | cut -d' ' -f1
 }
