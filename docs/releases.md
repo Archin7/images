@@ -1,8 +1,9 @@
 # Releases
 
-How Operator images are built, signed, and published. The GitHub Actions
-release workflow runs on pushes to the release branch; the manual steps
-below remain for local testing and the live installer.
+How Operator images are built, signed, and published. The CI workflow
+lints, builds and tests on pushes to `main` and pull requests; the
+release workflow is dispatched manually. The manual steps below remain
+for local testing and the live installer.
 
 ## Building
 
@@ -69,6 +70,15 @@ apart; see docs/update-server.md for the store configuration.
 
 ## GitHub Actions
 
+`.github/workflows/ci.yml` runs `make lint`, `make build`, and
+`make test` on every push to `main` and every pull request from this
+repository, on the self-hosted Fedora/KVM builder. The image is built
+signed with the generated test identity (kept job-private), not
+unsigned, because an unsigned image cannot boot under `usr=signed`;
+`make update-key` runs first so the devel OTA test's trust chain
+matches the baked-in dev keyring. Fork PRs do not run on the
+self-hosted runner.
+
 `.github/workflows/release.yml` builds, signs and publishes the
 production image when the workflow is dispatched manually.
 It runs on the self-hosted Fedora/KVM builder: mkosi needs the Fedora
@@ -85,9 +95,9 @@ from repository secrets. The manual two-host flow below remains
 available when signing must stay off the build host.
 
 The uv download cache, the mkosi package cache and the Cargo registry
-and build trees are cached across runs. The mkosi tools tree and
-`mkosi.output` are not cached: the tools tree is per-worktree by
-design and each release needs fresh outputs.
+and build trees are cached across runs in both workflows. The mkosi
+tools tree and `mkosi.output` are not cached: the tools tree is
+per-worktree by design and each run needs fresh outputs.
 
 ## The live installer
 
@@ -121,6 +131,6 @@ live .raw>` after signing. See
 
 ## What is still not wired up
 
-- **Smoke tests.** Image smoke tests (`make build` + `make vm` +
-  `make test`) are still run by hand; only the release build, signing
-  and publish run in GitHub Actions.
+- **Live installer end-to-end.** `make live`, `make iso`, and the
+  two-disk `make install-test` are still run by hand; CI covers the
+  production image build and smoke suite only.

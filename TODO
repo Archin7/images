@@ -33,12 +33,17 @@ todo:
   not extend NvPCR"). Embed the definitions and use ukify's
   --sign-initrd-pcrs; the volume still unlocks via the pcrlock token
 • CD: promotion/rollback automation and the production signing key still
-  await the ceremony; the GitHub Actions release workflow now builds the
+  await the ceremony; the GitHub Actions release workflow builds the
   image unsigned, signs the UKI + verity signature and update manifest
-   from repository secrets, and publishes to Cloudflare R2 on manual
-   dispatch. Image smoke tests are manual too (an unsigned
-  image can't boot under usr=signed)
+  from repository secrets, and publishes to Cloudflare R2 on manual
+  dispatch. Image smoke tests run in CI (`ci.yml`) on a signed test
+  image, since an unsigned image can't boot under `usr=signed`
 done:
+• CI/CD: `.github/workflows/ci.yml` — lint + signed
+  `desktop,shell,devel` build + `make test` on pushes to `main` and
+  same-repo PRs, on the self-hosted `ci-vm` runner. Fork PRs are
+  excluded (untrusted code on a self-hosted runner); release
+  signing/publishing stays manual-dispatch in `release.yml`.
 • build: mkosi 28's ElTorito=auto writes an ISO 9660 descriptor and an
   El Torito boot catalog into every disk image. Production images are plain
   disk images (no live mode, nothing installable from read-only media), so

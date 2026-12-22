@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Lint, build and test on every push to main and every pull request.
+#
+# Runs on the self-hosted Fedora/KVM builder (the same runner pool as
+# release.yml): mkosi builds need the Fedora toolchain, and the smoke
+# suite boots the image in a VM, so neither fits on a hosted runner.
+# Fork pull requests never run here: that would execute untrusted code
+# on the self-hosted runner. A maintainer pushes the branch to this
+# repository to get the heavy job.
+#
+# The image is built signed with the throwaway test identity that
+# `make init` generates, kept job-private under $XDG_DATA_HOME below.
+# It is deliberately not OPERATOR_UNSIGNED: an unsigned image cannot
+# boot under the shipped `usr=signed` image policy, so the smoke suite
+# needs a signed one. No production signing material is present here;
+# the release identity lives only in release.yml.
+#
+# `make update-key` runs before the build so the dev update-signing
+# keyring baked into the devel profile is the same key the OTA test
+# signs the v2 manifest with. The devel profile is what points the
+# transfers at the host's dev server, which the upgrade test needs.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Lint, build and test
+    if: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, linux, x64, kvm, fedora, ci-vm]
+    timeout-minutes: 180
+    env:
+      PROFILES: desktop,shell,devel
+      XDG_DATA_HOME: ${{ runner.temp }}/operator-data
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Fetch public submodules over HTTPS
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          git submodule update --init --recursive
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          enable-cache: false
+
+      - name: Cache uv downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: ${{ runner.os }}-ci-uv-${{ hashFiles('uv.lock', 'pyproject.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-ci-uv-
+            ${{ runner.os }}-uv-
+
+      - name: Cache mkosi package cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/operator/mkosi-cache
+          key: >-
+            ${{ runner.os }}-ci-mkosi-packages-${{
+              hashFiles('mkosi.conf', 'components/**/mkosi.conf',
+              'components/**/mkosi.conf.d/**', 'mkosi.profiles/**/mkosi.conf',
+              'mkosi.profiles/**/mkosi.conf.d/**') }}
+          restore-keys: |
+            ${{ runner.os }}-ci-mkosi-packages-
+            ${{ runner.os }}-mkosi-packages-
+
+      - name: Cache Cargo registry and build trees
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            components/operator-core/provisioner/target
+            components/operator-firstboot/app/target
+            components/extctl/app/target
+          key: ${{ runner.os }}-ci-cargo-${{ hashFiles('components/**/Cargo.lock', 'components/**/Cargo.toml') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-ci-cargo-${{ hashFiles('components/**/Cargo.lock', 'components/**/Cargo.toml') }}-
+            ${{ runner.os }}-ci-cargo-
+            ${{ runner.os }}-cargo-
+
+      - name: Generate dev update-signing key
+        run: make update-key
+
+      - name: Lint
+        run: make lint
+
+      - name: Build image
+        run: make build
+
+      - name: Test image
+        run: make test
