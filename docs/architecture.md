@@ -38,6 +38,12 @@ restores the write bit mkosi leaves on its directories before moving anything.
 A populated shared cache always wins over a stale local one; differing
 `mkosi.key`/`mkosi.crt` files stay an error and are never overwritten.
 
+The shared package cache is also mounted into the build scripts as a
+source at `/work/src/mkosi-cache`. The chroot cannot follow the worktree's
+`mkosi.cache` symlink to its absolute host target, so this mount lets the
+post-install Flatpak cache persist installed OSTree refs and finished
+bundles in the same shared cache.
+
 The tools tree (`mkosi.tools`) is deliberately per-worktree. mkosi builds it
 itself, validates it against `mkosi.tools.manifest` (a tree without
 `/etc/resolv.conf` is refused outright) and rebuilds it when the manifest is

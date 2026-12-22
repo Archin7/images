@@ -103,15 +103,16 @@ sed --in-place '/flatpak-add-fedora-repos.service/d' /usr/lib/systemd/system-pre
 #
 # The flathub download is the cost of shipping a default browser. To avoid
 # re-fetching it on every build, point the flatpak system store (a symlink, so
-# it can be dropped again below) at a cache directory in the project tree,
-# which mkosi bind-mounts into the build. OSTree is content-addressed, so a
-# later build only downloads refs that actually changed; when nothing did,
-# install and update are cheap no-ops. `rm -rf` of the symlink leaves the
-# cache on the host.
+# it can be dropped again below) at a cache directory mounted from the shared
+# mkosi cache as a build source (/work/src/mkosi-cache). OSTree is
+# content-addressed, so a later build only downloads refs that actually
+# changed; when nothing did, install and update are cheap no-ops. `rm -rf` of
+# the symlink leaves the cache on the host.
 if command -v flatpak >/dev/null 2>&1 && [[ -f /usr/share/flatpak/remotes.d/flathub.flatpakrepo ]]; then
-    flatpak_cache="${CHROOT_SRCDIR:-/work/src}/mkosi.cache/flatpak"
+    cache_root="${CHROOT_SRCDIR:-/work/src}/mkosi-cache"
+    flatpak_cache="$cache_root/flatpak"
     bundle_cache=
-    if [[ -d "${flatpak_cache%/*}" ]]; then
+    if [[ -d "$cache_root" ]]; then
         mkdir -p "$flatpak_cache"
         rm -rf /var/lib/flatpak
         ln --symbolic "$flatpak_cache" /var/lib/flatpak
@@ -119,7 +120,7 @@ if command -v flatpak >/dev/null 2>&1 && [[ -f /usr/share/flatpak/remotes.d/flat
         # finished bundles in a host-side cache keyed by upstream commit and
         # reuse them when Flathub hasn't moved. Best-effort: if the cache dir
         # can't be created, caching is simply disabled.
-        bundle_cache="${flatpak_cache%/*}/flatpak-bundles"
+        bundle_cache="$cache_root/flatpak-bundles"
         mkdir -p "$bundle_cache" 2>/dev/null || bundle_cache=
     fi
 
