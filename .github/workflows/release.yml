@@ -4,6 +4,8 @@
 # need the Fedora toolchain and a clean workspace (no PRs ever run here).
 #
 # Repository secrets: MKOSI_KEY, MKOSI_CERT (Secure Boot/verity identity),
+# MKOSI_PCR_KEY, MKOSI_PCR_CERT (RSA-2048 PCR policy identity — systemd
+# verifies NvPCR policies with RSASSA into a 256-byte buffer),
 # UPDATE_GPG_KEY (update-manifest key), UPDATE_AWS_ACCESS_KEY_ID and
 # UPDATE_AWS_SECRET_ACCESS_KEY (Cloudflare R2 credentials).
 # Repository variables: UPDATE_S3_BUCKET, UPDATE_S3_ENDPOINT, UPDATE_S3_REGION,
@@ -88,14 +90,22 @@ jobs:
         env:
           MKOSI_KEY: ${{ secrets.MKOSI_KEY }}
           MKOSI_CERT: ${{ secrets.MKOSI_CERT }}
+          MKOSI_PCR_KEY: ${{ secrets.MKOSI_PCR_KEY }}
+          MKOSI_PCR_CERT: ${{ secrets.MKOSI_PCR_CERT }}
         run: |
           set -euo pipefail
           [ -n "$MKOSI_KEY" ] || { echo "error: MKOSI_KEY secret is not set" >&2; exit 1; }
           [ -n "$MKOSI_CERT" ] || { echo "error: MKOSI_CERT secret is not set" >&2; exit 1; }
-          rm -f mkosi.key mkosi.crt
+          [ -n "$MKOSI_PCR_KEY" ] || { echo "error: MKOSI_PCR_KEY secret is not set" >&2; exit 1; }
+          [ -n "$MKOSI_PCR_CERT" ] || { echo "error: MKOSI_PCR_CERT secret is not set" >&2; exit 1; }
+          rm -f mkosi.key mkosi.crt mkosi.pcr.key mkosi.pcr.crt
           umask 077
           printf '%s\n' "$MKOSI_KEY" > mkosi.key
           printf '%s\n' "$MKOSI_CERT" > mkosi.crt
+          printf '%s\n' "$MKOSI_PCR_KEY" > mkosi.pcr.key
+          printf '%s\n' "$MKOSI_PCR_CERT" > mkosi.pcr.crt
+          chmod 600 mkosi.pcr.key
+          chmod 644 mkosi.pcr.crt
           chmod 600 mkosi.key
           chmod 644 mkosi.crt
 
@@ -140,5 +150,5 @@ jobs:
           if command -v gpgconf >/dev/null 2>&1; then
             gpgconf --homedir "$PWD/updates/gnupg" --kill gpg-agent 2>/dev/null || true
           fi
-          rm -f mkosi.key mkosi.crt
+          rm -f mkosi.key mkosi.crt mkosi.pcr.key mkosi.pcr.crt
           rm -rf "$XDG_DATA_HOME/operator" updates/gnupg

@@ -9,10 +9,16 @@ for local testing and the live installer.
 
 `make build` builds the image and signs it at build time with
 `mkosi.key`/`mkosi.crt` (gitignored; make them once with `make keys`).
+PCR policies are instead signed with a separate RSA-2048 key
+(`mkosi.pcr.key`/`mkosi.pcr.crt`, also from `make keys`): systemd
+verifies NvPCR policies with a hardcoded RSASSA signature in a
+256-byte buffer, so only RSA-2048 fits (EC fails the scheme check,
+RSA-4096 overflows).
 That is fine for local development and boot testing.
 
-For a *release*, build the image **unsigned** so no key is needed at build
-time:
+For a *release*, build the image **unsigned** so no private signing key
+is needed at build time (the public RSA-2048 PCR certificate is still
+embedded as the UKI `.pcrpkey`):
 
 ```sh
 OPERATOR_UNSIGNED=1 make build
@@ -38,12 +44,16 @@ make sign KIND=live VERSION=...  # the live installer
 ```
 
 The underlying tool takes the full flag set (`--key`, `--cert`, `--dir`,
-`--check`, `--verify`); run `tools/sign-image --help`.
+`--pcr-key`, `--pcr-cert`, `--check`, `--verify`); run
+`tools/sign-image --help`. PCR policies are signed with the matching
+RSA-2048 key (`mkosi.pcr.key`/`mkosi.pcr.crt` by default), never the
+RSA-4096 Secure Boot key; the tool refuses a non-RSA-2048 PCR cert.
 
 It:
 
-1. attaches the signed PCR policies to the UKI when the unsigned build
-   emitted its policy digests as a sidecar, and signs the UKI (`sbsign`);
+1. attaches the signed PCR policies (RSA-2048) to the UKI when the
+   unsigned build emitted its policy digests as a sidecar, and signs
+   the UKI (`sbsign`);
 2. builds the verity root-hash signature and fills the deferred verity-sig
    partition (`systemd-repart --join-signature`, with the root-hash signature
    assembled by `systemd-keyutil`);
@@ -98,9 +108,8 @@ repository variable), signs the UKI and verity root hash, signs the
 update manifest, and publishes the signed artifacts to the R2 update
 store configured by the `UPDATE_S3_*` repository variables.
 
-The image identity (`MKOSI_KEY`, `MKOSI_CERT`), manifest key
-(`UPDATE_GPG_KEY`) and R2 write credentials
-(`UPDATE_AWS_ACCESS_KEY_ID`, `UPDATE_AWS_SECRET_ACCESS_KEY`) come
+The image identities (`MKOSI_KEY`, `MKOSI_CERT` for Secure Boot/verity
+and `MKOSI_PCR_KEY`, `MKOSI_PCR_CERT` for PCR policies), manifest key
 from repository secrets. The manual two-host flow below remains
 available when signing must stay off the build host.
 

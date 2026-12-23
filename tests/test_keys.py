@@ -34,6 +34,12 @@ set -euo pipefail
 signing_key_ok "$1"
 """
 
+PCR_CHECK = f"""
+set -euo pipefail
+. "{LIB}"
+pcr_signing_key_ok "$1"
+"""
+
 
 def run(
     script: str, *args: str, cwd: Path, data_home: Path
@@ -109,6 +115,13 @@ def test_generated_identity_is_rsa_4096(tmp_path: Path) -> None:
     assert pubkey_bits(keys / "mkosi.crt") == 4096
     assert stat.S_IMODE((keys / "mkosi.key").stat().st_mode) == 0o600
     assert (work / "mkosi.key").is_symlink()
+    # The PCR identity is a separate RSA-2048 key: systemd verifies NvPCR
+    # policies with RSASSA into a 256-byte buffer (EC fails the scheme
+    # check, RSA-4096 overflows).
+    assert pubkey_bits(keys / "mkosi.pcr.crt") == 2048
+    assert stat.S_IMODE((keys / "mkosi.pcr.key").stat().st_mode) == 0o600
+    assert (work / "mkosi.pcr.key").is_symlink()
+    assert (work / "mkosi.pcr.crt").is_symlink()
 
 
 def test_size_check_rejects_a_2048_bit_key(tmp_path: Path) -> None:
@@ -141,6 +154,29 @@ def test_existing_weak_shared_key_is_upgraded(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert pubkey_bits(keys / "mkosi.crt") == 4096
     assert list(keys.glob("mkosi.crt.aside-*")), "the old key was not kept aside"
+
+def test_pcr_check_rejects_an_rsa_4096_key(tmp_path: Path) -> None:
+    """An RSA-4096 PCR cert must fail: systemd verifies with a 256-byte buffer."""
+    data = tmp_path / "data"
+    data.mkdir()
+    rsa = generate(tmp_path, 4096)
+    result = run(PCR_CHECK, str(rsa), cwd=tmp_path, data_home=data)
+    assert result.returncode != 0, "an RSA-4096 key passed the PCR check"
+
+
+def test_wrong_pcr_key_is_upgraded(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    keys = data / "operator" / "test-keys"
+    keys.mkdir(parents=True)
+    generate(keys, 4096)
+    (keys / "key.pem").rename(keys / "mkosi.pcr.key")
+    (keys / "cert.pem").rename(keys / "mkosi.pcr.crt")
+    work = tmp_path / "work"
+    work.mkdir()
+    result = run(INIT, cwd=work, data_home=data)
+    assert result.returncode == 0, result.stderr
+    assert pubkey_bits(keys / "mkosi.pcr.crt") == 2048
+    assert list(keys.glob("mkosi.pcr.crt.aside-*")), "the old PCR key was not kept aside"
 
 
 def test_sign_image_refuses_a_uri_without_a_provider_source(tmp_path: Path) -> None:

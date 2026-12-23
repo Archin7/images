@@ -4,8 +4,9 @@
 # production Secure Boot / verity key, on the signing host.
 #
 #   make sign [--key FILE|URI] [--cert FILE] [--private-key-source SRC]
-#                      [--dir DIR] [--kind prod|live] [--check] [--verify]
-#                      [VERSION]
+#             [--pcr-key FILE|URI] [--pcr-cert FILE]
+#             [--pcr-private-key-source SRC]
+#             [--dir DIR] [--kind prod|live] [--check] [--verify]
 #
 # Finds the newest Operator_<version>_x86-64 build in DIR (default
 # mkosi.output; --kind live selects Operator-Live_<version>_x86-64), then:
@@ -25,6 +26,10 @@
 # PKCS#11 URI; the certificate stays a public file in both cases. A token key
 # signs the UKI with systemd-sbsign and the verity roothash with systemd-repart,
 # both of which take the URI directly, so no private key touches this host.
+# PCR policies are signed with a separate RSA-2048 key (--pcr-key/--pcr-cert,
+# default mkosi.pcr.key/mkosi.pcr.crt), not the RSA-4096 Secure Boot key:
+# systemd 262 verifies them with a hardcoded RSASSA signature in a
+# 256-byte TPM2B_PUBLIC_KEY_RSA buffer, so only RSA-2048 fits.
 # With --check, nothing is signed: the artifact is inspected and the script
 # exits 0 if its UKI carries a Secure Boot signature and the verity-sig split
 # artifact is present, else 1. This is what make live uses to refuse
@@ -70,6 +75,9 @@ fi
 key="mkosi.key"
 cert="mkosi.crt"
 key_source="file"
+pcr_key="mkosi.pcr.key"
+pcr_cert="mkosi.pcr.crt"
+pcr_key_source="file"
 dir="mkosi.output"
 kind="prod"
 check=false
@@ -80,6 +88,9 @@ while [ $# -gt 0 ]; do
         --key) key="$2"; shift 2 ;;
         --cert) cert="$2"; shift 2 ;;
         --private-key-source) key_source="$2"; shift 2 ;;
+        --pcr-key) pcr_key="$2"; shift 2 ;;
+        --pcr-cert) pcr_cert="$2"; shift 2 ;;
+        --pcr-private-key-source) pcr_key_source="$2"; shift 2 ;;
         --dir) dir="$2"; shift 2 ;;
         --kind) kind="$2"; shift 2 ;;
         --check) check=true; shift ;;
@@ -212,9 +223,32 @@ if [ -e "$pcrs" ]; then
     for s in osrel cmdline uname pcrpkey linux initrd sbat splash ucode; do
         [ -s "$tmp/sec/$s" ] && measure_args+=("--$s=$tmp/sec/$s")
     done
-    pcr_key_args=(--private-key="$key" --certificate="$cert")
-    if [ "$key_source" != file ]; then
-        pcr_key_args+=(--private-key-source="$key_source")
+    # The PCR signing key is a separate RSA-2048 identity (see header):
+    # systemd 262 verifies NvPCR policies with a hardcoded RSASSA
+    # signature in a 256-byte buffer, so EC fails the scheme check and
+    # RSA-4096 overflows. Refuse to sign policies with anything else.
+    [ -s "$pcr_cert" ] || { echo "error: PCR cert '$pcr_cert' not found" >&2; exit 1; }
+    pcr_text="$(env -u LD_LIBRARY_PATH openssl x509 -in "$pcr_cert" -noout -text 2>/dev/null)" || {
+        echo "error: cannot read PCR cert '$pcr_cert'" >&2; exit 1; }
+    case "$pcr_text" in
+        *"rsaEncryption"*"Public-Key: (2048 bit)"*) ;;
+        *) echo "error: PCR cert '$pcr_cert' is not RSA-2048; systemd verifies NvPCR policies with RSASSA into a 256-byte buffer" >&2; exit 1 ;;
+    esac
+    case "$pcr_key" in
+        pkcs11:* | provider:*)
+            [ "$pcr_key_source" != file ] || { echo "error: PCR key '$pcr_key' is a token URI; pass --pcr-private-key-source provider:pkcs11" >&2; exit 1; } ;;
+        *)
+            [ -s "$pcr_key" ] || { echo "error: PCR key '$pcr_key' not found" >&2; exit 1; } ;;
+    esac
+    if [ "$pcr_key_source" != file ]; then
+        case "$pcr_key_source" in
+            provider:* | engine:*) ;;
+            *) echo "error: --pcr-private-key-source takes 'file' or provider:NAME" >&2; exit 1 ;;
+        esac
+    fi
+    pcr_key_args=(--private-key="$pcr_key" --certificate="$pcr_cert")
+    if [ "$pcr_key_source" != file ]; then
+        pcr_key_args+=(--private-key-source="$pcr_key_source")
     fi
     "$measure" sign --json=short --bank=sha256 "${measure_args[@]}" "${pcr_key_args[@]}" > "$tmp/pcr-default.json"
     "$measure" sign --json=short --bank=sha256 "${measure_args[@]}" --phase=enter-initrd --policyref=initrd "${pcr_key_args[@]}" --append="$tmp/pcr-default.json" > "$tmp/pcr-signed.json"

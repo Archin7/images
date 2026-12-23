@@ -177,6 +177,35 @@ signing_key_ok() {
     [ -n "$bits" ] && [ "$bits" -ge 3072 ]
 }
 
+# pcr_signing_key_ok CERT: the certificate carries an RSA-2048 key. That is
+# the only PCR key type systemd 262.2 can use for NvPCR initialization:
+# tpm2_policy_authorize() verifies the signed policy with a hardcoded
+# TPM2_ALG_RSASSA TPMT_SIGNATURE stuffed into a TPM2B_PUBLIC_KEY_RSA buffer
+# (256 bytes), so an EC signature fails the scheme check (0x2d2) and an
+# RSA-4096 signature (512 bytes) overflows the buffer. RSA-2048 -- the type
+# systemd's own ukify examples use -- fits both checks.
+pcr_signing_key_ok() {
+    local text
+    [ -s "$1" ] || return 1
+    text="$(openssl x509 -in "$1" -noout -text 2>/dev/null)" || return 1
+    case "$text" in
+        *"rsaEncryption"*"Public-Key: (2048 bit)"*) ;;
+        *) return 1 ;;
+    esac
+}
+
+gen_test_pcr_key() {
+    umask 077
+    OPENSSL_CONF=/dev/null openssl req -new -x509 -newkey rsa:2048 -sha256 \
+        -nodes -days 3650 -subj "/CN=Operator test PCR signing/" \
+        -addext "basicConstraints=critical,CA:FALSE" \
+        -addext "keyUsage=critical,digitalSignature" \
+        -addext "extendedKeyUsage=codeSigning" \
+        -keyout mkosi.pcr.key -out mkosi.pcr.crt
+    chmod 600 mkosi.pcr.key
+    chmod 644 mkosi.pcr.crt
+}
+
 # Shared signing keys: one test identity for every worktree, so images and
 # sysexts built anywhere boot and verify anywhere.
 init_keys() {
@@ -210,9 +239,28 @@ init_keys() {
             ( cd "$keys" && gen_test_key ) ||
                 die "regenerating the shared signing key failed; is openssl working?"
         fi
+        if [ ! -f "$keys/mkosi.pcr.key" ] || [ ! -f "$keys/mkosi.pcr.crt" ]; then
+            if [ -f mkosi.pcr.key ] && [ -f mkosi.pcr.crt ]; then
+                note "adopting this checkout's PCR signing keys as the shared set"
+                install -m600 mkosi.pcr.key "$keys/mkosi.pcr.key"
+                install -m644 mkosi.pcr.crt "$keys/mkosi.pcr.crt"
+            else
+                note "generating shared test PCR signing key (RSA-2048) in $keys"
+                ( cd "$keys" && gen_test_pcr_key ) ||
+                    die "generating the shared test PCR signing key failed; is openssl working?"
+            fi
+        fi
+        if ! pcr_signing_key_ok "$keys/mkosi.pcr.crt"; then
+            note "upgrading the shared test PCR signing key to RSA-2048 (old key kept aside)"
+            stamp="$(date +%Y%m%dT%H%M%S)"
+            mv "$keys/mkosi.pcr.key" "$keys/mkosi.pcr.key.aside-$stamp"
+            mv "$keys/mkosi.pcr.crt" "$keys/mkosi.pcr.crt.aside-$stamp"
+            ( cd "$keys" && gen_test_pcr_key ) ||
+                die "regenerating the shared test PCR signing key failed; is openssl working?"
+        fi
     ) 7>"$keys/.lock" || die "could not initialise the shared signing keys in $keys"
     # A local key that differs from the shared one is kept aside, never deleted.
-    for f in mkosi.key mkosi.crt; do
+    for f in mkosi.key mkosi.crt mkosi.pcr.key mkosi.pcr.crt; do
         if [ -f "$f" ] && [ ! -L "$f" ] && ! cmp -s "$f" "$keys/$f"; then
             mv "$f" "$f.aside-$(date +%Y%m%dT%H%M%S)"
             note "kept a differing $f aside as $f.aside-*"
@@ -220,6 +268,8 @@ init_keys() {
     done
     link_shared mkosi.key "$keys/mkosi.key"
     link_shared mkosi.crt "$keys/mkosi.crt"
+    link_shared mkosi.pcr.key "$keys/mkosi.pcr.key"
+    link_shared mkosi.pcr.crt "$keys/mkosi.pcr.crt"
 }
 
 # lock_init: serialise cache adoption across worktrees for the rest of the

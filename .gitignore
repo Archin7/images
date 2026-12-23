@@ -8,6 +8,8 @@ mkosi.tools
 mkosi.tools.manifest
 mkosi.key
 mkosi.crt
+mkosi.pcr.key
+mkosi.pcr.crt
 mkosi.version
 mkosi.rootpw
 .mkosi-private
@@ -30,3 +32,5 @@ mkosi.profiles/live/mkosi.extra/usr/install/operator.raw.sha256
 mkosi.profiles/devel/mkosi.extra/usr/lib/sysupdate.d/
 mkosi.key.aside-*
 mkosi.crt.aside-*
+mkosi.pcr.key.aside-*
+mkosi.pcr.crt.aside-*

@@ -52,13 +52,6 @@ JOURNAL_ALLOW = [
     # later ("block device ... has been removed"), so this is cosmetic and
     # outside Operator's code. Only occurs on homed (desktop-family) builds.
     re.compile(r"systemd-homework.*remove ioctl on home-\S+\s+failed: Device or resource busy"),
-    # systemd 262 measures disk/verity state into NvPCRs. The build now
-    # embeds signed PCR policies incl. the initrd-only one. Runtime
-    # absence is still unproven: the 2026-12-23 re-signed boot passed
-    # dm-verity after the enrollment fix but stopped later at
-    # cryptsetup@root (identically on a build-time-signed control)
-    # before the journal could be checked. Tracked as hardening in TODO.
-    re.compile(r"systemd-cryptsetup.*Could not extend NvPCR"),
     # F45's kernel module metadata references vdpa.ko.xz but the file is not
     # shipped; harmless VM autoload noise.
     re.compile(r"vdpa\.ko\.xz"),

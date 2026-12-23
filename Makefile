@@ -98,7 +98,7 @@ keys: init
 > @. "$(LIB)"
 > cd_root
 > note "shared test keys: $$(shared_keys)"
-> ls -l mkosi.key mkosi.crt
+> ls -l mkosi.key mkosi.crt mkosi.pcr.key mkosi.pcr.crt
 
 doctor:
 > @. "$(LIB)"
@@ -362,7 +362,8 @@ prerelease:
 sign: init
 > @. "$(LIB)"
 > cd_root
-> "$(ROOT)/tools/sign-image" \
+> "$(ROOT)/tools/sign-image" $(if $(KEY),--key "$(KEY)") $(if $(CERT),--cert "$(CERT)") \
+>     $(if $(PCR_KEY),--pcr-key "$(PCR_KEY)") $(if $(PCR_CERT),--pcr-cert "$(PCR_CERT)") \
 >     $(if $(KIND),--kind "$(KIND)") $(if $(CHECK),--check) $(if $(VERIFY),--verify) "$(VERSION)"
 
 release:

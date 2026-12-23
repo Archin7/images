@@ -23,16 +23,13 @@ todo:
 • security: the sysupdate notify hook uses the same 760-:940- range; a real
   sysupdate run through `make test-update` exercises it (result recorded
   with the OTA evidence)
-• security: systemd 262 measures disk/verity state into NvPCRs. The
-  definitions ship in the initrd via the systemd package and the build
-  now embeds signed PCR policies including the initrd-only policy
-  (unsigned builds emit a .pcrs sidecar; tools/sign-image attaches the
-  signed policies). Still unproven at runtime: the 2026-12-23
-  re-signed boot passed dm-verity (the -ENOKEY enrollment defect in
-  tools/sign-image is fixed) but stopped later at cryptsetup@root,
-  identically on a build-time-signed control, before the journal could
-  show whether "Could not extend NvPCR" is gone. Needs a clean boot
-  that reaches the guest journal
+• security (done 2026-12-23): systemd 262 NvPCR extension is
+  proven on a fresh-TPM swtpm boot of the RSA-2048 PCR-signed
+  image (20261223153811): the guest journal shows "4 NvPCRs
+  initialized" and "Extended NvPCR index 'verity'" / "'cryptsetup'",
+  with no "Could not extend NvPCR" and no "State not recoverable".
+  The dedicated RSA-2048 PCR identity is required because systemd
+  verifies the policies with RSASSA into a 256-byte buffer.
 • CD: promotion/rollback automation and the production signing key still
   await the ceremony; the GitHub Actions release workflow builds the
   image unsigned, signs the UKI + verity signature and update manifest

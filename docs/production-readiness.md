@@ -26,13 +26,12 @@
   (`systemd.firstboot=no`).
 - Still P0 for deployment: a real TPM/firmware run. The VM uses swtpm, so
   firmware quirks and a real Secure Boot chain are not covered.
-- systemd 262 measures disk/verity state into NvPCRs. The build now
-  embeds signed PCR policies including the initrd-only policy. The
-  offline-signing `-ENOKEY` defect (no Secure Boot enrollment files on
-  the ESP) is fixed and a re-signed copy now passes dm-verity like a
-  build-time-signed image, but that boot stopped later at
-  `cryptsetup@root` before the journal could prove the NvPCR extension
-  message is gone (allowlisted in the smoke test).
+- systemd 262 measures disk/verity state into NvPCRs. PCR policies
+  are signed with a dedicated RSA-2048 identity (systemd verifies
+  them with RSASSA into a 256-byte buffer; the RSA-4096 Secure Boot
+  key overflows it). Proven 2026-12-23 on a fresh-TPM boot
+  (`20261223153811`): "4 NvPCRs initialized", verity/cryptsetup
+  extensions present, no "Could not extend NvPCR".
 
 ### Boot counting (configured; see docs/boot-counting.md)
 - /etc/kernel/tries = 3, +@l-@d in UKI format, **no** `default` line in
@@ -67,8 +66,9 @@
 - The live installer's signing order is enforced: `make live` refuses
   an unsigned production payload and accepts `--payload` so a signed
   build is staged without a rebuild.
-- Remaining: the production signing keys (Secure Boot + update) and the
-  promotion/rollback story await the key ceremony below.
+- Remaining: the production signing keys (Secure Boot, RSA-2048 PCR
+  policy, and update) and the promotion/rollback story await the key
+  ceremony below.
 
 ## P1: Needed for confident operation
 
@@ -183,6 +183,10 @@
   and upgraded in place when an older 2048-bit key is found; mkosi fails
   without them, so every build host must be given them (the keys are
   gitignored, so a fresh checkout lacks them)
+- PCR signing is a separate RSA-2048 identity (mkosi.pcr.key/mkosi.pcr.crt,
+  also from `make keys`): systemd verifies NvPCR policies with RSASSA
+  into a 256-byte buffer, so only RSA-2048 fits — never reuse the Secure
+  Boot key for PCR policies
 - Production: Operator signs with project key, shipped to users as a
   pre-enrolled MOK or Microsoft-signed shim
 - Need: key ceremony docs, off-HSM key storage, revocation plan
