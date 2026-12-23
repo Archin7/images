@@ -130,10 +130,13 @@
 - Future: remote journal upload, crash reporting (abrt is installed but not
   fully wired)
 
-### Hostname identification (TODO: posted)
-- "hostnamectl should show image id" — at minimum, `hostnamectl` should
-  expose which build version is running
-- Helps with fleet management and "is this device on the latest update?"
+### Hostname identification (done)
+- `hostnamectl` shows the OS image id and version plus the CPE OS
+  name, read by hostnamed from `IMAGE_ID` / `IMAGE_VERSION` /
+  `CPE_NAME` in `/usr/lib/os-release`
+- The image version is the per-build timestamp, so it changes on
+  every build and sysupdate: fleet tooling can answer "is this device
+  on the latest update?" from `hostnamectl` output alone
 
 ### i18n
 - The terminal wizard is English-only; there is no translation

@@ -23,6 +23,13 @@ user-visible becomes Operator:
   work
 - `VERSION`/`VERSION_ID` are the build version (a timestamp from the
   build's `mkosi.bump`), plus `SYSEXT_LEVEL=1`
+- `IMAGE_ID` is the mkosi image id (`Operator` in `mkosi.conf`) and
+  `IMAGE_VERSION` the same build timestamp; `CPE_NAME` carries the
+  Operator CPE with that version. hostnamed surfaces all three in
+  `hostnamectl` (`OS Image`, `OS Image Version`, `CPE OS Name`), so
+  the running build is identifiable at a glance. mkosi rewrites
+  `IMAGE_ID`/`IMAGE_VERSION` from its config after the postinst runs,
+  to the same values the postinst writes
 - `DEFAULT_HOSTNAME` uses the wildcard hostname pattern; systemd expands the
   `?`s per machine from the machine ID, and `operator-firstboot` prefills the
   expanded name so the user edits rather than invents one

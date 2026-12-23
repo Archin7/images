@@ -201,6 +201,7 @@ fi
 rm -f /usr/share/dbus-1/system-services/org.freedesktop.problems.service
 
 VERSION="${IMAGE_VERSION:?}"
+IMAGE_ID="${IMAGE_ID:?}"
 
 # The OS presents itself as "Operator <label> <version>", where the label is
 # derived from the profiles the build enabled (VARIANT is the human-readable
@@ -225,6 +226,9 @@ PRETTY_NAME="$PRETTY_NAME"
 FANCY_NAME="\033[0;38:2:255:98:0;49m$PRETTY_NAME\033[0m"
 VERSION="$VERSION"
 VERSION_ID="$VERSION"
+IMAGE_ID="$IMAGE_ID"
+IMAGE_VERSION="$VERSION"
+CPE_NAME="cpe:/o:operator:operator-linux:$VERSION"
 SYSEXT_LEVEL=1
 EOF
 

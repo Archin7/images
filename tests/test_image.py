@@ -216,6 +216,32 @@ def test_hostname_from_credential(machine) -> None:
     assert "operator-????-????" in result.stdout
 
 
+def test_hostnamectl_shows_image_version(machine) -> None:
+    """hostnamectl reports the image id, version and CPE of the running build.
+
+    The fleet question "is this device on the latest update?" is answered from
+    the OS Image / OS Image Version / CPE OS Name lines, which hostnamed reads
+    from IMAGE_ID / IMAGE_VERSION / CPE_NAME in os-release. The image version
+    is the build's mkosi.bump timestamp, so it changes with every build and
+    sysupdate.
+    """
+    os_release = _os_release(machine)
+    assert os_release["ID"] == "operator"
+    assert os_release["IMAGE_ID"]
+    assert os_release["IMAGE_VERSION"] == os_release["VERSION_ID"]
+
+    result = machine.ssh("hostnamectl")
+    assert result.returncode == 0, f"hostnamectl failed: {result.stdout}\n{result.stderr}"
+    shown = {}
+    for line in result.stdout.splitlines():
+        label, sep, value = line.partition(": ")
+        if sep:
+            shown[label.strip()] = value.strip()
+    assert shown["OS Image"] == os_release["IMAGE_ID"]
+    assert shown["OS Image Version"] == os_release["IMAGE_VERSION"]
+    assert shown["CPE OS Name"] == os_release["CPE_NAME"]
+
+
 def test_firstboot_settings_applied(machine) -> None:
     """Every firstboot credential was applied, not only the hostname."""
     locale = machine.ssh("cat", "/etc/locale.conf")

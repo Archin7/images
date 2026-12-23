@@ -97,6 +97,9 @@ absent; the multiplex master is reset whenever the guest reboots or stops.
   `wheel` membership and a sudo rule that actually applies
 - `test_hostname_from_credential` — the firstboot hostname credential wins
   over the baked-in default
+- `test_hostnamectl_shows_image_version` — `hostnamectl`'s OS Image,
+  OS Image Version and CPE OS Name lines match the os-release
+  `IMAGE_ID` / `IMAGE_VERSION` / `CPE_NAME` fields of the running build
 - `test_no_failed_units` — `systemctl --failed` is empty
 - `test_image_policy_is_signed_usr` — the cmdline still enforces
   `usr=signed` and encrypted root/swap
