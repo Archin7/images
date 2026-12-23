@@ -48,3 +48,11 @@ disable authselect-apply-changes.path
 
 # Mark successful boots to reset the tries counter (boot counting)
 enable systemd-boot-check-no-failures.service
+
+# Local crash collection. systemd 262's manager unit: it upholds
+# systemd-coredump-register.service, which sets kernel.core_pattern to
+# the manager's socket. The legacy systemd-coredump.socket/.service
+# pair is static and already shipped wanted by sockets.target, so
+# there is nothing to enable there; enabling the manager alone is
+# sufficient (and a preset line is the only enablement knob it has).
+enable systemd-coredumpd.service

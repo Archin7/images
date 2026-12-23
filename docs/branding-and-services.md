@@ -139,3 +139,13 @@ interface desktop network tools use.
   symlink into `/usr`, firewall rules are effectively baked into the image
   on every profile — opening a port means a rebuild or a sysext, not a
   runtime edit.
+
+## Crash collection
+
+Local crash collection is an always-on core service, not a branding
+concern. The operator-core preset enables `systemd-coredumpd.service`,
+whose register unit points the kernel core pattern at the manager.
+Compressed dumps stay under `/var/lib/systemd/coredump` on the
+factory-reset root partition; there is no upload target and no
+network-exposed service. This contrasts with the firewalld pattern
+above: firewalld stays disabled, coredump stays local.

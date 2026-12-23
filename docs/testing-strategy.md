@@ -33,8 +33,10 @@ exists, and factory-symlink-aware settings writes.
 The preset files drive enablement on each profile. Key invariants worth
 verifying per profile: `systemd-homed` enabled with a `home` partition on
 desktop-family builds; `operator-firstboot` present and enabled; `greetd`
-enabled on the shell profile. The smoke test boots one profile, so these are
-mostly build-level assertions.
+enabled on the shell profile; `systemd-coredumpd` enabled everywhere
+(operator-core). The smoke test boots one profile, so these are
+mostly build-level assertions, except coredump which also crashes a
+throwaway process in the guest.
 
 #### Masking a unit for a negative build test
 
@@ -123,6 +125,10 @@ absent; the multiplex master is reset whenever the guest reboots or stops.
   `loader.conf` carries no `default` line; a missing `bootctl` fails
 - `test_sysupdate_timer_enabled` — the OTA poll timer
   (`systemd-sysupdate-update.timer`) is enabled and active
+- `test_coredump_captures_crash` — the coredump manager and register
+  units are enabled/active, `kernel.core_pattern` points at the
+  manager, the effective config carries the operator caps, and a
+  deliberate SIGSEGV in a throwaway shell shows up in `coredumpctl`
 - `test_homed_and_home_partition` — on desktop-family images (detected from
   the desktop preset) asserts the home partition and an active homed; base
   images skip

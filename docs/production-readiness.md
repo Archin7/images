@@ -123,12 +123,17 @@
 ## P3: Operational maturity
 
 ### Monitoring and debugging
-- No crash collection: systemd-coredump not configured, no remote upload
+- Local crash collection (done): `systemd-coredumpd.service` is
+  enabled by the operator-core preset and stores compressed dumps
+  under `/var/lib/systemd/coredump` on the factory-reset root
+  partition, capped in `coredump.conf.d/10-operator.conf`. No remote
+  upload and no network service is involved.
 - No health endpoints: systemd-journal-gatewayd not enabled
+  (deliberately not: it would expose the journal over the network)
 - No metrics: no node_exporter or equivalent
-- Minimal: enable coredump + journal-gatewayd, ship basic health-check unit
-- Future: remote journal upload, crash reporting (abrt is installed but not
-  fully wired)
+- Future only: remote journal upload/crash reporting and a health
+  check. The retired ABRT stack is not wired up and is out of scope
+  for the desktop-local coredump setup.
 
 ### Hostname identification (done)
 - `hostnamectl` shows the OS image id and version plus the CPE OS

@@ -108,9 +108,11 @@ always-on components; profile components are included by the profile's
 
 - `operator-core` — base plumbing present on every profile: repart,
   tmpfiles, networking presets, bootloader config, the shared
-  provisioning engine, and removal of the stock `systemd-firstboot` (the
-  wizard replaces it everywhere). Also disables systemd-homed by default —
-  it is a desktop-family feature re-enabled by `operator-desktop`.
+  provisioning engine, local crash collection (`systemd-coredumpd`
+  with a capped `coredump.conf.d` drop-in), and removal of the stock
+  `systemd-firstboot` (the wizard replaces it everywhere). Also
+  disables systemd-homed by default — it is a desktop-family feature
+  re-enabled by `operator-desktop`.
 - `operator-firstboot` — the terminal first-boot wizard (Rust), the only
   first-boot frontend.
 - `operator-security` — TPM pcrlock first-boot policy enrollment and the
@@ -192,6 +194,7 @@ for how the image is de-branded and why dnf/rpm are removed.
   factory→`/etc` symlink whitelist |
 | `components/operator-core/mkosi.extra/usr/lib/systemd/system-preset/10-operator-core.preset` | Base service enablement; disables systemd-homed
   (re-enabled by the desktop-family preset) |
+| `components/operator-core/mkosi.extra/usr/lib/systemd/coredump.conf.d/10-operator.conf` | Local coredump caps: external compressed storage, `MaxUse=2G` |
 | `components/operator-desktop/mkosi.extra/usr/lib/repart.d/50-home.conf` | Dedicated home partition (desktop-family only) |
 | `components/operator-desktop/mkosi.extra/usr/lib/systemd/system-preset/05-operator-desktop.preset` | Enables systemd-homed + default-flatpaks on
   desktop-family profiles |

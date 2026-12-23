@@ -280,6 +280,56 @@ def test_sysupdate_timer_enabled(machine) -> None:
     )
 
 
+def test_coredump_captures_crash(machine) -> None:
+    """Local crash collection works end to end, not just enabled.
+
+    systemd 262's manager (`systemd-coredumpd.service`) upholds the
+    register unit that points `kernel.core_pattern` at it. Assert
+    that chain (enabled, active, pattern), then crash a throwaway
+    shell and require `coredumpctl` to find the dump. Placed after
+    the journal-error assertions: a deliberate crash legitimately
+    logs at error priority. The dump is removed again afterwards.
+    """
+    result = machine.ssh("systemctl", "is-enabled", "systemd-coredumpd.service")
+    assert result.stdout.strip() == "enabled", (
+        f"coredump manager not enabled: {result.stdout}\n{result.stderr}"
+    )
+
+    for unit in ("systemd-coredumpd.service", "systemd-coredump-register.service"):
+        result = machine.ssh("systemctl", "is-active", unit)
+        assert result.stdout.strip() == "active", (
+            f"{unit} not active: {result.stdout}\n{result.stderr}"
+        )
+
+    pattern = machine.ssh("cat", "/proc/sys/kernel/core_pattern")
+    assert pattern.returncode == 0, pattern.stderr
+    assert "coredumpd/kernel" in pattern.stdout, pattern.stdout
+
+    config = machine.ssh("systemd-analyze", "cat-config", "systemd/coredump.conf")
+    assert config.returncode == 0, f"coredump config unreadable: {config.stderr}"
+    for setting in ("Storage=external", "Compress=yes", "MaxUse=2G"):
+        assert setting in config.stdout, f"{setting} missing from effective config:\n{config.stdout}"
+
+    crashed = machine.ssh("sh", "-c", "ulimit -c unlimited; kill -SEGV $$")
+    assert crashed.returncode != 0, "throwaway shell did not crash"
+
+    listing = ""
+    for _ in range(30):
+        result = machine.ssh("coredumpctl", "list", "--no-legend")
+        listing = result.stdout
+        if listing.strip():
+            break
+        time.sleep(1)
+    assert listing.strip(), "coredumpctl list stayed empty after a deliberate crash"
+
+    info = machine.ssh("coredumpctl", "info")
+    assert info.returncode == 0, f"coredumpctl info failed: {info.stderr}"
+
+    removed = machine.ssh("find", "/var/lib/systemd/coredump", "-name", "core.*", "-delete")
+
+    assert "SIGSEGV" in info.stdout or "Signal: 11" in info.stdout, info.stdout
+
+
 def test_extctl_installed_and_init(machine) -> None:
     """extctl ships via the local RPM repo; init scaffolds against host os-release."""
     result = machine.ssh("which", "extctl")
