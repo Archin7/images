@@ -221,11 +221,15 @@ first boot (repart creates root/swap/home; the recovery-key prompt in a VM
 is the expected TPM behavior, not an install failure). See
 [docs/live-install.md](live-install.md).
 
-### Boot counting — configuration asserted, activation manual
+### Boot counting (end-to-end in the VM)
 
-`test_boot_counting_configuration` asserts the static scaffolding (tries=3,
-no `default` line). The counter incrementing on a real sysupdate-installed
-entry is still verified by hand: the VM never counts the baked entry. See
+`tests/test_boot_counting.py` (`make test-bootcount`) boots the built
+image through systemd-boot repeatedly in one VM lifetime: the factory
+entry boots uncounted, a `+3-0` counted entry is blessed on a clean
+boot, three boots with a failing unit decrement to `+0-3`, and
+systemd-boot then falls back to the previous plain entry. The static
+scaffolding (tries=3, no `default` line) is also asserted by
+`test_boot_counting_configuration` in the image smoke suite. See
 docs/boot-counting.md.
 
 ### Postinst chroot — planned, not automated

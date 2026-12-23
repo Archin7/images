@@ -42,7 +42,7 @@ OUTPUT_DIR ?=
 .PHONY: help init keys doctor setup rpm build live iso iso-test sysext lint test \
         vm vnc shell run ssh update summary output stop \
         clean clean-setup distclean serve update-key sign-updates \
-        publish prerelease sign release install-test burn check test-update
+        publish prerelease sign release install-test burn check test-update test-bootcount
 
 help:
 > @printf '%s\n' \
@@ -62,6 +62,7 @@ help:
 >   '  make lint            rustfmt, clippy and shellcheck' \
 >   '  make test            image smoke tests + OTA upgrade (needs a build)' \
 >   '  make test-update     end-to-end OTA upgrade only (boots, builds v2, upgrades)' \
+>   '  make test-bootcount  end-to-end systemd-boot boot counting only (needs a build)' \
 >   '' \
 >   '  make vm              boot the image with a serial console' \
 >   '  make vnc             boot with VNC on this worktree port' \
@@ -220,6 +221,13 @@ test-update: init
 > require_image
 > note "OTA upgrade test: boots the built image, builds the next version, upgrades in the guest"
 > OPERATOR_TEST_UPDATE_PROFILES="$(PROFILES)" uv run pytest tests/test_update.py
+
+test-bootcount: init
+> @. "$(LIB)"
+> cd_root
+> require_image "$(if $(OUTPUT_DIR),$(OUTPUT_DIR),mkosi.output)"
+> note "Boot-counting test: boots the built image through systemd-boot repeatedly"
+> OPERATOR_BOOTCOUNT_IMAGE_DIR="$(if $(OUTPUT_DIR),$(OUTPUT_DIR),$(ROOT)/mkosi.output)" uv run pytest tests/test_boot_counting.py
 
 # The pre-merge ritual: what has to pass before a branch is called done.
 check: lint test

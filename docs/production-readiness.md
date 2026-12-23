@@ -33,16 +33,17 @@
   (`20261223153811`): "4 NvPCRs initialized", verity/cryptsetup
   extensions present, no "Could not extend NvPCR".
 
-### Boot counting (configured; see docs/boot-counting.md)
+### Boot counting (verified; see docs/boot-counting.md)
 - /etc/kernel/tries = 3, +@l-@d in UKI format, **no** `default` line in
   loader.conf (deliberate: `default @saved` would break OTA activation)
 - systemd-boot-check-no-failures.service enabled via preset
 - Sysupdate transfers already had TriesLeft=3 — OTA path was already covered
 - The shipped UKI carries the literal +@l-@d placeholder (not boot-counted);
   counting engages on the first sysupdate-installed entry (+3-0)
-- NOT verifiable end-to-end in the test VM (entry is never counted there);
-  needs real hardware or a VM booted through systemd-boot with a counted
-  entry
+- Verified end-to-end in the VM (`make test-bootcount`): a counted
+  `+3-0` entry is blessed on a clean boot, decrements `+2-1`/`+1-2`/
+  `+0-3` on failing boots, then systemd-boot falls back to the
+  previous plain entry
 
 ### Testing (partially done)
 - Image-level pytest smoke suite exists: `tests/`, run via `make test`

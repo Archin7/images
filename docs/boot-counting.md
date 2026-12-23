@@ -81,8 +81,23 @@ possible without a fork change — hence the literal `@l-@d`.)
 
 ## Verification status
 
-Boot counting is **not verifiable end-to-end in the test VM**: `mkosi vm`
-boots the UKI through systemd-boot, but the entry carries the literal
-`+@l-@d` placeholder, so no counting occurs. Verification requires real
-hardware, or forcing the VM through systemd-boot with a numeric-countered
-entry (e.g. after a `sysupdate`).
+Verified end-to-end in the VM by `make test-bootcount`
+(`tests/test_boot_counting.py`), which boots the built image through
+systemd-boot repeatedly in one VM lifetime:
+
+- The factory entry boots uncounted, and `loader.conf` has no
+  `default` line throughout.
+- Renaming it to the counted `+3-0` name sysupdate installs, a clean
+  boot is selected, systemd-boot sets `LoaderBootCountPath`, and the
+  health gate passes: bless-boot drops the counter and the journal
+  records "Marked boot as 'good'".
+- With one always-failing unit installed, three boots leave `+2-1`,
+  `+1-2` and `+0-3`: the health check fails each time, so
+  `boot-complete.target` is never reached and bless-boot never runs.
+- The next boot selects the previous plain entry instead, which boots
+  clean; the exhausted entry stays at `+0-3`, and a further reboot
+  still selects the previous entry.
+
+The OTA suite separately proves sysupdate itself installs the `+3-0`
+entry (`tests/test_update.py`); this test proves what systemd-boot
+does with such an entry once installed.

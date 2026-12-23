@@ -25,6 +25,7 @@ testpaths = ["tests"]
 markers = [
     "image: boots the built image in a VM (use --run-image)",
     "update: end-to-end OTA upgrade (builds a second image and upgrades the guest)",
+    "bootcount: end-to-end systemd-boot boot counting (boots the built image repeatedly)",
 ]
 
 [tool.uv.sources]

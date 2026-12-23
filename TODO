@@ -122,7 +122,10 @@ done:
   --secure-boot-auto-enroll=yes` already places PK/KEK/db .auth into
   \loader\keys\auto on the ESP; the /usr/lib/operator/auto staging in
   the build script was redundant dead weight and has been removed
-• boot counting — /etc/kernel/tries=3, UKI format +@l-@d, sysupdate transfers have TriesLeft=3
+• boot counting — verified end-to-end in the VM (`make test-bootcount`):
+  counted +3-0 blessed clean, decrements to +0-3 on failing boots,
+  sticky fallback to previous plain entry; /etc/kernel/tries=3, UKI
+  format +@l-@d, sysupdate transfers have TriesLeft=3
 • dangerous boot entries excluded from auto-selection — moved out of multi-profile UKI, then removed entirely
 
 later:

@@ -399,8 +399,9 @@ require_env() {
 }
 
 require_image() {
-    compgen -G "mkosi.output/*.raw" >/dev/null ||
-        die "no image in mkosi.output; run 'make build' first"
+    local dir="${1:-mkosi.output}"
+    compgen -G "$dir/*.raw" >/dev/null ||
+        die "no image in $dir; run 'make build' first"
 }
 
 # Boot the image in mkosi.output, so it must be newer than every tracked or

@@ -82,7 +82,8 @@ End to end, automatically, by `make test` (or `make test-update` alone)
   A clean boot is marked good by `systemd-bless-boot`, which drops the boot
   counter (the entry becomes the plain, always-bootable one); a boot with a
   failed unit instead leaves the counter decrementing, and zero tries falls
-  back to the previous entry (see `docs/boot-counting.md`).
+  back to the previous entry. The full decrement-to-exhaustion sequence is
+  verified end-to-end by `make test-bootcount` (see `docs/boot-counting.md`).
 
 ### Activation: do NOT use `default @saved`
 

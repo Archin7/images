@@ -69,7 +69,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     if config.getoption("--skip-image"):
         for item in items:
-            if "image" in item.keywords or "update" in item.keywords:
+            if "image" in item.keywords or "update" in item.keywords or "bootcount" in item.keywords:
                 item.add_marker(
                     pytest.mark.skip(reason="VM-backed tests skipped with --skip-image")
                 )
