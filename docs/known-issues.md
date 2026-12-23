@@ -180,6 +180,28 @@ and the following fields shifted by one.
 parse rows with a non-whitespace separator (`|`), and skip rows without a
 keyslot.
 
+## Pcrlock enrol failed with `awk: command not found` (fixed)
+
+**Symptom**: `operator-pcrlock-enroll.service` failed on every first
+boot with `awk: command not found`, then `cannot enumerate the LUKS
+tokens`; `/var/lib/.pcrlock-enrolled` was never written and
+`test_no_failed_units` / `test_pcrlock_policy_bound` stayed red.
+
+**Root cause**: `operator-pcrlock-enroll.sh` pipes `luksDump` through
+`awk` to list token ids in the Tokens block, but the image shipped no
+awk provider at all (`gawk`, `mawk` and an `awk` package were all
+absent from the manifest). The script's other external commands
+(`sed`, `grep`, `tr`, coreutils, `cryptsetup`,
+`systemd-cryptenroll`) were already present.
+
+**Fix**: ship `gawk` in the root `mkosi.conf` `Packages=`. In Fedora
+45 `gawk 5.4.1-1.fc45` provides `/usr/bin/awk`, while `mawk`
+provides no `awk` path, so mawk alone would not fix the call site;
+gawk's libraries (`gmp`, `mpfr`, `readline`) were already in the
+image. The audit also checked the other shipped component/live
+scripts: `partprobe` in `operator-install` is absent but guarded
+with `|| true`, and every other command they invoke is present.
+
 ## systemd-pcrlock cannot describe the devel profile's UKI (fixed)
 
 **Symptom**: with `Profiles=devel`, `operator-pcrlock-lock-uki.service`
