@@ -13,7 +13,11 @@
 #   2. builds the verity root-hash signature from <out>.roothash and writes
 #      it into the deferred verity-sig partition via
 #      systemd-repart --join-signature;
-#   3. replaces the UKI inside the disk image's ESP with the signed one;
+#   3. replaces the UKI inside the disk image's ESP with the signed one,
+#      signs the ESP copies of systemd-boot, and writes the Secure Boot
+#      auto-enrollment authvars (::loader/keys/auto/*.auth) that let a
+#      fresh firmware enroll this key -- without them the key never
+#      reaches the kernel keyring and dm-verity fails with -ENOKEY;
 #   4. emits the signed <out>.usr-<arch>-verity-sig.<uuid>.raw split
 #      artifact the sysupdate transfers expect.
 #
@@ -220,13 +224,17 @@ if [ -e "$pcrs" ]; then
     "$ukify" build --json=short --pcrsig "@$tmp/pcr-signed.json" --join-pcrsig "$uki" --output "$tmp/uki.pcrsigned"
     uki_to_sign="$tmp/uki.pcrsigned"
 fi
+sign_pe() {
+    local in="$1" out="$2"
+    if [ "$key_source" = file ]; then
+        sbsign --key "$key" --cert "$cert" --output "$out" "$in"
+    else
+        "$sbsign_tool" --private-key="$key" --private-key-source="$key_source" \
+            --certificate="$cert" --output="$out" sign "$in"
+    fi
+}
 # has succeeded, so a mid-run failure can't leave mkosi.output half-signed.
-if [ "$key_source" = file ]; then
-    sbsign --key "$key" --cert "$cert" --output "$tmp/uki.signed" "$uki_to_sign"
-else
-    "$sbsign_tool" --private-key="$key" --private-key-source="$key_source" \
-        --certificate="$cert" --output="$tmp/uki.signed" sign "$uki_to_sign"
-fi
+sign_pe "$uki_to_sign" "$tmp/uki.signed"
 
 echo "==> Building verity root-hash signature (usrhash $rh)"
 repart_args=(--certificate "$cert" --definitions "$repartd" --root "$tmp/root"
@@ -263,6 +271,43 @@ esp_uki="$(mdir -i "$work@@$esp_off" -s -- '::EFI/Linux' 2>/dev/null | tr -d '\r
 [ -n "$esp_uki" ] || { echo "error: no UKI found in the ESP" >&2; exit 1; }
 mcopy -o -i "$work@@$esp_off" "$tmp/uki.signed" "::EFI/Linux/$esp_uki"
 
+echo "==> Signing ESP bootloaders and Secure Boot enrollment"
+# An unsigned build (SecureBoot=no) ships unsigned systemd-boot copies
+# and no ::loader/keys/auto/*.auth enrollment files. On a machine whose
+# firmware has no enrolled keys, systemd-boot then cannot enroll this
+# key, the kernel keyring stays empty, and dm-verity root-hash
+# verification fails with -ENOKEY (emergency mode) even though the
+# verity signature itself is correct -- build-time signing does both
+# steps (see install_systemd_boot in mkosi's bootloader.py). Mirror
+# them here, following the OBS flow for the enrollment payload.
+# mtools needs a drive letter for the ESP image; the @@offset form
+# already addresses it, so pass the work image directly.
+esp_img="$work@@$esp_off"
+env -u LD_LIBRARY_PATH openssl x509 -outform DER -in "$cert" -out "$tmp/enroll.der"
+sbsiglist --owner 00000000-0000-0000-0000-000000000000 --type x509 \
+    --output "$tmp/enroll.esl" "$tmp/enroll.der"
+mmd -D s -i "$esp_img" ::loader ::loader/keys ::loader/keys/auto 2>/dev/null || true
+for db in PK KEK db; do
+    auth_args=(--attr "NON_VOLATILE,BOOTSERVICE_ACCESS,RUNTIME_ACCESS,TIME_BASED_AUTHENTICATED_WRITE_ACCESS"
+        --cert "$cert" --output "$tmp/$db.auth")
+    if [ "$key_source" = file ]; then
+        env -u LD_LIBRARY_PATH sbvarsign "${auth_args[@]}" --key "$key" "$db" "$tmp/enroll.esl"
+    else
+        case "$key_source" in
+            provider:* | engine:*)
+                env -u LD_LIBRARY_PATH sbvarsign --engine "${key_source#*:}" "${auth_args[@]}" --key "$key" "$db" "$tmp/enroll.esl" ;;
+            *)
+                echo "error: Secure Boot enrollment needs a file key or provider:/engine: source (got '$key_source')" >&2; exit 1 ;;
+        esac
+    fi
+    mcopy -o -i "$esp_img" "$tmp/$db.auth" "::loader/keys/auto/$db.auth"
+done
+for esp_bin in "::EFI/BOOT/BOOTX64.EFI" "::EFI/systemd/systemd-bootx64.efi"; do
+    if mcopy -n -i "$esp_img" "$esp_bin" "$tmp/boot.efi" 2>/dev/null; then
+        sign_pe "$tmp/boot.efi" "$tmp/boot.signed.efi"
+        mcopy -o -i "$esp_img" "$tmp/boot.signed.efi" "$esp_bin"
+    fi
+done
 echo "==> Writing signed artifacts"
 # Replace the outputs only now that every step has succeeded.
 cp -f "$work" "$raw"
@@ -280,6 +325,20 @@ if $verify; then
         echo "error: post-sign check failed for $prefix" >&2
         exit 1
     }
+    for db in PK KEK db; do
+        mdir -i "$raw@@$esp_off" "::loader/keys/auto/$db.auth" >/dev/null 2>&1 || {
+            echo "error: post-sign check failed: ESP lacks ::loader/keys/auto/$db.auth" >&2
+            exit 1
+        }
+    done
+    for esp_bin in "::EFI/BOOT/BOOTX64.EFI" "::EFI/systemd/systemd-bootx64.efi"; do
+        if mcopy -n -i "$raw@@$esp_off" "$esp_bin" "$tmp/verify-boot.efi" 2>/dev/null; then
+            env -u LD_LIBRARY_PATH sbverify --list "$tmp/verify-boot.efi" 2>/dev/null | grep -q '^signature ' || {
+                echo "error: post-sign check failed: $esp_bin is not signed" >&2
+                exit 1
+            }
+        fi
+    done
 fi
 
 echo "==> Signed $prefix"

@@ -251,18 +251,24 @@ definitions now ship in the initrd via the systemd package and the
 build embeds signed PCR policies incl. the initrd-only policy; runtime
 absence is unproven (see Fix).
 
-**Fix**: in progress, unproven at runtime. The build now requests signed
-PCR policies including the initrd-only policy (`SignExpectedPcr` /
-`SignInitrdPCRs`); the unsigned build emits the policies as a `.pcrs`
-sidecar and `tools/sign-image` attaches the signed policies before UKI
-signing. The NvPCR definitions ship in the initrd via the systemd
-package. A boot of an offline-signed copy on 2026-12-23 reached
-emergency mode on dm-verity (`Root hash verification failed
-(-ENOKEY)`) before unlock, so absence of the NvPCR message at runtime
-is not yet proven. The volumes still unlock through the pcrlock token
-on build-time-signed images; only the extra NvPCR measurement is in
-question. Tracked as hardening in `TODO`. The image smoke test
-allowlists the message.
+**Fix**: The build now requests signed PCR policies including the
+initrd-only policy (`SignExpectedPcr` / `SignInitrdPCRs`); the unsigned
+build emits the policies as a `.pcrs` sidecar and `tools/sign-image`
+attaches the signed policies before UKI signing. The NvPCR definitions
+ship in the initrd via the systemd package.
+
+The offline-signed `-ENOKEY` failure seen on 2026-12-23 had a separate
+cause: `tools/sign-image` signed the UKI and verity hash but left the
+ESP bootloaders unsigned and wrote no `::loader/keys/auto/*.auth`
+enrollment files, so fresh firmware never enrolled the signing key and
+the kernel keyring stayed empty. Signing now mirrors build-time
+signing (signed ESP bootloaders plus PK/KEK/db enrollment authvars,
+checked by `--verify`). A re-signed copy booted 2026-12-23 enrolled the
+keys and finished `systemd-veritysetup@usr` with no `-ENOKEY`, matching
+a build-time-signed control. That boot still stopped later at
+`cryptsetup@root`, identically on the control, so runtime absence of
+the NvPCR message is still unproven. Tracked as hardening in `TODO`.
+The image smoke test allowlists the message.
 
 ## `systemd-sysupdate.timer` is only an alias in systemd 262 (fixed)
 

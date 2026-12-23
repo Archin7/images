@@ -9,10 +9,13 @@ tests fail if it ever accepts one.
 
 from __future__ import annotations
 
+import json
+import shutil
 import stat
 import subprocess
 from pathlib import Path
 
+import pytest
 from smokeenv import CHILD_ENV
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -184,3 +187,135 @@ def test_sign_image_accepts_a_provider_uri(tmp_path: Path) -> None:
     # The URI is accepted; the run stops at the missing artifact, not the key.
     assert "token URI" not in result.stderr
     assert "missing" in result.stderr, result.stderr
+
+
+def test_sign_image_enrolls_key_on_esp(tmp_path: Path) -> None:
+    """Signing an unsigned image must enroll its key on the ESP.
+
+    Regression test for the dm-verity -ENOKEY boot failure: the signer
+    signed the UKI and verity hash but left the ESP bootloaders
+    unsigned and wrote no ::loader/keys/auto/*.auth enrollment files,
+    so fresh firmware never enrolled the key. Builds a minimal
+    unsigned image with repart, signs it, and checks the ESP.
+    """
+    tools = ROOT / "mkosi.tools"
+    ukify = tools / "usr/bin/ukify"
+    repart = tools / "usr/bin/systemd-repart"
+    boot = tools / "usr/lib/systemd/boot/efi/systemd-bootx64.efi"
+    stub = tools / "usr/lib/systemd/boot/efi/linuxx64.efi.stub"
+    if not all(p.is_file() for p in (ukify, repart, boot, stub)):
+        pytest.skip("mkosi tools tree not present")
+    for cmd in ("sbsign", "sbvarsign", "sbsiglist", "sbverify", "jq",
+                "openssl", "mdir", "mcopy", "mmd"):
+        if shutil.which(cmd) is None:
+            pytest.skip(f"{cmd} not found")
+
+    cert = generate(tmp_path, 4096)
+    key = tmp_path / "key.pem"
+    version = "20260101000000"
+    name = f"Operator_{version}_x86-64"
+    out = tmp_path / "out"
+    rootfs = tmp_path / "root"
+    (rootfs / "usr/lib").mkdir(parents=True)
+    (rootfs / "usr/share/test").mkdir(parents=True)
+    (rootfs / "efi/EFI/BOOT").mkdir(parents=True)
+    (rootfs / "efi/EFI/systemd").mkdir(parents=True)
+    (rootfs / "efi/EFI/Linux").mkdir(parents=True)
+    out.mkdir()
+    (rootfs / "usr/share/test/hello.txt").write_text("testcontent\n")
+    osrelease = 'ID=operator\nPRETTY_NAME="Operator test"\n'
+    (rootfs / "usr/lib/os-release").write_text(osrelease)
+    (out / f"{name}.osrelease").write_text(osrelease)
+    uki = out / f"{name}.efi"
+    (tmp_path / "vmlinuz").write_bytes(b"\0" * 1048576)
+    (tmp_path / "initrd").write_bytes(b"fakeinitrd")
+    env = {**CHILD_ENV,
+           "LD_LIBRARY_PATH": str(tools / "usr/lib64/systemd")}
+    result = subprocess.run(
+        [str(ukify), "build", f"--stub={stub}",
+         f"--linux={tmp_path / 'vmlinuz'}",
+         f"--initrd={tmp_path / 'initrd'}", "--cmdline=root=LABEL=root",
+         f"--os-release=@{rootfs / 'usr/lib/os-release'}",
+         "--uname=6.0.0-test", f"--output={uki}"],
+        capture_output=True, text=True, env=env, cwd=ROOT, timeout=120,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    shutil.copy(boot, rootfs / "efi/EFI/BOOT/BOOTX64.EFI")
+    shutil.copy(boot, rootfs / "efi/EFI/systemd/systemd-bootx64.efi")
+    shutil.copy(uki, rootfs / f"efi/EFI/Linux/{name}.efi")
+    repartd = tmp_path / "repart.d"
+    repartd.mkdir()
+    (repartd / "00-esp.conf").write_text(
+        "[Partition]\nType=esp\nFormat=vfat\nCopyFiles=/efi:/\n"
+        "SizeMinBytes=64M\nSizeMaxBytes=64M\n")
+    (repartd / "10-usr-verity-sig.conf").write_text(
+        "[Partition]\nType=usr-verity-sig\nLabel=%M_%A_verity_sig\n"
+        "Verity=signature\nVerityMatchKey=usr\nSplitName=%t.%U\n")
+    (repartd / "11-usr-verity.conf").write_text(
+        "[Partition]\nType=usr-verity\nLabel=%M_%A_verity\n"
+        "Verity=hash\nVerityMatchKey=usr\nSizeMinBytes=16M\n"
+        "SizeMaxBytes=16M\nSplitName=%t.%U\n")
+    (repartd / "12-usr.conf").write_text(
+        "[Partition]\nType=usr\nLabel=%M_%A\nFormat=erofs\n"
+        "CopyFiles=/usr:/\nVerity=data\nVerityMatchKey=usr\n"
+        "Minimize=yes\nSplitName=%t.%U\n")
+    raw = out / f"{name}.raw"
+    result = subprocess.run(
+        [str(repart), "--empty=create", "--size=512M",
+         "--defer-partitions=usr-x86-64-verity-sig,root-x86-64-verity-sig",
+         f"--definitions={repartd}", f"--root={rootfs}",
+         "--dry-run=no", "--split=no", "--json=short", str(raw)],
+        capture_output=True, text=True, env=env, cwd=ROOT, timeout=300,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    parts = json.loads(result.stdout)
+    roothash = next(p["roothash"] for p in parts
+                    if p["type"] == "usr-x86-64")
+    assert roothash and roothash != "null"
+    (out / f"{name}.roothash").write_text(roothash)
+    shutil.copytree(repartd, out / f"{name}.repart.d")
+
+    def esp_offset() -> str:
+        listed = subprocess.run(
+            [str(repart), "--json=short", str(raw)],
+            capture_output=True, text=True, env=env, cwd=ROOT, timeout=120,
+        )
+        assert listed.returncode == 0, listed.stdout + listed.stderr
+        return next(p["offset"] for p in json.loads(listed.stdout)
+                    if p["type"] == "esp")
+
+    def mdir(path: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["mdir", "-i", f"{raw}@@{esp_offset()}", path],
+            capture_output=True, text=True, env=CHILD_ENV, cwd=ROOT,
+            timeout=60,
+        )
+
+    # The unsigned ESP has no enrollment files yet.
+    assert mdir("::loader/keys/auto/PK.auth").returncode != 0
+    result = subprocess.run(
+        [str(SIGN_IMAGE), "--key", str(key), "--cert", str(cert),
+         "--verify", "--dir", str(out), version],
+        capture_output=True, text=True, env=CHILD_ENV, cwd=ROOT, timeout=300,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    for db in ("PK", "KEK", "db"):
+        listed = mdir(f"::loader/keys/auto/{db}.auth")
+        assert listed.returncode == 0, f"ESP lacks {db}.auth:\n{listed.stdout}{listed.stderr}"
+    for esp_bin in ("::EFI/BOOT/BOOTX64.EFI",
+                    "::EFI/systemd/systemd-bootx64.efi"):
+        copied = tmp_path / "boot.efi"
+        got = subprocess.run(
+            ["mcopy", "-n", "-i", f"{raw}@@{esp_offset()}", esp_bin,
+             str(copied)],
+            capture_output=True, text=True, env=CHILD_ENV, cwd=ROOT,
+            timeout=60,
+        )
+        assert got.returncode == 0, got.stdout + got.stderr
+        verified = subprocess.run(
+            ["sbverify", "--list", str(copied)],
+            capture_output=True, text=True, env=CHILD_ENV, cwd=ROOT,
+            timeout=60,
+        )
+        assert "signature 1" in verified.stdout, verified.stdout
+    assert list(out.glob("*verity-sig*.raw"))

@@ -27,11 +27,12 @@
 - Still P0 for deployment: a real TPM/firmware run. The VM uses swtpm, so
   firmware quirks and a real Secure Boot chain are not covered.
 - systemd 262 measures disk/verity state into NvPCRs. The build now
-  embeds signed PCR policies including the initrd-only policy, but
-  runtime absence of the extension failure is unproven: an
-  offline-signed copy booted 2026-12-23 reached emergency mode on
-  dm-verity (`-ENOKEY`) before unlock (allowlisted in the smoke test).
-  Unlocking on build-time-signed images is unaffected.
+  embeds signed PCR policies including the initrd-only policy. The
+  offline-signing `-ENOKEY` defect (no Secure Boot enrollment files on
+  the ESP) is fixed and a re-signed copy now passes dm-verity like a
+  build-time-signed image, but that boot stopped later at
+  `cryptsetup@root` before the journal could prove the NvPCR extension
+  message is gone (allowlisted in the smoke test).
 
 ### Boot counting (configured; see docs/boot-counting.md)
 - /etc/kernel/tries = 3, +@l-@d in UKI format, **no** `default` line in

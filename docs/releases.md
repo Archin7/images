@@ -47,7 +47,11 @@ It:
 2. builds the verity root-hash signature and fills the deferred verity-sig
    partition (`systemd-repart --join-signature`, with the root-hash signature
    assembled by `systemd-keyutil`);
-3. rewrites the UKI inside the image's ESP with the signed one;
+3. rewrites the UKI inside the image's ESP with the signed one, signs
+   the ESP copies of systemd-boot, and writes the Secure Boot
+   auto-enrollment authvars (`::loader/keys/auto/*.auth`) so fresh
+   firmware enrolls the signing key (without them dm-verity fails
+   with `-ENOKEY`);
 4. emits the signed `…usr-<arch>-verity-sig.<uuid>.raw` artifact.
 
 It refuses to sign an image twice, so a re-run cannot paper over a partial

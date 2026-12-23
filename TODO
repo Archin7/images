@@ -27,11 +27,12 @@ todo:
   definitions ship in the initrd via the systemd package and the build
   now embeds signed PCR policies including the initrd-only policy
   (unsigned builds emit a .pcrs sidecar; tools/sign-image attaches the
-  signed policies). Unproven at runtime: an offline-signed copy booted
-  2026-12-23 reached emergency mode on dm-verity (-ENOKEY) before
-  unlock, so absence of "Could not extend NvPCR" still needs a clean
-  boot; the volume unlocks via the pcrlock token on build-time-signed
-  images
+  signed policies). Still unproven at runtime: the 2026-12-23
+  re-signed boot passed dm-verity (the -ENOKEY enrollment defect in
+  tools/sign-image is fixed) but stopped later at cryptsetup@root,
+  identically on a build-time-signed control, before the journal could
+  show whether "Could not extend NvPCR" is gone. Needs a clean boot
+  that reaches the guest journal
 • CD: promotion/rollback automation and the production signing key still
   await the ceremony; the GitHub Actions release workflow builds the
   image unsigned, signs the UKI + verity signature and update manifest
