@@ -9,7 +9,8 @@
 # repository to get the heavy job.
 #
 # The image is built signed with the throwaway test identity that
-# `make init` generates, kept job-private under $XDG_DATA_HOME below.
+# `make init` generates, kept job-private under a per-job
+# $XDG_DATA_HOME set by an early step below.
 # It is deliberately not OPERATOR_UNSIGNED: an unsigned image cannot
 # boot under the shipped `usr=signed` image policy, so the smoke suite
 # needs a signed one. No production signing material is present here;
@@ -42,8 +43,13 @@ jobs:
     timeout-minutes: 180
     env:
       PROFILES: desktop,shell,devel
-      XDG_DATA_HOME: ${{ runner.temp }}/operator-data
     steps:
+      # $XDG_DATA_HOME must be set in a step: the runner context
+      # is not available in jobs.<job>.env. Create a per-job temp
+      # dir under the runner temp area and export it to later steps.
+      - name: Set job-private XDG_DATA_HOME
+        run: |
+          echo "XDG_DATA_HOME=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/operator-data.XXXXXX")" >> "$GITHUB_ENV"
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

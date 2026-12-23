@@ -32,10 +32,15 @@ jobs:
     env:
       OPERATOR_UNSIGNED: "1"
       PROFILES: ${{ vars.OPERATOR_PROFILES || 'desktop,shell' }}
-      # Keep the adopted signing identity job-private instead of sharing the
-      # runner account's ~/.local/share/operator/test-keys directory.
-      XDG_DATA_HOME: ${{ runner.temp }}/operator-data
     steps:
+      # Keep the adopted signing identity job-private instead of sharing
+      # the runner account's ~/.local/share/operator/test-keys directory.
+      # $XDG_DATA_HOME must be set in a step: the runner context is
+      # not available in jobs.<job>.env. Create a per-job temp dir
+      # under the runner temp area and export it to later steps.
+      - name: Set job-private XDG_DATA_HOME
+        run: |
+          echo "XDG_DATA_HOME=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/operator-data.XXXXXX")" >> "$GITHUB_ENV"
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

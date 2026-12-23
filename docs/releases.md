@@ -93,8 +93,9 @@ apart; see docs/update-server.md for the store configuration.
 `.github/workflows/ci.yml` runs `make lint`, `make build`, and
 `make test` on every push to `main` and every pull request from this
 repository, on the self-hosted Fedora/KVM builder. The image is built
-signed with the generated test identity (kept job-private), not
-unsigned, because an unsigned image cannot boot under `usr=signed`;
+signed with the generated test identity (kept in a per-job temp
+directory), not unsigned, because an unsigned image cannot boot
+under `usr=signed`;
 `make update-key` runs first so the devel OTA test's trust chain
 matches the baked-in dev keyring. Fork PRs do not run on the
 self-hosted runner.
