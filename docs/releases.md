@@ -42,7 +42,8 @@ The underlying tool takes the full flag set (`--key`, `--cert`, `--dir`,
 
 It:
 
-1. signs the UKI (`sbsign`);
+1. attaches the signed PCR policies to the UKI when the unsigned build
+   emitted its policy digests as a sidecar, and signs the UKI (`sbsign`);
 2. builds the verity root-hash signature and fills the deferred verity-sig
    partition (`systemd-repart --join-signature`, with the root-hash signature
    assembled by `systemd-keyutil`);
@@ -64,6 +65,11 @@ machine.
 ## Publishing
 
 `make release` signs the update manifest and publishes the signed set.
+The manifest is signed twice: GPG (what the guest verifies) and a
+detached PKCS#7 signature alongside it. The publisher verifies and
+uploads the PKCS#7 form when present; systemd 262 sysupdate in the
+guest is GPG-only, so PKCS#7 is host-side only for now (see
+docs/update-server.md).
 Publishing is a two-step, two-store flow (an unsigned build is staged first,
 then signed and published) so the signing key and bucket-write authority stay
 apart; see docs/update-server.md for the store configuration.

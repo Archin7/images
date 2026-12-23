@@ -129,13 +129,15 @@ described and authorised, not because an empty-policy token carried it.
 
 ## Signing keys
 
-- **Dev**: a keyring in `updates/gnupg/` (gitignored — never commit the
-  private key). The dev public key *is* committed in the devel profile.
+- **Dev**: keys in `updates/gnupg/` (gitignored — never commit the
+  private keys): the GPG keyring and a dedicated X.509 pair for the
+  detached PKCS#7 manifest signature. Only the GPG public key is
+  committed (in the devel profile); systemd 262 sysupdate verifies
+  GPG only, so the PKCS#7 form is not consumed in the guest yet.
 - **Prod**: not set up yet (P1 in `production-readiness.md`). The always-on
   transfers point at the production update server but no production
   key/public key exists yet, so prod OTA cannot run until the key ceremony
-  is done. `production-readiness.md` lists PKCS7 as the eventual
-  replacement for the GPG detached-signature mechanism.
+  is done.
 
 ## Known gaps / TODO
 

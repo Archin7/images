@@ -40,7 +40,28 @@ usage() {
     awk 'NR <= 2 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
 }
 
-keyutil="$(command -v systemd-keyutil || echo /usr/lib/systemd/systemd-keyutil)"
+# The PCR policies in a .pcrs sidecar are computed by the 262 ukify that
+# built the image. Older host tools cannot reproduce the initrd-only
+# policy (--policyref=initrd), so prefer the matching 262 tools in the
+# mkosi tools tree when present. Their binaries link against the 262
+# libsystemd-shared in that tree, hence the LD_LIBRARY_PATH entry below;
+# host binaries linked against another version simply skip it. On a host
+# with systemd >= 262 the plain PATH fallback works as before.
+tools_ukify="mkosi.tools/usr/bin/ukify"
+tools_systemddir="mkosi.tools/usr/lib/systemd"
+tools_repart="mkosi.tools/usr/bin/systemd-repart"
+if [ -x "$tools_ukify" ] && [ -x "$tools_systemddir/systemd-measure" ] && [ -x "$tools_repart" ]; then
+    ukify="$tools_ukify"
+    measure="$tools_systemddir/systemd-measure"
+    repart="$tools_repart"
+    keyutil="$tools_systemddir/systemd-keyutil"
+    export LD_LIBRARY_PATH="$PWD/mkosi.tools/usr/lib64/systemd${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+else
+    ukify="$(command -v ukify || echo /usr/lib/systemd/ukify)"
+    measure="$(command -v systemd-measure || echo /usr/lib/systemd/systemd-measure)"
+    repart="$(command -v systemd-repart || echo /usr/lib/systemd/systemd-repart)"
+    keyutil="$(command -v systemd-keyutil || echo /usr/lib/systemd/systemd-keyutil)"
+fi
 
 key="mkosi.key"
 cert="mkosi.crt"
@@ -169,37 +190,74 @@ cp -f "$raw" "$work"
 rh="$(cat "$roothash")"
 echo "==> Signing UKI $uki"
 # Sign into the temp dir; the original UKI is only replaced once everything
+uki_to_sign="$uki"
+pcrs="$prefix.pcrs"
+if [ -e "$pcrs" ]; then
+    echo "==> Signing PCR policies from $pcrs"
+    command -v jq >/dev/null 2>&1 || { echo "error: jq not found (needed to verify PCR policies)" >&2; exit 1; }
+    [ -x "$ukify" ] || { echo "error: ukify not found at $ukify" >&2; exit 1; }
+    [ -x "$measure" ] || { echo "error: systemd-measure not found at $measure" >&2; exit 1; }
+    mkdir -p "$tmp/sec"
+    for s in osrel cmdline uname pcrpkey linux initrd sbat splash ucode; do
+        "$ukify" inspect "$uki" --section ".$s:binary@$tmp/sec/$s" >/dev/null 2>&1 || true
+    done
+    for s in linux initrd pcrpkey; do
+        [ -s "$tmp/sec/$s" ] || { echo "error: UKI section .$s missing or empty — cannot sign PCR policies" >&2; exit 1; }
+    done
+    measure_args=()
+    for s in osrel cmdline uname pcrpkey linux initrd sbat splash ucode; do
+        [ -s "$tmp/sec/$s" ] && measure_args+=("--$s=$tmp/sec/$s")
+    done
+    pcr_key_args=(--private-key="$key" --certificate="$cert")
+    if [ "$key_source" != file ]; then
+        pcr_key_args+=(--private-key-source="$key_source")
+    fi
+    "$measure" sign --json=short --bank=sha256 "${measure_args[@]}" "${pcr_key_args[@]}" > "$tmp/pcr-default.json"
+    "$measure" sign --json=short --bank=sha256 "${measure_args[@]}" --phase=enter-initrd --policyref=initrd "${pcr_key_args[@]}" --append="$tmp/pcr-default.json" > "$tmp/pcr-signed.json"
+    jq -n -e --slurpfile base "$pcrs" --slurpfile signed "$tmp/pcr-signed.json" '($base[0].sha256 | map([.pol, (.ref // "")]) | sort) == ($signed[0].sha256 | map([.pol, (.ref // "")]) | sort) and ([$signed[0].sha256[] | has("sig")] | all)' >/dev/null || {
+        echo "error: signed PCR policies do not match $pcrs — refusing to sign" >&2; exit 1;
+    }
+    "$ukify" build --json=short --pcrsig "@$tmp/pcr-signed.json" --join-pcrsig "$uki" --output "$tmp/uki.pcrsigned"
+    uki_to_sign="$tmp/uki.pcrsigned"
+fi
 # has succeeded, so a mid-run failure can't leave mkosi.output half-signed.
 if [ "$key_source" = file ]; then
-    sbsign --key "$key" --cert "$cert" --output "$tmp/uki.signed" "$uki"
+    sbsign --key "$key" --cert "$cert" --output "$tmp/uki.signed" "$uki_to_sign"
 else
     "$sbsign_tool" --private-key="$key" --private-key-source="$key_source" \
-        --certificate="$cert" --output="$tmp/uki.signed" sign "$uki"
+        --certificate="$cert" --output="$tmp/uki.signed" sign "$uki_to_sign"
 fi
 
 echo "==> Building verity root-hash signature (usrhash $rh)"
 repart_args=(--certificate "$cert" --definitions "$repartd" --root "$tmp/root"
     --dry-run=no --split=yes)
 if [ "$key_source" = file ]; then
-    printf '%s' "$rh" | xxd -r -p > "$tmp/rh.bin"
-    openssl dgst -sha256 -sign "$key" -out "$tmp/rh.pkcs1" "$tmp/rh.bin"
+    # The kernel dm-verity key check verifies a detached PKCS#7 over the
+    # root hash in hex text -- the form mkosi's build-time signing produces
+    # (verified against a known-good build-time signature). Detached over
+    # the 32 raw hash bytes verifies with openssl CMS yet is rejected by
+    # the kernel (-EKEYREJECTED, emergency mode), and embedding the content
+    # (--content) is likewise rejected. So sign rh.txt, wrap the PKCS#1
+    # signature detached with systemd-keyutil (no --content), and join it.
+    printf '%s' "$rh" > "$tmp/rh.txt"
+    env -u LD_LIBRARY_PATH openssl dgst -sha256 -sign "$key" -out "$tmp/rh.pkcs1" "$tmp/rh.txt"
     "$keyutil" --certificate "$cert" --signature "$tmp/rh.pkcs1" \
-        --content "$tmp/rh.bin" --output "$tmp/rh.p7s" pkcs7
+        --output "$tmp/rh.p7s" pkcs7
     repart_args+=(--join-signature "$rh:$tmp/rh.p7s")
 else
-    # systemd-repart signs the roothash itself when given the token key, which
-    # is the same operation as joining a signature made here, without the key
-    # ever leaving the token.
+    # systemd-repart signs the roothash itself when given the token key,
+    # which is the same operation as joining a signature made here,
+    # without the key ever leaving the token.
     repart_args+=(--private-key "$key" --private-key-source "$key_source")
 fi
 
 echo "==> Populating the deferred verity-sig partition + re-splitting"
 mkdir -p "$tmp/root/usr/lib"
 cp "$osrelease" "$tmp/root/usr/lib/os-release"
-systemd-repart "${repart_args[@]}" "$work"
+"$repart" "${repart_args[@]}" "$work"
 
 echo "==> Replacing the UKI inside the image's ESP"
-esp_off="$(systemd-repart --json=short "$work" | jq -r '.[] | select(.type=="esp") | .offset')"
+esp_off="$($repart --json=short "$work" | jq -r '.[] | select(.type=="esp") | .offset')"
 esp_uki="$(mdir -i "$work@@$esp_off" -s -- '::EFI/Linux' 2>/dev/null | tr -d '\r' \
     | awk 'tolower($NF) ~ /\.efi$/ { print $NF; exit }')"
 [ -n "$esp_uki" ] || { echo "error: no UKI found in the ESP" >&2; exit 1; }

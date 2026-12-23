@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Generate a development-only update-signing keypair (kept in updates/gnupg,
-# gitignored) and stage its public key into the devel profile so the guest
-# can verify downloaded updates. Idempotent: re-running keeps the existing key.
+# Generate development-only update-signing keys (kept in updates/gnupg,
+# gitignored) and stage the GPG public key into the devel profile so the
+# guest can verify downloaded updates. Idempotent: re-running keeps the
+# existing keys. The PKCS#7 key pair stays local to the signing host:
+# systemd-sysupdate 262 verifies GPG only, so nothing PKCS#7 ships in
+# the image yet (see updates/sign.py).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -33,3 +36,20 @@ echo "Key ID: $KEYID"
 mkdir -p "$(dirname "$KEYRING")"
 gpg --homedir "$GNUPGHOME" --batch --export "$KEYID" > "$KEYRING"
 echo "Staged public keyring at $KEYRING"
+
+PKCS7_KEY="$GNUPGHOME/pkcs7.key"
+PKCS7_CRT="$GNUPGHOME/pkcs7.crt"
+mkdir -p "$GNUPGHOME"
+if [ -s "$PKCS7_KEY" ] && [ -s "$PKCS7_CRT" ]; then
+    echo "Dev PKCS#7 update-signing key already exists in updates/gnupg/"
+else
+    openssl req -x509 -newkey rsa:3072 -nodes -days 3650 \
+        -subj "/CN=Operator Dev Update Signing/" \
+        -addext "basicConstraints=critical,CA:true" \
+        -addext "keyUsage=critical,digitalSignature,keyCertSign" \
+        -addext "extendedKeyUsage=emailProtection,codeSigning" \
+        -keyout "$PKCS7_KEY" -out "$PKCS7_CRT"
+    chmod 600 "$PKCS7_KEY"
+    chmod 644 "$PKCS7_CRT"
+    echo "Generated dev PKCS#7 update-signing key"
+fi

@@ -23,11 +23,15 @@ todo:
 • security: the sysupdate notify hook uses the same 760-:940- range; a real
   sysupdate run through `make test-update` exercises it (result recorded
   with the OTA evidence)
-• security: systemd 262 measures disk/verity state into NvPCRs, but the
-  definitions (/usr/lib/nvpcr/*.nvpcr) are not embedded in the UKI and the
-  UKI has no signed initrd PCR policy, so runtime extension fails ("Could
-  not extend NvPCR"). Embed the definitions and use ukify's
-  --sign-initrd-pcrs; the volume still unlocks via the pcrlock token
+• security: systemd 262 measures disk/verity state into NvPCRs. The
+  definitions ship in the initrd via the systemd package and the build
+  now embeds signed PCR policies including the initrd-only policy
+  (unsigned builds emit a .pcrs sidecar; tools/sign-image attaches the
+  signed policies). Unproven at runtime: an offline-signed copy booted
+  2026-12-23 reached emergency mode on dm-verity (-ENOKEY) before
+  unlock, so absence of "Could not extend NvPCR" still needs a clean
+  boot; the volume unlocks via the pcrlock token on build-time-signed
+  images
 • CD: promotion/rollback automation and the production signing key still
   await the ceremony; the GitHub Actions release workflow builds the
   image unsigned, signs the UKI + verity signature and update manifest

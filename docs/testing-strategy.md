@@ -200,8 +200,10 @@ be the one the image shipped, so run `make update-key` before building v1.
 `tests/test_publish.py` covers the update tooling's pure helpers and the
 publish contract: content types, key prefixes, artifact selection, manifest
 digests, atomic manifest replacement, upload order (artifacts, then the
-signature, then `SHA256SUMS` last), skip-existing, `--unsigned`, and refusal
-of a missing or invalid signature. The network path is still manual (see
+signatures, then `SHA256SUMS` last), skip-existing, `--unsigned`, and refusal
+of missing or invalid GPG and PKCS#7 signatures (the PKCS#7 roundtrip uses
+real openssl CMS sign/verify on the host; the guest still verifies GPG
+only). The network path is still manual (see
 [update-server.md](update-server.md)).
 
 `tests/test_lib_sh.py` pins the shared-cache helper in `tools/lib.sh`: a

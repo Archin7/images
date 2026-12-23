@@ -34,8 +34,10 @@ from s3util import env_config, join_prefix, make_client
 from sign import (
     ARTIFACT_PATTERNS,
     KEYRING,
+    PKCS7_CRT,
     artifact_files,
     verify_manifest,
+    verify_pkcs7,
     write_manifest,
 )
 
@@ -55,6 +57,7 @@ CONTENT_TYPES = {
     ".efi": "application/efi",
     ".raw": "application/octet-stream",
     ".gpg": "application/pgp-signature",
+    ".p7s": "application/pkcs7-signature",
 }
 
 
@@ -166,6 +169,12 @@ def main(argv: list[str] | None = None) -> int:
         default=KEYRING,
         help="public keyring used to verify SHA256SUMS.gpg before uploading",
     )
+    ap.add_argument(
+        "--pkcs7-cert",
+        type=Path,
+        default=PKCS7_CRT,
+        help="certificate used to verify SHA256SUMS.p7s when present",
+    )
     args = ap.parse_args(argv)
 
     config = env_config(args.env_prefix)
@@ -189,6 +198,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.exit(f"error: no artifacts{scope} in {directory}")
 
     signature = directory / "SHA256SUMS.gpg"
+    pkcs7_signature = directory / "SHA256SUMS.p7s"
     if args.unsigned:
         manifest = write_manifest(directory, artifacts)
     else:
@@ -199,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
     base = join_prefix(prefix, channel)
 
     if args.dry_run:
-        for path in [*artifacts, *([] if args.unsigned else [signature]), manifest]:
+        for path in [*artifacts, *([] if args.unsigned else [signature] + ([pkcs7_signature] if pkcs7_signature.exists() else [])), manifest]:
             print(f"would upload {path.name} -> s3://{bucket}/{base}{path.name}")
         return 0
 
@@ -214,6 +224,15 @@ def main(argv: list[str] | None = None) -> int:
             sys.exit("error: SHA256SUMS.gpg does not verify SHA256SUMS — refusing to publish")
         except FileNotFoundError:
             sys.exit("error: gpgv not found — install gnupg or pass --unsigned")
+        if pkcs7_signature.exists():
+            if not args.pkcs7_cert.exists():
+                sys.exit(f"error: PKCS#7 certificate {args.pkcs7_cert} not found (needed to verify SHA256SUMS.p7s)")
+            try:
+                verify_pkcs7(directory, args.pkcs7_cert)
+            except subprocess.CalledProcessError:
+                sys.exit("error: SHA256SUMS.p7s does not verify SHA256SUMS — refusing to publish")
+            except FileNotFoundError:
+                sys.exit("error: openssl not found — install openssl or pass --unsigned")
 
     client = make_client(endpoint, region, addressing_style)
     if args.create_bucket:
@@ -233,6 +252,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.unsigned:
         put(client, signature, bucket, f"{base}{signature.name}", CACHE_MANIFEST)
+        if pkcs7_signature.exists():
+            put(client, pkcs7_signature, bucket, f"{base}{pkcs7_signature.name}", CACHE_MANIFEST)
     put(client, manifest, bucket, f"{base}{manifest.name}", CACHE_MANIFEST)
 
     print(

@@ -26,9 +26,12 @@
   (`systemd.firstboot=no`).
 - Still P0 for deployment: a real TPM/firmware run. The VM uses swtpm, so
   firmware quirks and a real Secure Boot chain are not covered.
-- systemd 262 measures disk/verity state into NvPCRs; the definitions are
-  not embedded in the UKI yet, so the extension fails (allowlisted in the
-  smoke test). Unlocking is unaffected.
+- systemd 262 measures disk/verity state into NvPCRs. The build now
+  embeds signed PCR policies including the initrd-only policy, but
+  runtime absence of the extension failure is unproven: an
+  offline-signed copy booted 2026-12-23 reached emergency mode on
+  dm-verity (`-ENOKEY`) before unlock (allowlisted in the smoke test).
+  Unlocking on build-time-signed images is unaffected.
 
 ### Boot counting (configured; see docs/boot-counting.md)
 - /etc/kernel/tries = 3, +@l-@d in UKI format, **no** `default` line in
@@ -75,9 +78,11 @@
   URLs (`http://10.0.2.2:8081`) for testing against `make serve`
 - GPG manifest verification is implemented end-to-end via
   `/usr/lib/systemd/import-pubring.pgp` (see docs/ota-updates.md)
-- Remaining: the production signing key/key ceremony and PKCS7-signed
-  verity (P2 below). Storage is provider-agnostic and CDN-terminated TLS
-  (`docs/update-server.md`), so there is no server to secure.
+- Remaining: the production signing key/key ceremony and guest-side
+  consumption of the host-produced PKCS#7 manifest signature (P2 below;
+  systemd 262 sysupdate is GPG-only). Storage is provider-agnostic and
+  CDN-terminated TLS (`docs/update-server.md`), so there is no server to
+  secure.
 
 ### Firstboot UX polish (mostly done)
 - Keyboard layout: the selection preselects the console's configured keymap,
@@ -109,10 +114,14 @@
 
 ## P2: Security hardening
 
-### PKCS7 for image downloads (TODO: later)
-- Currently GPG for image verification
-- PKCS7 is the modern signed-PE / signed-verity standard
-- Required for proper HTTPS boot + OTA trust chain
+### PKCS7 for image downloads (host side done; guest pending)
+- The update manifest is now also signed as a detached PKCS#7 (CMS)
+  signature alongside the GPG signature, and the publisher verifies
+  and uploads it when present; host tests cover good, tampered and
+  missing cases.
+- Guest consumption is still pending upstream: systemd 262
+  sysupdate verifies only the GPG signature, so PKCS#7 does not yet
+  replace it in the OTA trust chain.
 
 ### HTTPS boot (TODO: later)
 - UEFI HTTPS boot for network-based provisioning

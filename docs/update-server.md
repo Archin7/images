@@ -20,10 +20,13 @@ Objects are laid out as `<prefix>/<channel>/<artifact>`:
 - **Artifacts** for a version are immutable: the `usr` partition, its verity
   hash, its verity signature, and the UKI. Keys embed the version, so a
   release never overwrites a previous one.
-- The **manifest** (`SHA256SUMS`) and its detached signature
-  (`SHA256SUMS.gpg`) sit at the channel root. systemd-sysupdate enumerates
-  the channel from these: it fetches the manifest, verifies the signature
-  against a key baked into the image, then downloads the named artifacts.
+- The **manifest** (`SHA256SUMS`) and its detached signatures
+  (`SHA256SUMS.gpg`, and `SHA256SUMS.p7s` when present) sit at the
+  channel root. systemd-sysupdate enumerates the channel from these:
+  it fetches the manifest, verifies the GPG signature against a key
+  baked into the image, then downloads the named artifacts. The
+  PKCS#7 signature is verified by the publisher on the way in; the
+  guest does not consume it yet (systemd 262 sysupdate is GPG-only).
 
 Because clients verify the manifest signature and the artifacts carry
 dm-verity / Secure Boot signatures, the store is untrusted. Anonymous read is
@@ -141,6 +144,10 @@ image.
 The publisher never sees a private key, but it does verify: before uploading
 it checks `SHA256SUMS.gpg` against `SHA256SUMS` with `gpgv` (override the
 trusted keyring with `--keyring`) and refuses to publish a mismatched pair.
+When `SHA256SUMS.p7s` is present it likewise verifies the detached
+PKCS#7 signature (override the trusted certificate with `--pkcs7-cert`)
+and refuses a mismatched pair; the `.p7s` uploads after the GPG
+signature and before the manifest.
 The production signing key is the fleet's root of trust. The manual
 release flow keeps it on the signing host; the GitHub Actions workflow
 instead supplies the manifest key from a repository secret. Today that

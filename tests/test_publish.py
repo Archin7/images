@@ -27,14 +27,15 @@ import sign  # noqa: E402
     [
         ("SHA256SUMS", "text/plain; charset=utf-8"),
         ("SHA256SUMS.gpg", "application/pgp-signature"),
+        ("SHA256SUMS.p7s", "application/pkcs7-signature"),
         ("Operator_1_x86-64.efi", "application/efi"),
         ("Operator_1_x86-64.usr-x86-64.raw", "application/octet-stream"),
         ("mystery.bin", "application/octet-stream"),
     ],
 )
+
 def test_content_type(name: str, expected: str) -> None:
     assert publish.content_type(name) == expected
-
 
 @pytest.mark.parametrize(
     ("prefix", "channel", "expected"),
@@ -277,3 +278,130 @@ def test_publish_refuses_a_bad_signature(tmp_path, monkeypatch) -> None:
         )
     assert "does not verify" in str(exc.value)
     assert fake.keys == []
+
+
+def _add_pkcs7(tmp_path: Path) -> Path:
+    (tmp_path / "SHA256SUMS.p7s").write_bytes(b"pkcs7-signature")
+    cert = tmp_path / "pkcs7.crt"
+    cert.write_bytes(b"cert")
+    return cert
+
+
+def test_publish_uploads_pkcs7_between_gpg_and_manifest(tmp_path, monkeypatch):
+    """A present .p7s is verified and uploaded after the GPG signature,
+    before SHA256SUMS (the manifest clients enumerate must go up last)."""
+    keyring = _signed_artifacts(tmp_path)
+    cert = _add_pkcs7(tmp_path)
+    fake = FakeS3()
+    _wire_publish(monkeypatch, fake)
+    seen: list[tuple[Path, Path]] = []
+    monkeypatch.setattr(
+        publish, "verify_pkcs7", lambda directory, crt: seen.append((directory, crt))
+    )
+
+    rc = publish.main(
+        [
+            "--dir", str(tmp_path),
+            "--bucket", "bucket",
+            "--prefix", "updates",
+            "--channel", "edge",
+            "--keyring", str(keyring),
+            "--pkcs7-cert", str(cert),
+        ]
+    )
+
+    assert rc == 0
+    assert seen == [(tmp_path, cert)], "the PKCS#7 signature was not verified"
+    assert fake.keys[-1] == "updates/edge/SHA256SUMS", fake.keys
+    assert fake.keys[-2] == "updates/edge/SHA256SUMS.p7s", fake.keys
+    assert fake.keys[-3] == "updates/edge/SHA256SUMS.gpg", fake.keys
+    by_key = {key: (content_type, cache) for key, content_type, cache in fake.uploaded}
+    assert by_key["updates/edge/SHA256SUMS.p7s"] == (
+        "application/pkcs7-signature",
+        "no-cache",
+    )
+
+
+def test_publish_refuses_a_bad_pkcs7_signature(tmp_path, monkeypatch) -> None:
+    keyring = _signed_artifacts(tmp_path)
+    cert = _add_pkcs7(tmp_path)
+    fake = FakeS3()
+    _wire_publish(monkeypatch, fake)
+
+    def reject(directory, crt):
+        raise subprocess.CalledProcessError(1, "openssl")
+
+    monkeypatch.setattr(publish, "verify_pkcs7", reject)
+    with pytest.raises(SystemExit) as exc:
+        publish.main(
+            [
+                "--dir", str(tmp_path),
+                "--bucket", "bucket",
+                "--keyring", str(keyring),
+                "--pkcs7-cert", str(cert),
+            ]
+        )
+    assert "SHA256SUMS.p7s does not verify" in str(exc.value)
+    assert fake.keys == []
+
+
+def test_publish_refuses_pkcs7_without_a_certificate(tmp_path, monkeypatch) -> None:
+    keyring = _signed_artifacts(tmp_path)
+    _add_pkcs7(tmp_path)
+    fake = FakeS3()
+    _wire_publish(monkeypatch, fake)
+    with pytest.raises(SystemExit) as exc:
+        publish.main(
+            [
+                "--dir", str(tmp_path),
+                "--bucket", "bucket",
+                "--keyring", str(keyring),
+                "--pkcs7-cert", str(tmp_path / "missing.crt"),
+            ]
+        )
+    assert "PKCS#7 certificate" in str(exc.value)
+    assert fake.keys == []
+
+
+def test_pkcs7_roundtrip_and_tamper_detection(tmp_path: Path, monkeypatch) -> None:
+    """Real openssl CMS sign/verify: good passes, tampered/missing refused.
+
+    This proves the host tooling only; systemd-sysupdate 262 in the guest
+    verifies the GPG signature and has no PKCS#7 mode yet.
+    """
+    import shutil
+
+    if shutil.which("openssl") is None:
+        pytest.skip("openssl not available")
+    key = tmp_path / "pkcs7.key"
+    cert = tmp_path / "pkcs7.crt"
+    subprocess.run(
+        [
+            "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+            "-days", "1", "-subj", "/CN=Operator Test PKCS7/",
+            "-addext", "basicConstraints=critical,CA:true",
+            "-addext", "keyUsage=critical,digitalSignature,keyCertSign",
+            "-addext", "extendedKeyUsage=emailProtection,codeSigning",
+            "-keyout", str(key), "-out", str(cert),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    monkeypatch.setattr(sign, "PKCS7_KEY", key)
+    monkeypatch.setattr(sign, "PKCS7_CRT", cert)
+    manifest = tmp_path / "SHA256SUMS"
+    manifest.write_text("manifest\n")
+
+    signature = sign.sign_pkcs7(tmp_path, manifest)
+    assert signature == tmp_path / "SHA256SUMS.p7s"
+    assert signature.stat().st_size > 0
+    sign.verify_pkcs7(tmp_path, cert)  # good signature passes
+
+    manifest.write_text("tampered\n")
+    with pytest.raises(subprocess.CalledProcessError):
+        sign.verify_pkcs7(tmp_path, cert)
+
+    manifest.write_text("manifest\n")
+    signature.unlink()
+    with pytest.raises(subprocess.CalledProcessError):
+        sign.verify_pkcs7(tmp_path, cert)

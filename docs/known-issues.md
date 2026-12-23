@@ -246,13 +246,23 @@ token with no prompt.
 **Symptom**: `journalctl -p err` shows `systemd-cryptsetup[…]: Could not
 extend NvPCR: Invalid request descriptor`.
 
-**Root cause**: systemd 262 measures disk/verity state into NvPCRs, whose
-definitions must ship in the UKI (and the UKI must embed a signed initrd PCR
-policy). Operator's UKI does not embed them yet.
+**Root cause**: systemd 262 measures disk/verity state into NvPCRs. The
+definitions now ship in the initrd via the systemd package and the
+build embeds signed PCR policies incl. the initrd-only policy; runtime
+absence is unproven (see Fix).
 
-**Fix**: none yet. The volumes still unlock through the pcrlock token; only
-the extra NvPCR measurement is missing. Tracked as hardening in `TODO`. The
-image smoke test allowlists the message.
+**Fix**: in progress, unproven at runtime. The build now requests signed
+PCR policies including the initrd-only policy (`SignExpectedPcr` /
+`SignInitrdPCRs`); the unsigned build emits the policies as a `.pcrs`
+sidecar and `tools/sign-image` attaches the signed policies before UKI
+signing. The NvPCR definitions ship in the initrd via the systemd
+package. A boot of an offline-signed copy on 2026-12-23 reached
+emergency mode on dm-verity (`Root hash verification failed
+(-ENOKEY)`) before unlock, so absence of the NvPCR message at runtime
+is not yet proven. The volumes still unlock through the pcrlock token
+on build-time-signed images; only the extra NvPCR measurement is in
+question. Tracked as hardening in `TODO`. The image smoke test
+allowlists the message.
 
 ## `systemd-sysupdate.timer` is only an alias in systemd 262 (fixed)
 
