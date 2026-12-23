@@ -250,7 +250,7 @@ run: init
 > cd_root
 > [ -n "$(RUN_CMD)" ] || die "set RUN_CMD, e.g. make run RUN_CMD='systemctl status'"
 > require_image
-> uv run mkosi -f run -- sh -c "$(RUN_CMD)"
+> uv run mkosi -f shell -- sh -c "$(RUN_CMD)"
 
 ssh: init
 > @. "$(LIB)"
@@ -274,7 +274,7 @@ summary: init
 > @. "$(LIB)"
 > cd_root
 > require_submodules
-> uv run mkosi summary
+> mkosi_summary "$(PROFILES)"
 
 output:
 > @. "$(LIB)"

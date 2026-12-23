@@ -380,3 +380,59 @@ def test_missing_vendor_build_is_not_an_error(tmp_path: Path) -> None:
         text=True,
     )
     assert result.returncode == 0, result.stderr
+
+SUMMARY_SCRIPT = f"""
+set -euo pipefail
+. "{ROOT}/tools/lib.sh"
+cd "$1"
+uv() {{ printf '%s\\n' "$@"; }}
+mkosi_summary "$2"
+"""
+
+
+def summary_args(worktree: Path, profiles: str) -> list[str]:
+    result = subprocess.run(
+        ["bash", "-c", SUMMARY_SCRIPT, "summary", str(worktree), profiles],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout.splitlines()
+
+
+def test_summary_passes_explicit_profiles(tmp_path: Path) -> None:
+    """`make summary PROFILES=a,b` must describe the image that build made.
+
+    Regression: the summary target used to run bare `mkosi summary`, so a
+    throwaway profile passed to the build never appeared in the summary and
+    its absence looked like an overlay bug.
+    """
+    assert summary_args(tmp_path, "desktop,shell") == [
+        "run",
+        "mkosi",
+        "--profile=desktop",
+        "--profile=shell",
+        "summary",
+    ]
+
+
+def test_summary_falls_back_to_local_conf(tmp_path: Path) -> None:
+    (tmp_path / "mkosi.local.conf").write_text("[Config]\nProfiles=devel\n")
+    assert summary_args(tmp_path, "") == [
+        "run",
+        "mkosi",
+        "--profile=devel",
+        "summary",
+    ]
+
+
+def test_summary_without_profiles_passes_none(tmp_path: Path) -> None:
+    assert summary_args(tmp_path, "") == ["run", "mkosi", "summary"]
+
+
+def test_makefile_run_target_uses_shell_verb() -> None:
+    """mkosi 28 removed the `run` verb; `shell -- <cmd>` is the replacement."""
+    makefile = (ROOT / "Makefile").read_text()
+    assert "uv run mkosi -f shell -- sh -c" in makefile
+    assert "mkosi -f run" not in makefile
+    assert 'mkosi_summary "$(PROFILES)"' in makefile

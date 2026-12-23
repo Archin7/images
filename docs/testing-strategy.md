@@ -36,6 +36,45 @@ desktop-family builds; `operator-firstboot` present and enabled; `greetd`
 enabled on the shell profile. The smoke test boots one profile, so these are
 mostly build-level assertions.
 
+#### Masking a unit for a negative build test
+
+To test that the suite fails when a unit does not run, mask the unit in the
+image and rebuild. Four placements behave very differently here, all
+verified against `operator-pcrlock-lock-uki.service`:
+
+- **Selected profile, `/usr/lib` mask (works).** A throwaway profile under
+  `mkosi.profiles/<name>/` whose `mkosi.extra` carries
+  `usr/lib/systemd/system/<unit> -> /dev/null`, selected for the build
+  (`make build PROFILES=<name>`), masks the unit: the symlink lands in
+  `/usr`, build-time `preset-all` ignores the unit, and no enablement link
+  is generated. An unselected profile is simply absent, tracked or not.
+- **Component `mkosi.extra`, unit file in a later component (loud).**
+  Extra trees copy in `Include=` order (`operator-core`,
+  `operator-firstboot`, `operator-security`, `operator-sysupdate`, then
+  profiles). A mask in an earlier component is overwritten when the owning
+  component copies its real unit over the symlink; mkosi's copy fails
+  (`cp: preserving permissions ... Operation not permitted`) and the build
+  stops. Put the mask in the owning component or a later one.
+- **`/etc` mask (does not mask).** `etc/systemd/system/<unit> -> /dev/null`
+  in the owning component lands in the factory snapshot and suppresses the
+  build-time preset link, but the unit still runs at boot: nothing copies
+  a factory unit file into the runtime `/etc`, and first-boot preset
+  enablement runs from the `/usr` presets. Use the `/usr/lib` mask, or
+  flip the tracked preset line to `disable` (the known-good control: no
+  factory enablement link is generated).
+- **Tracked vs untracked is irrelevant.** Untracked files under
+  `mkosi.extra` copy exactly like tracked ones (a probe marker landed in
+  every case), and so do symlinks; git status never enters the build.
+
+Two traps made all of this look like inert overlays. `make summary` used to
+run a bare `mkosi summary` with no profile selection, so it described a
+base build even for `make build PROFILES=<name>`; it now passes the same
+profiles as the build (`make summary PROFILES=<name>`).
+And mkosi 28 removed the `run` verb, so `make run` died before booting
+anything; it now uses `shell -- <cmd>`. The incremental cache is not a
+factor either way: it saves the tree before extra trees are copied, so
+extras re-copy on every build, cache hit or miss.
+
 ### Image-level smoke test (highest-RoI single test)
 
 Boot the image, run `journalctl --boot --priority=err`, assert zero

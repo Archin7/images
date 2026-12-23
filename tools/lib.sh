@@ -457,6 +457,24 @@ mkosi_build() {
     uv run mkosi -B -f "${args[@]}" "$@"
 }
 
+# mkosi_summary(): `mkosi summary` with the same profile selection as the
+# build (`make build PROFILES=...`, else mkosi.local.conf). Passing profiles
+# explicitly means the summary cannot silently describe a different image
+# than the one that was built: a throwaway profile that is not selected
+# really is absent, however the tree looks. gen_devel_profile is not run
+# here (summary must not write into the tree).
+mkosi_summary() {
+    local profiles="$1" p x
+    local args=()
+    [ -z "$profiles" ] && profiles="$(local_profiles)"
+    if [ -n "$profiles" ]; then
+        IFS=',' read -r -a p <<<"$profiles"
+        for x in "${p[@]}"; do [ -n "$x" ] && args+=("--profile=$x"); done
+    fi
+    [ -n "${OPERATOR_UNSIGNED:-}" ] && args+=("--profile=unsigned")
+    uv run mkosi "${args[@]}" summary
+}
+
 ship_cert() {
     [ -f mkosi.crt ] || die "mkosi.crt missing; run 'make keys'"
     install -Dm0644 mkosi.crt components/operator-core/mkosi.extra/usr/lib/operator/mkosi.crt

@@ -23,10 +23,6 @@ todo:
 • security: the sysupdate notify hook uses the same 760-:940- range; a real
   sysupdate run through `make test-update` exercises it (result recorded
   with the OTA evidence)
-• build: masking a unit from a throwaway profile (mkosi.profiles/<name>/) or
-  from a new file under a component's mkosi.extra did not take effect in the
-  built image; editing a tracked component file does. Investigate before using
-  overlays for negative build tests
 • security: systemd 262 measures disk/verity state into NvPCRs, but the
   definitions (/usr/lib/nvpcr/*.nvpcr) are not embedded in the UKI and the
   UKI has no signed initrd PCR policy, so runtime extension fails ("Could
@@ -39,6 +35,11 @@ todo:
   dispatch. Image smoke tests run in CI (`ci.yml`) on a signed test
   image, since an unsigned image can't boot under `usr=signed`
 done:
+• build: masking a unit for a negative test is documented in
+  docs/testing-strategy.md: select the profile and mask under
+  usr/lib in the owning or a later component; an /etc mask does
+  not reach the booted system. `make summary` now honours
+  PROFILES like the build, and `make run` uses mkosi's shell verb
 • CI/CD: `.github/workflows/ci.yml` — lint + signed
   `desktop,shell,devel` build + `make test` on pushes to `main` and
   same-repo PRs, on the self-hosted `ci-vm` runner. Fork PRs are
