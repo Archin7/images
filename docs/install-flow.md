@@ -42,18 +42,46 @@ creates the state partitions from the runtime repart configs:
 
 | Partition | Format | Encrypted | Profiles |
 |-----------|--------|-----------|----------|
-| root | btrfs | tpm2 | all |
-| swap | swap | tpm2 | all |
+| root | btrfs | tpm2 (TPM present) or passphrase (no TPM) | all |
+| swap | swap | tpm2 (TPM present) or passphrase (no TPM) | all |
 | home | btrfs | per-user LUKS | desktop-family (ships via
-  `operator-desktop`) |
+   `operator-desktop`) |
+
+**No TPM2 device.** When no TPM2 device is present, repart cannot seal
+the volumes and the stock flow would drop to emergency mode. An initrd
+service (`operator-disk-passphrase.service`) therefore runs before
+repart: the user chooses one disk encryption passphrase (minimum 8
+characters, entered twice), and root and swap are created with that
+passphrase as a plain password keyslot instead. The passphrase lives
+only in `/run` for that boot — the LUKS headers carry the keyslot — and
+it unlocks both volumes on every boot (systemd's cryptsetup password
+cache makes the initrd prompt appear once). A provisioning credential
+(`operator.disk-passphrase`) skips the prompt entirely, on creation and
+on later boots alike. Because the prompt can legitimately take as long
+as the user needs, the root device unit's job timeout is lifted for
+this case; on TPM machines the partition exists at boot and the timeout
+never engages. Rebooting during the prompt is safe: nothing has been
+created yet, and the next boot asks again. During a factory reset the
+prompt returns and the volumes are recreated with the newly chosen
+passphrase. The first-boot wizard then enrolls recovery keys unlocked
+with the passphrase (from the credential, or by asking), so a forgotten
+passphrase still has a way in. The pcrlock enrolment and UKI description
+skip quietly with no TPM — no marker is written, so a machine that later
+gains a TPM enrolls normally — and the usual value-token removal never
+applies, since there is no value token. Verified in the VM with
+`--tpm=no`: prompt repeat/mismatch handling, reboot during the prompt,
+passphrase and recovery-key unlocks of root and swap, the factory
+reset returning to the prompt, and a fully credentialed boot with no
+passphrase prompt on creation or on reboot.
 
 The `/usr` update slot (version B) is pre-declared in the same repart tree
 but left empty; `systemd-sysupdate` fills it on the first update.
 
 Keys are generated **on the target**, never pre-provisioned: the LUKS
-tokens are enrolled to the target TPM2 by repart itself. This is what
-makes `dd`-ing the image to arbitrary hardware safe — nothing in the
-image is bound to the build machine.
+tokens are enrolled to the target TPM2 by repart itself, or, without a
+TPM, the volumes are created with the user-chosen passphrase. This is
+what makes `dd`-ing the image to arbitrary hardware safe — nothing in
+the image is bound to the build machine.
 
 Root carries `/var` as a subvolume. The `home` partition exists on every
 desktop-family profile (desktop, shell — it rides on the `operator-desktop`
@@ -130,7 +158,8 @@ understands imported. Its behaviour:
    steps that must be acknowledged before finishing. Enrollment runs before
    the menu the moment a key is needed, and is not optional: if it ever
    fails the dialog retries, since a missing recovery key means the data is
-   unrecoverable when the TPM fails. The menu's "Recovery key" item can be
+   unrecoverable — if the TPM fails, or, on a machine without a TPM, if the
+   disk passphrase is forgotten. The menu's "Recovery key" item can be
    opened again at any time to re-view the key before finishing.
 5. Settings are written factory-symlink-aware: `/etc/locale.conf` is a
    symlink into the read-only `/usr` and must be replaced, not written
@@ -158,6 +187,7 @@ step for which one is present. Recognised credentials:
 | `passwd.plaintext-password.<user>` | admin user password (plaintext) |
 | `ssh.authorized_keys.<user>` | SSH access for the admin user |
 | `network.*` | networkd config (consumed natively by systemd-networkd) |
+| `operator.disk-passphrase` | no-TPM disk passphrase |
 
 The root password is deliberately **not** settable — root is locked and
 stays locked; admin access is via the wheel group.

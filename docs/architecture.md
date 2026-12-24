@@ -203,4 +203,7 @@ for how the image is de-branded and why dnf/rpm are removed.
 | `components/operator-security/mkosi.extra/usr/lib/systemd/system/operator-pcrlock-enroll.service` | First-boot TPM PCR policy binding |
 | `components/operator-security/mkosi.extra/usr/lib/operator/operator-pcrlock-lock-uki.sh` | Describes the installed UKIs for the kernel PCR, on every measured boot and before an OTA reboot |
 | `components/operator-firstboot/app/src/recovery.rs` | Recovery key
-  enrollment shown in the terminal wizard |
+   enrollment shown in the terminal wizard |
+| `initrd-extra/` | Initrd overlay (via `mkosi.initrd.conf` `ExtraTrees=`): the
+   no-TPM disk passphrase service, its script, the root-device timeout
+   lift, the cryptsetup credential mapping, and the initrd preset |

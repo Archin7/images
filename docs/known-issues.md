@@ -369,3 +369,39 @@ directory whose image is newer before booting (`reset_stale_tpmstate` in
 Makefile because the vendored mkosi fork cannot be pushed; resetting the
 state in `start_swtpm` when the pristine image is newer is the fix in the
 right place if the fork is ever rebased upstream.
+
+## `mkosi vm` dies with "AF_UNIX path too long" in long worktrees
+
+**Symptom**: `mkosi vm` (and with it the smoke suite) dies before the
+guest boots:
+
+```
+File ".../mkosi/qemu.py", line 300, in start_swtpm
+    sock.bind(os.fspath(path))
+OSError: AF_UNIX path too long
+```
+
+The VM never registers, so every `mkosi ssh` reports the machine state
+file missing. The three downstream test failures look like TPM
+regressions but are not.
+
+**Root cause**: mkosi binds the swtpm control socket at
+`<output-dir>/<output>.tpmstate/sock`. AF_UNIX paths are capped at 108
+characters, and this worktree's path alone is 132. The output directory
+is the default `mkosi.output` under the worktree, so any sufficiently
+long checkout path trips it; shorter checkouts (the main tree, CI) are
+unaffected.
+
+**Workaround**: run the suite from a short bind-mount of the worktree:
+
+```
+mkdir -p /tmp/ow-mnt
+unshare -rm sh -c 'mount --bind "$PWD" /tmp/ow-mnt && cd /tmp/ow-mnt \
+  && uv run pytest <tests>'
+```
+
+The mount namespace keeps the real path, the process starts under
+`/tmp/ow-mnt`, and the socket path drops under the limit. The fix in
+the right place is mkosi binding the socket under a short runtime dir
+(such as `$XDG_RUNTIME_DIR`) instead of the output dir — the vendored
+fork's `start_swtpm`.
