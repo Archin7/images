@@ -419,7 +419,7 @@ require_fresh_image() {
     # build invokes (build-rpm, build-sysext), does. tools/lib.sh is deliberately
     # excluded: it implements this check itself, so listing it would make every
     # edit here invalidate the image it is about to test.
-    newest="$(git ls-files -z -c -o --exclude-standard -- Makefile components \
+    newest="$(git ls-files -z -c -o --exclude-standard -- Makefile components initrd-extra \
         mkosi.conf mkosi.bump mkosi.clean mkosi.finalize mkosi.initrd.conf \
         mkosi.postinst.chroot mkosi.postinst.initrd.chroot mkosi.repart \
         mkosi.sysupdate sysexts tools/build-rpm tools/build-sysext |
