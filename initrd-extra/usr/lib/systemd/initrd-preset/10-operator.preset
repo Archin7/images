@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# No-TPM first-boot disk passphrase: must run in the initrd before
+# systemd-repart creates the LUKS volumes (the unit exits quietly when a
+# TPM2 device is present).
+enable operator-disk-passphrase.service

@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[Unit]
+Description=Operator disk encryption passphrase (no-TPM first boot)
+Documentation=man:systemd-repart(8)
+# Initrd only. Runs before systemd-repart so the passphrase exists
+# before either LUKS volume is created; on TPM machines the script
+# exits immediately and nothing changes.
+ConditionPathExists=/etc/initrd-release
+DefaultDependencies=no
+After=initrd-usr-fs.target systemd-udev-trigger.service systemd-tmpfiles-setup-dev.service
+Before=systemd-repart.service initrd-root-fs.target initrd-root-device.target dev-disk-by\x2ddesignator-root.device
+Conflicts=shutdown.target initrd-switch-root.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/operator/operator-disk-passphrase.sh
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+TTYReset=yes
+ImportCredential=operator.disk-passphrase
+
+[Install]
+WantedBy=initrd.target
