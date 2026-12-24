@@ -42,6 +42,25 @@ new service needing config in `/etc` must be added there too (see
 compositors need DRM/KMS with a GPU device; it works because virtio-gpu
 exposes a DRM device. If it doesn't, check kernel modules and QEMU GPU args.
 
+## SPICE fails with "no option group 'spice'" on `make spice`
+
+**Symptom**: QEMU exits before boot with that error in mkosi's
+sandbox command, while the same `-spice` args work with the host
+`qemu-system-x86_64`.
+
+**Root cause**: `mkosi vm` runs QEMU from the default tools tree,
+not the host binary. Its gui profile ships SDL/OpenGL modules
+only; the SPICE UI/char/audio modules are separate Fedora
+packages and were absent, so QEMU had no `spice` option group.
+
+**Fix**: `ToolsTreePackages=` in `mkosi.conf` adds the SPICE
+modules to the tools tree. Rebuild once (`make build`) so mkosi
+rebuilds the stale tree, then `make spice`. The guest also ships
+`spice-vdagent` (desktop profile) for clipboard and resize;
+display itself needs only virtio-gpu (`-device virtio-vga`).
+The vdagent channel needs `-device virtio-serial-pci` first,
+or QEMU exits with "No 'virtio-serial-bus' bus found".
+
 ## `make distclean` was broken
 
 **Root cause**: The old justfile had `mkosi -f clean --all` but `--all` is

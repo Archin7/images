@@ -53,6 +53,7 @@ The generated image is at
 
 make vm             # serial console
 make vnc            # VNC with virtio GPU
+make spice          # SPICE with virtio GPU
 make ssh            # SSH into the running VM via vsock (mkosi ssh)
 
 The build is configured in `mkosi.conf`. Profile-specific configs are in
@@ -134,6 +135,7 @@ Worktrees section in `AGENTS.md`.
 | `make distclean` | Clean everything; `SHARED=yes` also drops the shared package cache |
 | `make vm` | Boot via serial console |
 | `make vnc` | Boot with VNC on this worktree's port (`-vga virtio`) |
+| `make spice` | Boot with SPICE on this worktree's port |
 | `make ssh` | SSH into the running VM via vsock (mkosi ssh) |
 | `make update` | Update the installed system via `mkosi sysupdate` (host-side) |
 | `make serve` | Serve update artifacts over HTTP for dev OTA |

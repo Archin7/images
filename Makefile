@@ -40,7 +40,7 @@ DIR ?= mkosi.output
 OUTPUT_DIR ?=
 
 .PHONY: help init keys doctor setup rpm build live iso iso-test sysext lint test \
-        vm vnc shell run ssh update summary output stop \
+        vm vnc spice shell run ssh update summary output stop \
         clean clean-setup distclean serve update-key sign-updates \
         publish prerelease sign release install-test burn check test-update test-bootcount
 
@@ -66,6 +66,7 @@ help:
 >   '' \
 >   '  make vm              boot the image with a serial console' \
 >   '  make vnc             boot with VNC on this worktree port' \
+>   '  make spice           boot with SPICE on this worktree port' \
 >   '  make ssh SSH_CMD=..  shell or command over vsock in the running VM' \
 >   '  make shell           interactive shell inside the image' \
 >   '  make run RUN_CMD=..  run a command inside the image' \
@@ -113,6 +114,7 @@ doctor:
 > [ -n "$$profiles" ] || profiles="(none: base only)"
 > printf 'profiles:    %s\n' "$$profiles"
 > printf 'vnc port:    %s\n' "$$(wt_port vnc)"
+> printf 'spice port:  %s\n' "$$(wt_port spice)"
 > printf 'update port: %s\n' "$$(wt_port update)"
 > for c in uv cargo flock ss sfdisk; do
 >     printf '%-12s %s\n' "$$c:" "$$(command -v "$$c" || echo MISSING)"
@@ -247,6 +249,15 @@ vnc: init
 > note "VNC on 127.0.0.1:$$port (viewer: vncviewer 127.0.0.1:$$port)"
 > run_recorded vnc uv run mkosi vm --qemu-args="-vnc 127.0.0.1:$$port -vga virtio"
 
+spice: init
+> @. "$(LIB)"
+> cd_root
+> require_image
+> reset_stale_tpmstate
+> port="$$(wt_port spice)"
+> note "SPICE on 127.0.0.1:$$port (viewer: remote-viewer spice://127.0.0.1:$$port)"
+> run_recorded spice uv run mkosi vm --console=headless --qemu-args="-spice addr=127.0.0.1,port=$$port,disable-ticketing=on -device virtio-vga -device virtio-serial-pci -chardev spicevmc,id=vdagent,name=vdagent -device virtserialport,chardev=vdagent,name=com.redhat.spice.0"
+
 shell: init
 > @. "$(LIB)"
 > cd_root
@@ -265,7 +276,8 @@ ssh: init
 > cd_root
 > pidfile="$$(state_dir)/vm.pid"
 > [ -f "$$pidfile" ] || pidfile="$$(state_dir)/vnc.pid"
-> [ -f "$$pidfile" ] || die "no VM started by this worktree; run make vm or make vnc"
+> [ -f "$$pidfile" ] || pidfile="$$(state_dir)/spice.pid"
+> [ -f "$$pidfile" ] || die "no VM started by this worktree; run make vm, make vnc or make spice"
 > kill -0 "$$(cat "$$pidfile")" 2>/dev/null || die "the recorded VM is not running; run make vm"
 > if [ -n "$(SSH_CMD)" ]; then
 >     uv run mkosi ssh -- sh -c "$(SSH_CMD)"

@@ -55,8 +55,9 @@ doctor` shows the resolved paths, ports and keys.
   an existing build instead of rebuilding.
 - `make install-test` - boot the live image in a two-disk VM (vda=live,
   vdb=empty target) to test `operator-install`.
-- `make vm` / `make vnc` - boot with a serial console, or VNC on this
-  worktree's port (printed on start).
+- `make vm` / `make vnc` / `make spice` - boot with a serial console,
+  VNC or SPICE on this worktree's port (printed on start). SPICE uses
+  `remote-viewer spice://127.0.0.1:<port>`; see `docs/known-issues.md`.
 - `make ssh` - SSH over vsock via `mkosi ssh`. `SSH_CMD=...` runs one remote
   command; metacharacters are evaluated by the remote shell, never the host.
 - `make shell` / `make run RUN_CMD=...` - a shell or one command inside the

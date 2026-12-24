@@ -436,3 +436,29 @@ def test_makefile_run_target_uses_shell_verb() -> None:
     assert "uv run mkosi -f shell -- sh -c" in makefile
     assert "mkosi -f run" not in makefile
     assert 'mkosi_summary "$(PROFILES)"' in makefile
+
+
+def test_makefile_spice_target_mirrors_vnc() -> None:
+    """`make spice` boots headless with SPICE on the worktree port.
+
+    Regression: mkosi runs QEMU from its tools-tree sandbox, whose gui
+    profile ships SDL/OpenGL only, so `-spice` died with "no option
+    group 'spice'". The packages now come from ToolsTreePackages in
+    mkosi.conf; the target must not regress to a display/SDL form.
+    """
+    makefile = (ROOT / "Makefile").read_text()
+    assert "run_recorded spice uv run mkosi vm --console=headless" in makefile
+    assert "-spice addr=127.0.0.1,port=$$port,disable-ticketing=on" in makefile
+    assert "-device virtio-vga" in makefile
+    assert "-device virtio-serial-pci" in makefile
+    assert "-chardev spicevmc,id=vdagent,name=vdagent" in makefile
+    assert "-device virtserialport,chardev=vdagent,name=com.redhat.spice.0" in makefile
+    assert 'wt_port spice' in makefile
+    conf = (ROOT / "mkosi.conf").read_text()
+    for pkg in (
+        "qemu-ui-spice-core",
+        "qemu-ui-spice-app",
+        "qemu-char-spice",
+        "qemu-audio-spice",
+    ):
+        assert f"ToolsTreePackages=" in conf and pkg in conf
