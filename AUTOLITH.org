@@ -55,3 +55,26 @@ is shared (package cache) and that the tools tree is left to mkosi.
 The same applies to a make target a branch adds: run the target, not only the
 command behind it. A stray `> check: lint test` recipe line made `make test`
 exit 127 after all 55 tests had passed, because nothing had run the target.
+
+** Never poll async tasks or jobs
+
+Problem: polling `job.get`, `job.list`, `job.continuity`,
+`channel:current` / child channels, or shell logs in a loop to wait
+for a child or detached shell job wastes turns and tokens. Async
+completion previews and child-idle lifecycle messages already wake
+the owning agent when results are ready.
+
+Behaviour: never poll. Launch long work async, continue
+independent work or end the turn, and act on the completion
+preview / lifecycle message when it arrives. Read a specific
+`job.get` / channel record only once when the preview is
+insufficient, the user explicitly asks for status, or a
+resume-time continuity classification is needed. One check is
+inspection; repeated checks to wait are polling.
+
+Scope: parent handling of children and detached shell/Lisp jobs
+in this workspace. Task briefs should tell children to report
+back once, not to expect polling.
+
+Removal: unnecessary while async job/child completion wakeups
+work; revisit only if wakeups stop firing.
