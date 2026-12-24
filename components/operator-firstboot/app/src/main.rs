@@ -111,7 +111,7 @@ fn print_recovery_key() {
             Ok(key) => {
                 println!(
                     "\nA recovery key was enrolled for {part}.\n\
-                     Store it safely: it unlocks that volume if the TPM fails.\n\
+                     Store it safely, away from this machine.\n\
                      {key}\n"
                 );
             }

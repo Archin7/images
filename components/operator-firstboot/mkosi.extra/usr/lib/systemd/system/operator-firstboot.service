@@ -14,6 +14,12 @@ After=systemd-homed.service
 After=systemd-tmpfiles-setup.service
 # Block login until the admin user exists.
 Before=systemd-user-sessions.service
+# Hold first-boot completion until this unit finishes: without the
+# ordering below, an interrupted first boot (power loss, kill) is
+# marked complete at the end of the startup phase and this unit is
+# condition-skipped on the next boot, leaving a machine with no user.
+Wants=first-boot-complete.target
+Before=first-boot-complete.target
 
 [Service]
 Type=oneshot
@@ -31,6 +37,7 @@ ImportCredential=firstboot.username
 ImportCredential=passwd.hashed-password.*
 ImportCredential=passwd.plaintext-password.*
 ImportCredential=ssh.authorized_keys.*
+ImportCredential=operator.disk-passphrase
 
 [Install]
 WantedBy=sysinit.target

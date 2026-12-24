@@ -3,11 +3,17 @@
 //! Recovery-key enrollment for the first-boot wizard.
 //!
 //! On first boot the Operator volumes are LUKS (created by systemd-repart) and
-//! already unlocked by the TPM, so we can enroll a human recovery key on each:
-//! ask systemd-cryptenroll to generate one and add it as a new keyslot.
+//! already unlocked, so we can enroll a human recovery key on each: ask
+//! systemd-cryptenroll to generate one and add it as a new keyslot.
 //! `systemd-cryptenroll --recovery-key` prints the freshly generated key to
 //! stdout; we capture it and render key + QR inside the wizard so the user
 //! can actually see and store it.
+//!
+//! Unlocking the volume for enrollment follows how the initrd unlocked it:
+//! through the TPM2 device when one is present, otherwise with the disk
+//! passphrase -- from the `operator.disk-passphrase` credential when
+//! provisioned, or by asking the user. On a passphrase-created volume the
+//! recovery key is a second way in if that passphrase is forgotten.
 //!
 //! Swap needs one as much as root does: `operator-pcrlock-enroll` removes the
 //! value-based repart token from every Operator volume once the pcrlock token
@@ -15,8 +21,11 @@
 //! keyslot, because a broken pcrlock policy would then leave the volume with no
 //! way in at all.
 
-use std::io;
-use std::path::Path;
+use std::env;
+use std::fs;
+use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// The LUKS volumes systemd-repart creates, in the order keys are shown.
@@ -74,17 +83,83 @@ pub fn missing() -> Vec<&'static str> {
         .collect()
 }
 
+/// Is a TPM2 device present? Mirrors the initrd passphrase script's check.
+pub fn has_tpm_device() -> bool {
+    Path::new("/dev/tpmrm0").exists() || Path::new("/dev/tpm0").exists()
+}
+
+fn write_keyfile(passphrase: &str) -> io::Result<PathBuf> {
+    let path = env::temp_dir().join(format!(".operator-disk-passphrase-{}", std::process::id()));
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&path)?;
+    f.write_all(passphrase.as_bytes())?;
+    Ok(path)
+}
+
+/// Keyfile to unlock a passphrase-created volume with: the
+/// `operator.disk-passphrase` credential when one was supplied, otherwise
+/// the passphrase the user types when asked. Only called when no TPM2
+/// device is present; the caller removes a returned temp file.
+fn passphrase_keyfile(part: &str) -> io::Result<PathBuf> {
+    if let Some(dir) = env::var_os("CREDENTIALS_DIRECTORY") {
+        let cred = PathBuf::from(dir).join("operator.disk-passphrase");
+        if cred.is_file() {
+            let pw = fs::read_to_string(&cred)?;
+            let pw = pw.trim_end_matches(['\r', '\n']);
+            if !pw.is_empty() {
+                return write_keyfile(pw);
+            }
+        }
+    }
+    let out = Command::new("systemd-ask-password")
+        .arg("--echo=no")
+        .arg("--timeout=0")
+        .arg("-n")
+        .arg(format!("Disk encryption passphrase for {part}:"))
+        .stdin(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .stdout(Stdio::piped())
+        .output()?;
+    if !out.status.success() {
+        return Err(io::Error::other(format!(
+            "asking for the disk passphrase for {part} was cancelled"
+        )));
+    }
+    let pw = String::from_utf8_lossy(&out.stdout);
+    let pw = pw.trim_end_matches(['\r', '\n']);
+    if pw.is_empty() {
+        return Err(io::Error::other(format!(
+            "empty disk passphrase for {part}"
+        )));
+    }
+    write_keyfile(pw)
+}
+
 /// Enroll a fresh recovery key on one volume and return the key as printed by
-/// the tool. Unlocks the volume through the TPM (the same mechanism the initrd
-/// used to unlock it), so no password is prompted.
+/// the tool. Unlocks the volume the way the initrd did -- through the TPM
+/// when present, with the disk passphrase otherwise -- so no password
+/// prompt appears on TPM machines.
 pub fn enroll(part: &str) -> io::Result<String> {
     let dev = device(part);
-    let out = Command::new("systemd-cryptenroll")
-        .arg(&dev)
-        .arg("--unlock-tpm2-device=auto")
-        .arg("--recovery-key")
-        .stdin(Stdio::null())
-        .output()?;
+    let mut cmd = Command::new("systemd-cryptenroll");
+    cmd.arg(&dev);
+    let mut keyfile: Option<PathBuf> = None;
+    if has_tpm_device() {
+        cmd.arg("--unlock-tpm2-device=auto");
+    } else {
+        let kf = passphrase_keyfile(part)?;
+        cmd.arg(format!("--unlock-key-file={}", kf.display()));
+        keyfile = Some(kf);
+    }
+    cmd.arg("--recovery-key").stdin(Stdio::null());
+    let out = cmd.output()?;
+    if let Some(kf) = &keyfile {
+        let _ = fs::remove_file(kf);
+    }
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return Err(io::Error::other(format!(

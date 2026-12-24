@@ -49,6 +49,21 @@ impl Term {
         execute!(stdout, Show, Clear(ClearType::All), MoveTo(0, 0))?;
         disable_raw_mode()
     }
+
+    /// Drop raw mode (and restore the cursor) so a child process such as
+    /// `systemd-ask-password` can prompt in cooked mode. Pair with
+    /// [`Term::resume_raw`].
+    fn suspend_raw() -> io::Result<()> {
+        let mut stdout = io::stdout();
+        execute!(stdout, Show)?;
+        disable_raw_mode()
+    }
+
+    fn resume_raw() -> io::Result<()> {
+        enable_raw_mode()?;
+        let mut stdout = io::stdout();
+        execute!(stdout, Hide, Clear(ClearType::All), MoveTo(0, 0))
+    }
 }
 
 impl Drop for Term {
@@ -319,6 +334,9 @@ impl Wizard<'_> {
             // retry picks up where this attempt stopped instead of enrolling
             // a second key on a volume that already has one.
             let mut failure = None;
+            // A passphrase-created volume prompts via systemd-ask-password
+            // on the TTY; drop raw mode so it can prompt in cooked mode.
+            Term::suspend_raw()?;
             for part in recovery::missing() {
                 match recovery::enroll(part) {
                     Ok(key) => self.recovery.push((part.to_string(), key)),
@@ -328,15 +346,21 @@ impl Wizard<'_> {
                     }
                 }
             }
+            Term::resume_raw()?;
             match failure {
                 None => break,
                 Some(e) => {
+                    let why = if recovery::has_tpm_device() {
+                        "unrecoverable if the TPM ever fails."
+                    } else {
+                        "unrecoverable if you forget the disk passphrase."
+                    };
                     self.status_dialog(
                         "Recovery key",
                         &format!(
                             "Enrollment failed for {e}\n\
                              The recovery key is required: without it the volume is\n\
-                             unrecoverable if the TPM ever fails.\n\
+                             {why}\n\
                              Press Enter to try again.",
                         ),
                     )?;
@@ -414,12 +438,16 @@ impl Wizard<'_> {
                     key_line2.clone().white().bold(),
                     key_line2.len(),
                 )?;
+                let caption = if recovery::has_tpm_device() {
+                    "Store this key somewhere safe — it unlocks your disk if the TPM fails"
+                } else {
+                    "Store this key somewhere safe — it unlocks your disk if you forget the passphrase"
+                };
                 put_center(
                     rows.saturating_div(2).saturating_add(2),
                     cols,
-                    "Store this key somewhere safe — it unlocks your disk if the TPM fails"
-                        .dark_grey(),
-                    "Store this key somewhere safe — it unlocks your disk if the TPM fails".len(),
+                    caption.dark_grey(),
+                    caption.len(),
                 )?;
             }
 
