@@ -29,6 +29,14 @@ die() {
     exit 1
 }
 
+# No TPM2 device (volumes created with a passphrase instead): nothing to
+# bind and no value token to drop. Exit quietly without writing the marker,
+# so a machine that gains a TPM later still enrolls normally.
+if [ ! -e /dev/tpmrm0 ] && [ ! -e /dev/tpm0 ]; then
+    note "No TPM2 device present; skipping pcrlock enrollment."
+    exit 0
+fi
+
 # token_rows DEV: one flattened row per LUKS token,
 #   id <TAB> type <TAB> keyslot <TAB> pcrlock(yes/no) <TAB> recovery(yes/no)
 #

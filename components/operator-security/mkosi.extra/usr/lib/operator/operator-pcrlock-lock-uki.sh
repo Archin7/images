@@ -16,6 +16,12 @@
 # authorised by the policy.
 set -euo pipefail
 
+# No TPM2 device: there is no pcrlock policy to describe UKIs for.
+if [ ! -e /dev/tpmrm0 ] && [ ! -e /dev/tpm0 ]; then
+    echo "No TPM2 device present; skipping UKI description for pcrlock."
+    exit 0
+fi
+
 PCRLOCK="/usr/lib/systemd/systemd-pcrlock"
 ESP_UKI="/boot/EFI/Linux"
 DEST="/var/lib/pcrlock.d/650-uki.pcrlock.d"
