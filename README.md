@@ -3,8 +3,9 @@
 Operator is a pragmatic, high-stability Linux® based operating system.
 
 Operator is a desktop operating system. The default desktop is a **Hyprland**
-session (see the Hyprland section below). It is designed to be infinitely
-hackable while retaining all security and stability guarantees.
+session running the **Noctalia** desktop shell (see the section below). It is
+designed to be infinitely hackable while retaining all security and stability
+guarantees.
 
 Like systems such as MacOS or Android, there is a meaningful difference between
 system software and application software due to the system being distributed as
@@ -78,14 +79,16 @@ automatically on first boot. If your firmware is not in setup mode, enroll the
 certificate manually (`mokutil --import`, or your firmware's key-management
 UI).
 
-### Hyprland (default desktop)
+### Hyprland + Noctalia (default desktop)
 
-> Hyprland is Operator's default desktop and the profile new desktop work
-> lands on. See `docs/shell.md`.
+> Hyprland with Noctalia is Operator's default desktop and the profile new
+> desktop work lands on. See `docs/shell.md`.
 
 The `shell` profile (enable `desktop,shell`) provides greetd + tuigreet and a
-Hyprland session. Hyprland is not packaged by Fedora 44/45, so it is pulled
-from a third-party COPR at build time — read `docs/shell.md` before building.
+Hyprland session with Noctalia as the desktop shell. Noctalia comes from
+Fedora's repositories. Hyprland is not packaged by Fedora 44/45, so it is
+pulled from a third-party COPR at build time. Read `docs/shell.md` before
+building.
 
 All desktop-family profiles (desktop, shell) create **systemd-homed** users
 with per-user LUKS-encrypted homes on a dedicated home partition. First boot
@@ -101,7 +104,7 @@ See `docs/` for more: [architecture](docs/architecture.md),
 [boot counting](docs/boot-counting.md),
 [OTA updates](docs/ota-updates.md), [update server](docs/update-server.md),
 [testing](docs/testing-strategy.md),
-[Hyprland shell](docs/shell.md),
+[Hyprland/Noctalia shell](docs/shell.md),
 [release pinning](docs/rawhide.md), [releases](docs/releases.md).
 
 ## Dependencies

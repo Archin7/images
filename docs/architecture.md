@@ -6,7 +6,7 @@ Operator is a Fedora 45 image built with
 [mkosi](https://github.com/systemd/mkosi). It produces a bootable disk
 image with dm-verity signed `/usr`, LUKS-encrypted swap, a dedicated
 systemd-homed home partition on desktop-family profiles, and a default
-Hyprland desktop.
+Hyprland desktop running Noctalia.
 
 ## Build system
 
@@ -73,9 +73,10 @@ leaving a half-moved directory with the link inside it.
   (mesa), pipewire/bluez/portal plumbing, NetworkManager, the Flathub
   remote, and the `operator-desktop` component (home partition +
   systemd-homed). The `shell` profile builds on top of this one. |
-| `shell` | Hyprland session — **the default desktop** (greetd + tuigreet,
-  no full DE), layered on `desktop`. Hyprland comes from a third-party COPR
-  wired into the build sandbox only — see docs/shell.md. |
+| `shell` | Hyprland session with Noctalia: **the default desktop** (greetd +
+  tuigreet, no full DE), layered on `desktop`. Noctalia comes from Fedora;
+  Hyprland comes from a third-party COPR wired into the build sandbox only,
+  see docs/shell.md. |
 | `devel` | Dev builds: points the baked-in OTA transfers at the local dev
   update server instead of the production one. |
 | `debug` | Boots with an extra debug UKI profile: debug log level, journal
@@ -122,10 +123,10 @@ always-on components; profile components are included by the profile's
   policy, and first-boot activation of the default Flatpak apps (the
   offline Epiphany bundles baked in by the postinst and cached on the
   build host by upstream commit, so an unchanged Flathub is cheap).
-- `operator-shell` — the default Hyprland session: the greetd/tuigreet
-  config, the homed-aware PAM service, the greeter preset, and the
-  `/etc/skel` Hyprland/waybar defaults. It carries no Rust crate — the
-  session is entirely packaged.
+- `operator-shell`: the default Hyprland + Noctalia session. It ships the
+  greetd/tuigreet config, the homed-aware PAM service, the greeter preset, and
+  the `/etc/skel` Hyprland config that autostarts Noctalia. It carries no
+  Rust crate; the session is entirely packaged.
 - `operator-sysupdate` — the production OTA config (sysupdate transfers
   pointing at the production update server).
 
