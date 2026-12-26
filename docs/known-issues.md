@@ -42,6 +42,20 @@ new service needing config in `/etc` must be added there too (see
 compositors need DRM/KMS with a GPU device; it works because virtio-gpu
 exposes a DRM device. If it doesn't, check kernel modules and QEMU GPU args.
 
+## `make vnc` shows the first-boot TUI but ignores the keyboard
+
+**Symptom**: `make vnc` prints the `operator-firstboot` TUI on the serial
+console, but typing does nothing, so the wizard cannot be completed.
+
+**Root cause**: `run_recorded` starts the VM as `setsid "$@" &`. In a
+non-interactive shell (every make recipe) bash redirects stdin of an
+asynchronous command from `/dev/null`. QEMU's stdio chardev then gets EOF
+for input; its output still reaches the terminal and VNC keeps showing
+Plymouth.
+
+**Fix**: `run_recorded` now passes the caller's stdin through explicitly
+with `0<&0`. The TUI accepts keyboard input again; VNC is unchanged.
+
 ## SPICE fails with "no option group 'spice'" on `make spice`
 
 **Symptom**: QEMU exits before boot with that error in mkosi's

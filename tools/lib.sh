@@ -540,7 +540,10 @@ run_recorded() {
     shift
     local f pid
     f="$(state_dir)/$name.pid"
-    setsid "$@" &
+    # A background command in a non-interactive shell (the make recipe) gets
+    # stdin from /dev/null; keep the caller's stdin so the VM's serial console
+    # can read keyboard input.
+    setsid "$@" 0<&0 &
     pid=$!
     printf '%s\n' "$pid" >"$f"
     # Ctrl-C has to take the group down too: the VM is in its own session and
