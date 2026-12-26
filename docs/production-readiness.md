@@ -139,11 +139,14 @@
   under `/var/lib/systemd/coredump` on the factory-reset root
   partition, capped in `coredump.conf.d/10-operator.conf`. No remote
   upload and no network service is involved.
-- Kernel audit is on (`audit=1` on the baked cmdline): systemd-journald
-  is the collector (the mkosi preset disables `auditd` for that reason)
-  and records land in the persistent journal. No `auditd` daemon, audit
-  rules or audit userspace tools ship, so there is no rule-defined
-  syscall/file watching and no separate `/var/log/audit` trail.
+- Kernel audit is on (`audit=1 audit_backlog_limit=8192` on the baked
+  cmdline): systemd-journald is the collector (the mkosi preset disables
+  `auditd` for that reason) and records land in the persistent journal.
+  The raised backlog absorbs the early-boot burst before journald binds
+  the audit netlink socket, which otherwise floods
+  `kauditd hold queue overflow`. No `auditd` daemon, audit rules or audit
+  userspace tools ship, so there is no rule-defined syscall/file watching
+  and no separate `/var/log/audit` trail.
 - No health endpoints: systemd-journal-gatewayd not enabled
   (deliberately not: it would expose the journal over the network)
 - No metrics: no node_exporter or equivalent
