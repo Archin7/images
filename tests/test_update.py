@@ -940,8 +940,7 @@ def _cmdline_section(data: bytearray) -> tuple[int, int]:
 
 def _mutate_kernel_argument(source: Path, target: Path) -> None:
     """Copy a UKI and change one kernel argument so its PCR 11 value moves.
-
-    The command line is measured into PCR 11, so the copy boots (`audit=1` is a
+    The command line is measured into PCR 11, so the copy boots (`audit=0` is a
     valid argument) while no description of the original can authorise it.
     Deleting the description and rewriting the policy is not an option: the
     policy's NV index refuses a rewrite once the boot has advanced PCR 11 (see
@@ -950,8 +949,8 @@ def _mutate_kernel_argument(source: Path, target: Path) -> None:
     data = bytearray(source.read_bytes())
     offset, size = _cmdline_section(data)
     line = bytes(data[offset : offset + size]).split(b"\0", 1)[0]
-    assert b"audit=0" in line, f"no audit=0 to change in the UKI cmdline: {line!r}"
-    changed = line.replace(b"audit=0", b"audit=1", 1)
+    assert b"audit=1" in line, f"no audit=1 to change in the UKI cmdline: {line!r}"
+    changed = line.replace(b"audit=1", b"audit=0", 1)
     data[offset : offset + size] = changed + bytes(size - len(changed))
     target.write_bytes(data)
 
