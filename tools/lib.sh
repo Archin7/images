@@ -475,13 +475,20 @@ local_profiles() {
 
 # The devel profile points the OTA transfers at the host's dev server. The
 # port is per worktree, so the transfer files are generated from tracked
-# templates instead of hardcoding one.
+# templates instead of hardcoding one. It also stages the build's signing
+# cert (mkosi.crt) into the devel tree, so only devel images carry it at
+# /usr/lib/operator/mkosi.crt; production images ship no signing cert.
+# Any stale copy at the old always-on path is dropped first, so it cannot
+# leak into a production build.
 gen_devel_profile() {
     local profiles="$1" port templates out f
+    rm -f components/operator-core/mkosi.extra/usr/lib/operator/mkosi.crt
     case ",$profiles," in
     *,devel,*) ;;
     *) return 0 ;;
     esac
+    [ -f mkosi.crt ] || die "mkosi.crt missing; run 'make keys'"
+    install -Dm0644 mkosi.crt mkosi.profiles/devel/mkosi.extra/usr/lib/operator/mkosi.crt
     port="$(wt_port update)"
     templates="$PWD/mkosi.profiles/devel/templates"
     out="$PWD/mkosi.profiles/devel/mkosi.extra/usr/lib/sysupdate.d"
@@ -524,11 +531,6 @@ mkosi_summary() {
     fi
     [ -n "${OPERATOR_UNSIGNED:-}" ] && args+=("--profile=unsigned")
     uv run mkosi "${args[@]}" summary
-}
-
-ship_cert() {
-    [ -f mkosi.crt ] || die "mkosi.crt missing; run 'make keys'"
-    install -Dm0644 mkosi.crt components/operator-core/mkosi.extra/usr/lib/operator/mkosi.crt
 }
 
 # run_recorded NAME CMD...: run a long-lived command (a VM) in its own

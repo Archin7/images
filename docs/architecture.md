@@ -78,7 +78,9 @@ leaving a half-moved directory with the link inside it.
   Hyprland comes from a third-party COPR wired into the build sandbox only,
   see docs/shell.md. |
 | `devel` | Dev builds: points the baked-in OTA transfers at the local dev
-  update server instead of the production one. |
+  update server instead of the production one, and stages the build
+  signing cert in the image at `/usr/lib/operator/mkosi.crt`
+  (production images ship no signing cert). |
 | `debug` | Boots with an extra debug UKI profile: debug log level, journal
   forwarded to the console, and the debug-shell knobs. It is deliberately a
   profile of its own: a second `.profile` section makes the UKI impossible

@@ -162,7 +162,6 @@ build: init setup
 > cd_root
 > require_submodules
 > lock_build
-> ship_cert
 > note "building image (profiles: $(if $(PROFILES),$(PROFILES),from mkosi.local.conf))"
 > mkosi_build "$(PROFILES)" $(if $(OUTPUT_DIR),--output-directory="$(OUTPUT_DIR)")
 
@@ -313,6 +312,8 @@ clean-setup:
 > cd_root
 > rm -f components/operator-core/mkosi.extra/usr/lib/operator/operator-provision
 > rm -f components/operator-firstboot/mkosi.extra/usr/lib/operator/operator-firstboot
+> rm -f components/operator-core/mkosi.extra/usr/lib/operator/mkosi.crt \
+>     mkosi.profiles/devel/mkosi.extra/usr/lib/operator/mkosi.crt
 
 clean: clean-setup
 > @. "$(LIB)"

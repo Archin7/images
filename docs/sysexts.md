@@ -129,8 +129,9 @@ merged/unmerged state; `unmerge` pulls extensions off.
 
 ## Signing and verification
 
-Extension images can be **signed**, and Operator already ships everything
-needed to trust them.
+Extension images can be **signed**, but production images ship no trust
+anchor with them: a signed extension verifies only against a certificate
+placed in the trust store below.
 
 ### The trust store
 
@@ -139,9 +140,10 @@ userspace against **every** `.crt` certificate found in the `verity.d`
 search path: `/etc/verity.d/`, `/run/verity.d/`,
 `/usr/local/lib/verity.d/`, `/usr/lib/verity.d/`.
 
-The image ships the Operator Secure Boot signing certificate at
-`/usr/lib/operator/mkosi.crt`, but **not** in any `verity.d/` directory —
-out of the box, only extensions you signed yourself (after `extctl keygen`,
+The production image ships no signing certificate. A `devel` build stages
+the build's Secure Boot signing cert at `/usr/lib/operator/mkosi.crt`, but
+**not** in any `verity.d/` directory — so it is not trusted automatically.
+Out of the box, only extensions you signed yourself (after `extctl keygen`,
 below) verify against a trusted cert. Signing is **not** limited to one
 key: any certificate placed in the store is equally trusted. This is how
 developers bring their own signing keys:

@@ -30,6 +30,7 @@ mkosi.profiles/live/mkosi.extra/usr/install/operator.raw
 mkosi.profiles/live/mkosi.extra/usr/install/operator.raw.sha256
 .state/
 mkosi.profiles/devel/mkosi.extra/usr/lib/sysupdate.d/
+mkosi.profiles/devel/mkosi.extra/usr/lib/operator/mkosi.crt
 mkosi.key.aside-*
 mkosi.crt.aside-*
 mkosi.pcr.key.aside-*

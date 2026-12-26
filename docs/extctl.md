@@ -134,10 +134,12 @@ status)", check `systemd-sysext status` for the kernel-level reason.
 Verification uses the same `verity.d` search path systemd uses: `/etc`,
 `/run`, `/usr/local/lib`, `/usr/lib` under `verity.d/`. A certificate is
 trusted the moment it is placed in any of those directories. `keygen` puts
-yours in `/etc/verity.d/`. The base Operator image ships its Secure Boot
-signing cert at `/usr/lib/operator/mkosi.crt` but no cert in any
-`verity.d/` directory — run `extctl keygen` (or drop your own cert into
-one of those directories) before installing signed extensions.
+yours in `/etc/verity.d/`. Production images ship no signing certificate
+at all: run `extctl keygen` (or drop your own cert into one of those
+directories) before installing signed extensions. A `devel` build
+also stages the build's Secure Boot signing cert at
+`/usr/lib/operator/mkosi.crt`, but outside any `verity.d/` directory, so
+it is not trusted automatically.
 
 Unsigned extensions are accepted (no authenticity check), matching systemd's
 behavior. If sidecars are present, all three must be present together and
