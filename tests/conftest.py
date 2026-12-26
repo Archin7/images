@@ -69,9 +69,19 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     if config.getoption("--skip-image"):
         for item in items:
-            if "image" in item.keywords or "update" in item.keywords or "bootcount" in item.keywords:
+            if "image" in item.keywords or "update" in item.keywords or "bootcount" in item.keywords or "notpm" in item.keywords:
                 item.add_marker(
                     pytest.mark.skip(reason="VM-backed tests skipped with --skip-image")
+                )
+    elif os.environ.get("OPERATOR_TEST_NO_TPM") != "1":
+        # The no-TPM flow needs several extra boots; keep it out of the
+        # default suite and run it only via `make test-no-tpm`, which sets
+        # the gate. The pure helper tests in that file are unmarked and
+        # still run.
+        for item in items:
+            if "notpm" in item.keywords:
+                item.add_marker(
+                    pytest.mark.skip(reason="runs only via `make test-no-tpm`")
                 )
     config.stash[UPDATE_SELECTED] = not config.getoption("--skip-image") and any(
         "update" in item.keywords and item.get_closest_marker("skip") is None

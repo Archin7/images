@@ -111,7 +111,7 @@ done:
 • no-TPM: machines without a TPM2 device now choose one disk
   passphrase in the initrd before repart creates root/swap with it;
   wizard recovery keys unlock with that passphrase, pcrlock skips
-  quietly [verified in VM with --tpm=no; TPM smoke tests green]
+  quietly [verified in VM with --tpm=no; covered by `make test-no-tpm`]
 • live: operator-install verifies the baked payload against a sha256
   recorded by build-live before flashing [verified end-to-end in the
   two-disk VM: the flashed target matches the payload byte-for-byte]

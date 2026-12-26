@@ -72,7 +72,9 @@ applies, since there is no value token. Verified in the VM with
 `--tpm=no`: prompt repeat/mismatch handling, reboot during the prompt,
 passphrase and recovery-key unlocks of root and swap, the factory
 reset returning to the prompt, and a fully credentialed boot with no
-passphrase prompt on creation or on reboot.
+passphrase prompt on creation or on reboot. `make test-no-tpm` drives
+that flow end to end; `make vm-no-tpm` boots the same fallback
+interactively for manual probing.
 
 The `/usr` update slot (version B) is pre-declared in the same repart tree
 but left empty; `systemd-sysupdate` fills it on the first update.

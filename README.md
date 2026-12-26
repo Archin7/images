@@ -137,6 +137,8 @@ Worktrees section in `AGENTS.md`.
 | `make iso-test` | Boot the live ISO from a virtual CD-ROM drive (OVMF) |
 | `make distclean` | Clean everything; `SHARED=yes` also drops the shared package cache |
 | `make vm` | Boot via serial console |
+| `make vm-no-tpm` | Boot with no TPM (passphrase first boot) |
+| `make test-no-tpm` | End-to-end no-TPM passphrase test (needs build) |
 | `make vnc` | Boot with VNC on this worktree's port (`-vga virtio`) |
 | `make spice` | Boot with SPICE on this worktree's port |
 | `make ssh` | SSH into the running VM via vsock (mkosi ssh) |

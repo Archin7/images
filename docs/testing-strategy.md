@@ -232,6 +232,17 @@ scaffolding (tries=3, no `default` line) is also asserted by
 `test_boot_counting_configuration` in the image smoke suite. See
 docs/boot-counting.md.
 
+### No TPM (end-to-end in the VM)
+
+`tests/test_no_tpm.py` (`make test-no-tpm`) boots the built image with
+no TPM device and drives the passphrase first-boot flow over the serial
+console: creation prompts (including past the root-device timeout and
+a mismatched pair), recovery-key enrolment, passphrase and
+recovery-key unlocks on reboot, the factory-reset return to the
+prompt, and a fully credentialed boot with no prompt. `make vm-no-tpm`
+boots the same fallback interactively. Both are opt-in: the suite skips
+the VM-backed tests unless `make test-no-tpm` sets the gate.
+
 ### Postinst chroot — planned, not automated
 
 Build-time assertions on the produced tree (no obsolete PAM modules in any

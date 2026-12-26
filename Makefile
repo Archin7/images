@@ -40,9 +40,9 @@ DIR ?= mkosi.output
 OUTPUT_DIR ?=
 
 .PHONY: help init keys doctor setup rpm build live iso iso-test sysext lint test \
-        vm vnc spice shell run ssh update summary output stop \
+         vm vm-no-tpm vnc spice shell run ssh update summary output stop \
         clean clean-setup distclean serve update-key sign-updates \
-        publish prerelease sign release install-test burn check test-update test-bootcount
+         publish prerelease sign release install-test burn check test-update test-bootcount test-no-tpm
 
 help:
 > @printf '%s\n' \
@@ -63,8 +63,10 @@ help:
 >   '  make test            image smoke tests + OTA upgrade (needs a build)' \
 >   '  make test-update     end-to-end OTA upgrade only (boots, builds v2, upgrades)' \
 >   '  make test-bootcount  end-to-end systemd-boot boot counting only (needs a build)' \
+>   '  make test-no-tpm     no-TPM passphrase first-boot flow only (needs a build)' \
 >   '' \
 >   '  make vm              boot the image with a serial console' \
+>   '  make vm-no-tpm       boot with no TPM device (passphrase first boot)' \
 >   '  make vnc             boot with VNC on this worktree port' \
 >   '  make spice           boot with SPICE on this worktree port' \
 >   '  make ssh SSH_CMD=..  shell or command over vsock in the running VM' \
@@ -231,6 +233,12 @@ test-bootcount: init
 > note "Boot-counting test: boots the built image through systemd-boot repeatedly"
 > OPERATOR_BOOTCOUNT_IMAGE_DIR="$(if $(OUTPUT_DIR),$(OUTPUT_DIR),$(ROOT)/mkosi.output)" uv run pytest tests/test_boot_counting.py
 
+test-no-tpm: init
+> @. "$(LIB)"
+> cd_root
+> require_image "$(if $(OUTPUT_DIR),$(OUTPUT_DIR),mkosi.output)"
+> note "No-TPM test: boots the built image with --tpm=no through the passphrase first-boot flow"
+> OPERATOR_TEST_NO_TPM=1 OPERATOR_NOTPM_IMAGE_DIR="$(if $(OUTPUT_DIR),$(OUTPUT_DIR),$(ROOT)/mkosi.output)" uv run pytest tests/test_no_tpm.py
 # The pre-merge ritual: what has to pass before a branch is called done.
 check: lint test
 vm: init
@@ -240,6 +248,12 @@ vm: init
 > reset_stale_tpmstate
 > run_recorded vm uv run mkosi vm
 
+vm-no-tpm: init
+> @. "$(LIB)"
+> cd_root
+> require_image
+> note "booting with no TPM device: first boot asks for a disk encryption passphrase"
+> run_recorded vm-no-tpm uv run mkosi vm --tpm=no
 vnc: init
 > @. "$(LIB)"
 > cd_root
@@ -277,8 +291,9 @@ ssh: init
 > pidfile="$$(state_dir)/vm.pid"
 > [ -f "$$pidfile" ] || pidfile="$$(state_dir)/vnc.pid"
 > [ -f "$$pidfile" ] || pidfile="$$(state_dir)/spice.pid"
-> [ -f "$$pidfile" ] || die "no VM started by this worktree; run make vm, make vnc or make spice"
-> kill -0 "$$(cat "$$pidfile")" 2>/dev/null || die "the recorded VM is not running; run make vm"
+> [ -f "$$pidfile" ] || pidfile="$$(state_dir)/vm-no-tpm.pid"
+> [ -f "$$pidfile" ] || die "no VM started by this worktree; run make vm, make vnc, make spice or make vm-no-tpm"
+> kill -0 "$$(cat "$$pidfile")" 2>/dev/null || die "the recorded VM is not running; run make vm (or vnc/spice/vm-no-tpm)"
 > if [ -n "$(SSH_CMD)" ]; then
 >     uv run mkosi ssh -- sh -c "$(SSH_CMD)"
 > else
@@ -323,10 +338,11 @@ clean: clean-setup
 > #   .test-target-*.raw    VM target disk, 40G sparse (tools/install-test)
 > #   live payload          a whole production image staged in the profile tree
 > #   sysexts/mkosi.output  sysext build trees and images
+> #   .state/no-tpm-test    staged no-TPM test disks (tests/test_no_tpm.py)
 > rm -f .test-target-*.raw
 > rm -f mkosi.profiles/live/mkosi.extra/usr/install/operator.raw \
 >     mkosi.profiles/live/mkosi.extra/usr/install/operator.raw.sha256
-> rm -rf sysexts/mkosi.output mkosi.output/*.tpmstate mkosi.packages
+> rm -rf sysexts/mkosi.output mkosi.output/*.tpmstate mkosi.packages .state/no-tpm-test
 > if submodule_ok vendor/mkosi; then
 >     uv run mkosi -f clean
 > else

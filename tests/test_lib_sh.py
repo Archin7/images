@@ -462,3 +462,20 @@ def test_makefile_spice_target_mirrors_vnc() -> None:
         "qemu-audio-spice",
     ):
         assert f"ToolsTreePackages=" in conf and pkg in conf
+
+
+def test_makefile_no_tpm_targets() -> None:
+    """`make vm-no-tpm` / `make test-no-tpm` must stay wired to --tpm=no.
+
+    Regression: the no-TPM flow is opt-in. The manual target records
+    itself as vm-no-tpm for ssh/stop, and the test target sets the
+    conftest gate so the VM-backed tests run only on request.
+    """
+    makefile = (ROOT / "Makefile").read_text()
+    assert "run_recorded vm-no-tpm uv run mkosi vm --tpm=no" in makefile
+    assert "OPERATOR_TEST_NO_TPM=1" in makefile
+    assert "OPERATOR_NOTPM_IMAGE_DIR=" in makefile
+    assert "tests/test_no_tpm.py" in makefile
+    assert 'pidfile="$$(state_dir)/vm-no-tpm.pid"' in makefile
+    assert ".state/no-tpm-test" in makefile
+    assert "OPERATOR_TEST_NO_TPM" in (ROOT / "tests" / "conftest.py").read_text()

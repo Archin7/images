@@ -58,6 +58,8 @@ doctor` shows the resolved paths, ports and keys.
 - `make vm` / `make vnc` / `make spice` - boot with a serial console,
   VNC or SPICE on this worktree's port (printed on start). SPICE uses
   `remote-viewer spice://127.0.0.1:<port>`; see `docs/known-issues.md`.
+  `make vm-no-tpm` boots with no TPM device, so first boot runs the
+  passphrase flow; `make test-no-tpm` drives that flow end to end.
 - `make ssh` - SSH over vsock via `mkosi ssh`. `SSH_CMD=...` runs one remote
   command; metacharacters are evaluated by the remote shell, never the host.
 - `make shell` / `make run RUN_CMD=...` - a shell or one command inside the
