@@ -243,6 +243,13 @@ prompt, and a fully credentialed boot with no prompt. `make vm-no-tpm`
 boots the same fallback interactively. Both are opt-in: the suite skips
 the VM-backed tests unless `make test-no-tpm` sets the gate.
 
+On desktop-family images the admin is a systemd-homed user, and its
+area is inactive after creation and after every reboot until a local
+password login activates it. SSH key auth cannot read an inactive
+area, so the harness performs that first console login (the same
+activation a real first local login does) before asserting key SSH;
+the SSH check itself is unchanged.
+
 ### Postinst chroot — planned, not automated
 
 Build-time assertions on the produced tree (no obsolete PAM modules in any

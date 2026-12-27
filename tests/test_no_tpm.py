@@ -309,20 +309,62 @@ class NoTpmVM:
             env=CHILD_ENV, timeout=timeout,
         )
 
+    def activate_home_on_console(self) -> None:
+        # On desktop-family images the admin is a systemd-homed user. Its
+        # area is inactive after creation and after every reboot, and sshd
+        # cannot read ~/.ssh/authorized_keys from an inactive area: key
+        # auth fails with PAM bad_ident ("Permission denied") even though
+        # the key is installed correctly. A local password login is what
+        # activates the area (pam_systemd_home), so do that first login on
+        # the serial console, then log back out. This mirrors a real first
+        # local login; it does not weaken the ssh check that follows.
+        for _ in range(3):
+            # Fresh offsets each attempt: a username sent before agetty
+            # has started reading is echoed and discarded, so only trust
+            # the login once its Password: prompt actually appears.
+            off = len(self.clean_text())
+            try:
+                self.wait_for("login:", timeout=90, since=off)
+            except Exception:
+                return
+            self.send(ADMIN_USER + "\r")
+            try:
+                self.wait_for("Password:", timeout=30, since=off)
+            except Exception:
+                continue
+            self.send(ADMIN_PASSWORD + "\r")
+            try:
+                self.wait_for("~]$", timeout=60, since=off)
+            except Exception:
+                continue
+            self.send("exit\r")
+            time.sleep(2)
+            return
+
     def wait_ssh(self, timeout: float = 360) -> None:
         deadline = time.monotonic() + timeout
+        last = ""
+        activated = False
         while time.monotonic() < deadline:
             try:
-                if self.ssh("true", timeout=20).returncode == 0:
+                res = self.ssh("true", timeout=20)
+                if res.returncode == 0:
                     return
-            except Exception:
-                pass
+                last = (res.stderr or "").strip()[-500:]
+                if not activated and "Permission denied" in last:
+                    activated = True
+                    self.activate_home_on_console()
+            except Exception as exc:
+                last = repr(exc)
             if self.proc is not None and self.proc.poll() is not None:
                 raise RuntimeError(
                     f"VM exited waiting for ssh status={self.proc.returncode}"
                 )
             time.sleep(1)
-        raise TimeoutError("ssh never came up\n" + self.clean_text()[-6000:])
+        raise TimeoutError(
+            f"ssh never came up\nlast ssh error: {last}\n"
+            + self.clean_text()[-6000:]
+        )
 
     def sh(
         self, script: str, timeout: float = 180
@@ -607,18 +649,25 @@ def test_no_tpm_end_to_end(notpm_vm: NoTpmVM) -> None:
 
 def _wait_ssh_no_prompt(vm: NoTpmVM, inner_start: int, timeout: float = 900) -> None:
     deadline = time.monotonic() + timeout
+    last = ""
+    activated = False
     while time.monotonic() < deadline:
         hit = [p for p in PROMPTS if p in vm.clean_text()[inner_start:]]
         assert not hit, f"passphrase prompt appeared despite credential: {hit}"
         try:
-            if vm.ssh("true", timeout=20).returncode == 0:
+            res = vm.ssh("true", timeout=20)
+            if res.returncode == 0:
                 return
-        except Exception:
-            pass
+            last = (res.stderr or "").strip()[-500:]
+            if not activated and "Permission denied" in last:
+                activated = True
+                vm.activate_home_on_console()
+        except Exception as exc:
+            last = repr(exc)
         if vm.proc is not None and vm.proc.poll() is not None:
             raise RuntimeError(f"VM exited status={vm.proc.returncode} waiting for ssh")
         time.sleep(1)
-    raise TimeoutError("ssh never came up")
+    raise TimeoutError(f"ssh never came up\nlast ssh error: {last}")
 
 
 @pytest.mark.notpm
