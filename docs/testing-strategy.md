@@ -84,17 +84,35 @@ failures. Catches: missing etc.conf entries, broken PAM, wrong sudoers, bad
 service enablement, broken tmpfiles rules — all simultaneously.
 
 Implemented in `tests/` as pytest integration tests (`make test`, or
-`uv run pytest`; `--skip-image` runs only the pure tests). The `machine`
-fixture boots the built image once per pytest session (ephemeral first boot,
-driven non-interactively via firstboot credentials); the image and upgrade
-tests share that single boot:
+`uv run pytest`; `--skip-image` runs only the pure tests). The
+`machine` fixture boots the built image once per pytest session
+(ephemeral first boot, driven non-interactively via firstboot
+credentials) and exposes one `ssh()` call shape over two backends:
 
-Guest commands run over a direct multiplexed ssh connection built from
-mkosi's recorded VM state, falling back to `mkosi ssh` when that state is
-absent; the multiplex master is reset whenever the guest reboots or stops.
+- `vm` (default): a QEMU VM via `mkosi vm`; guest commands run over
+  a direct multiplexed ssh connection built from mkosi's recorded
+  VM state, falling back to `mkosi ssh`. This backend exercises
+  the real boot chain (UEFI/systemd-boot, dm-verity, LUKS/TPM
+  enrolment).
+- `nspawn` (`OPERATOR_TEST_BACKEND=nspawn`; `make test
+  BACKEND=nspawn` or `make test-image BACKEND=nspawn`): a
+  systemd-nspawn PID 1 container dissected from the same disk
+  image with an unprotected dissection policy (no verity keys,
+  encrypted volumes absent), reached with `systemd-run
+  --machine`. No KVM is needed. The guest kernel cmdline is the
+  host's, block-device partition labels are absent, and units
+  with `ConditionVirtualization=!container` never activate, so
+  tests that need any of that are marked `vm_only` and skip
+  under nspawn instead of failing or passing vacuously.
+
+GitHub CI runs the nspawn backend on hosted runners with
+`make test`; the VM-only suites stay local coverage. Run them
+with the default backend (`make test`, `make test-update`,
+`make test-bootcount`, `make test-no-tpm`).
 
 - `test_no_unexpected_error_priority_entries` — `journalctl -p err`
-  filtered through an explicit allowlist of known-benign VM noise
+  filtered through an explicit allowlist of known-benign guest
+  noise (VM and nspawn container chatter)
 - `test_admin_user_created` — the wizard created a usable admin: uid, home,
   `wheel` membership and a sudo rule that actually applies
 - `test_hostname_from_credential` — the firstboot hostname credential wins
@@ -104,7 +122,8 @@ absent; the multiplex master is reset whenever the guest reboots or stops.
   `IMAGE_ID` / `IMAGE_VERSION` / `CPE_NAME` fields of the running build
 - `test_no_failed_units` — `systemctl --failed` is empty
 - `test_image_policy_is_signed_usr` — the cmdline still enforces
-  `usr=signed` and encrypted root/swap
+  `usr=signed` and encrypted root/swap (VM-only: an nspawn guest
+  sees the host kernel cmdline, not the image's)
 - `test_factory_etc_whitelist` — whitelisted `/etc` entries are symlinks
   into the immutable factory, not mutable copies or missing files
 - `test_firstboot_settings_applied` — locale, keymap and timezone
@@ -114,7 +133,9 @@ absent; the multiplex master is reset whenever the guest reboots or stops.
   read-only partitions, and boot-count the UKI with two instances
 - `test_sysupdate_definitions_parse` — systemd-sysupdate itself loads the
   shipped transfers (`list --offline`) and resolves the running version and
-  its three partition targets; any parse diagnostic fails the run
+  its three partition targets; any parse diagnostic fails the run.
+  VM-only in full: the partition resolution matches labels that
+  nspawn does not expose
 - `test_sysupdate_reports_malformed_transfer` — the negative control: a copy
   of the transfers with one broken file is reported, so the clean run above
   means something
@@ -124,38 +145,50 @@ absent; the multiplex master is reset whenever the guest reboots or stops.
 - `test_boot_counting_configuration` — `/etc/kernel/tries` is 3 and
   `loader.conf` carries no `default` line; a missing `bootctl` fails
 - `test_sysupdate_timer_enabled` — the OTA poll timer
-  (`systemd-sysupdate-update.timer`) is enabled and active
+  (`systemd-sysupdate-update.timer`) is enabled; the active half
+  is VM-only (the timer is `!container`-conditioned)
 - `test_coredump_captures_crash` — the coredump manager and register
   units are enabled/active, `kernel.core_pattern` points at the
   manager, the effective config carries the operator caps, and a
-  deliberate SIGSEGV in a throwaway shell shows up in `coredumpctl`
+  deliberate SIGSEGV in a throwaway shell shows up in `coredumpctl`.
+  Crash capture is VM-only (coredumpd is `!container`-conditioned
+  and the host `core_pattern` is shared); the config asserts run
+  under both backends
 - `test_homed_and_home_partition` — on desktop-family images (detected from
-  the desktop preset) asserts the home partition and an active homed; base
+  the desktop preset) asserts an active homed; the home-partition
+  device assert is VM-only (nspawn dissects with home absent); base
   images skip
 - `test_homed_verifier_is_yescrypt` — the stored homed verifier is yescrypt
   and verifies the password the suite provisioned
 - `test_extctl_*` — extctl present, `init` scaffolds against host
-  os-release, `build` packages, and the keygen→sign→install→ls→remove happy
-  path works
-- `test_pcrlock_policy_bound` — first boot leaves pcrlock-bound root and
-  swap tokens; `systemd-pcrlock predict` lists PCR 11 in the protection
-  mask (which only happens when the installed UKI was described), and every
-  PCR 11 value in the policy is one the installed descriptions predict
-- `test_pcrlock_describes_installed_uki` — every UKI on the ESP has a
-  description under `/var/lib/pcrlock.d`, and each description equals a
-  fresh one generated from the ESP file (catches a stale description left by
-  a hand-copied or replaced UKI)
+  os-release, and `build` packages run under both backends; the
+  keygen→sign→install→ls→remove path is VM-only (`systemd-dissect`
+  cannot allocate a user namespace inside the nspawn guest)
+- `test_pcrlock_policy_bound` — VM-only: first boot leaves
+  pcrlock-bound root and swap tokens; `systemd-pcrlock predict`
+  lists PCR 11 in the protection mask (which only happens when
+  the installed UKI was described), and every PCR 11 value in
+  the policy is one the installed descriptions predict
+- `test_pcrlock_describes_installed_uki` — VM-only: every UKI on
+  the ESP has a description under `/var/lib/pcrlock.d`, and each
+  description equals a fresh one generated from the ESP file
+  (catches a stale description left by a hand-copied or replaced
+  UKI)
 
-The image tests run by default. The suite is the only automated evidence
-that an image is sound, so a run that skips all of it is worse than no
-run: a missing image, a VM that never boots, or an ssh command that hangs
-is a failure with the console log attached. `--skip-image` opts out
-explicitly. Direct `pytest` agrees with `make test`: the image fixture
-refuses an image older than the build inputs (`require_fresh_image`).
-`make check` is the pre-merge ritual: lint plus the full suite.
+The image tests run by default. The suite is the only automated
+evidence that an image is sound, so a run that skips all of it is
+worse than no run: a missing image, a guest that never boots, or a
+command that hangs is a failure with the console log attached.
+`--skip-image` opts out explicitly. Direct `pytest` agrees with
+`make test`: the image fixture refuses an image older than the
+build inputs (`require_fresh_image`). Under nspawn, `vm_only`
+tests and the `update`/`bootcount`/`notpm` suites skip cleanly —
+they are not covered by a hosted run. `make check` is the
+pre-merge ritual: lint plus the full suite.
 
-**Shared-boot hygiene**: the VM boots once per session, so tests that mutate
-system state must clean up after *and* defend against earlier tests. The
+**Shared-boot hygiene**: the guest boots once per session, so tests
+that mutate system state must clean up after *and* defend against
+earlier tests. The
 extctl signing tests demonstrate the pattern: one trust store is generated
 per boot (`extctl keygen` refuses to clobber a key, and regenerating it
 invalidates installed extensions), and each signing test removes both stale
@@ -163,9 +196,12 @@ installs before it begins.
 
 ### OTA upgrade (in `make test`; `make test-update` alone)
 
-`tests/test_update.py` is the only test that upgrades a machine. It runs as
-part of `make test` and alone via `make test-update`; it mutates the guest
-and costs two builds and four boots.
+`tests/test_update.py` is the only test that upgrades a machine. It
+runs as part of `make test` (VM backend) and alone via
+`make test-update`; it mutates the guest and costs two builds and
+four boots. It is VM-only and skips under nspawn: sysupdate needs
+real A/B partitions, the qemu-gateway dev server, and activation
+by rebooting through the bootloader.
 
 - It boots the newest built image and records its version. The image must
   be a devel build, whose transfers point at the host's dev update server

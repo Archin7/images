@@ -48,8 +48,9 @@
 ### Testing (partially done)
 - Image-level pytest smoke suite exists: `tests/`, run via `make test`
   (journalctl allowlist, admin-user creation, failed units, extctl flows).
-  Run in CI on pushes to `main` and same-repo PRs
-  (`.github/workflows/ci.yml`), and by hand via `make test` locally.
+  Run in CI on pushes to `main` and pull requests (hosted
+  runners, nspawn backend; `.github/workflows/ci.yml`), and by
+  hand via `make test` locally (VM backend by default).
 - See docs/testing-strategy.md for the full catalog and remaining gaps
 - Still missing: tests for the greeter wrapper and the build-time postinst
   assertions; the terminal wizard and the shared engine are unit-tested.
@@ -63,7 +64,10 @@
   offline releases.
 - Image smoke tests run in CI on a signed test image: `ci.yml` builds
   with the generated test identity rather than unsigned, so the image
-  boots under `usr=signed`. No production signing material is in CI.
+  stays bootable under `usr=signed` with the local VM backend. The
+  hosted CI job tests on the nspawn backend, which dissects the
+  image without verity keys; VM-only suites skip there. No
+  production signing material is in CI.
 - The live installer's signing order is enforced: `make live` refuses
   an unsigned production payload and accepts `--payload` so a signed
   build is staged without a rebuild.

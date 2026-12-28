@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Build, sign and publish the production image when the workflow is
-# dispatched manually. Runs on the self-hosted Fedora builder: mkosi builds
-# need the Fedora toolchain and a clean workspace (no PRs ever run here).
+# dispatched manually on a GitHub-hosted runner. mkosi builds the Fedora
+# image from its tools tree, so no Fedora host toolchain is needed;
+# signing prefers the tools tree's systemd 262 ukify/measure/repart
+# copies when present (see tools/sign-image).
 #
 # Repository secrets: MKOSI_KEY, MKOSI_CERT (Secure Boot/verity identity),
 # MKOSI_PCR_KEY, MKOSI_PCR_CERT (RSA-2048 PCR policy identity — systemd
@@ -27,7 +29,7 @@ concurrency:
 jobs:
   release:
     name: Build, sign and publish
-    runs-on: [self-hosted, linux, x64, kvm, fedora, ci-vm]
+    runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
       OPERATOR_UNSIGNED: "1"
@@ -51,6 +53,13 @@ jobs:
         run: |
           git config --global url."https://github.com/".insteadOf "git@github.com:"
           git submodule update --init --recursive
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm jq mtools sbsigntools
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
       - name: Set up uv
         uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2

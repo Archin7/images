@@ -91,23 +91,35 @@ apart; see docs/update-server.md for the store configuration.
 ## GitHub Actions
 
 `.github/workflows/ci.yml` runs `make lint`, `make build`, and
-`make test` on every push to `main` and every pull request from this
-repository, on the self-hosted Fedora/KVM builder. The image is built
+`make test` on every push to `main` and every pull request,
+including forks, on a GitHub-hosted `ubuntu-24.04` runner. mkosi
+builds the Fedora image from its tools tree, so the host needs no
+Fedora toolchain; the job installs `systemd-container` (nspawn),
+`rpm`, and a current Rust, then runs the smoke suite on the nspawn
+backend (`BACKEND=nspawn`), which needs no KVM. The image is built
 signed with the generated test identity (kept in a per-job temp
 directory), not unsigned, because an unsigned image cannot boot
-under `usr=signed`;
-`make update-key` runs first so the devel OTA test's trust chain
-matches the baked-in dev keyring. Fork PRs do not run on the
-self-hosted runner.
+under `usr=signed`; the nspawn backend dissects the image without
+verity keys and does not depend on the signature, but the same
+signed image stays bootable under the local VM backend.
+`make update-key` runs first so the devel trust-chain test's
+keyring matches the baked-in dev key. Suites that need the real
+boot chain (OTA upgrade, boot counting, the no-TPM flow, and the
+tests marked `vm_only`) skip under nspawn; see
+docs/testing-strategy.md.
 
 `.github/workflows/release.yml` builds, signs and publishes the
 production image when the workflow is dispatched manually.
-It runs on the self-hosted Fedora/KVM builder: mkosi needs the Fedora
-toolchain and a clean workspace. The job builds unsigned for the
+It runs on a GitHub-hosted `ubuntu-24.04` runner: mkosi builds the
+Fedora image from its tools tree, so no Fedora host toolchain is
+needed. The job installs the signing host tools (`sbsigntools`,
+`mtools`, `jq`, `rpm`) and a current Rust, builds unsigned for the
 `desktop,shell` profiles (override with the `OPERATOR_PROFILES`
 repository variable), signs the UKI and verity root hash, signs the
 update manifest, and publishes the signed artifacts to the R2 update
 store configured by the `UPDATE_S3_*` repository variables.
+Signing prefers the tools tree's systemd 262 tools when present
+(see `tools/sign-image`).
 
 The image identities (`MKOSI_KEY`, `MKOSI_CERT` for Secure Boot/verity
 and `MKOSI_PCR_KEY`, `MKOSI_PCR_CERT` for PCR policies), manifest key

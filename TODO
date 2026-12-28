@@ -44,9 +44,11 @@ done:
   PROFILES like the build, and `make run` uses mkosi's shell verb
 • CI/CD: `.github/workflows/ci.yml` — lint + signed
   `desktop,shell,devel` build + `make test` on pushes to `main` and
-  same-repo PRs, on the self-hosted `ci-vm` runner. Fork PRs are
-  excluded (untrusted code on a self-hosted runner); release
-  signing/publishing stays manual-dispatch in `release.yml`.
+  pull requests (including forks) on GitHub-hosted `ubuntu-24.04`
+  runners, smoke tests on the nspawn backend; VM-only suites skip
+  there and run locally under the VM backend. Release
+  signing/publishing stays manual-dispatch in `release.yml`, also
+  on hosted runners.
 • build: mkosi 28's ElTorito=auto writes an ISO 9660 descriptor and an
   El Torito boot catalog into every disk image. Production images are plain
   disk images (no live mode, nothing installable from read-only media), so

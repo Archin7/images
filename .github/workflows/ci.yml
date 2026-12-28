@@ -1,25 +1,30 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Lint, build and test on every push to main and every pull request.
+# Lint, build and test on every push to main and every pull request,
+# including forks: the job runs on a GitHub-hosted runner.
 #
-# Runs on the self-hosted Fedora/KVM builder (the same runner pool as
-# release.yml): mkosi builds need the Fedora toolchain, and the smoke
-# suite boots the image in a VM, so neither fits on a hosted runner.
-# Fork pull requests never run here: that would execute untrusted code
-# on the self-hosted runner. A maintainer pushes the branch to this
-# repository to get the heavy job.
+# mkosi builds the Fedora image from its tools tree, so the host does not
+# need the Fedora toolchain. The smoke suite runs on the nspawn backend
+# (BACKEND=nspawn below): systemd-nspawn needs no KVM. Tests that need
+# the real boot chain stay VM-only and skip under nspawn (see
+# docs/testing-strategy.md); run them locally with the default vm backend.
+#
+# Host dependencies (see the install step): systemd-container for
+# nspawn, rpm for the extctl RPM, and a current Rust (apt's cargo is too
+# old for the edition-2024 crates, hence rustup).
 #
 # The image is built signed with the throwaway test identity that
 # `make init` generates, kept job-private under a per-job
-# $XDG_DATA_HOME set by an early step below.
-# It is deliberately not OPERATOR_UNSIGNED: an unsigned image cannot
-# boot under the shipped `usr=signed` image policy, so the smoke suite
-# needs a signed one. No production signing material is present here;
-# the release identity lives only in release.yml.
+# $XDG_DATA_HOME set by an early step below. That keeps the same image
+# bootable under the local VM backend, whose boot chain enforces
+# `usr=signed`; the nspawn backend dissects the image without verity
+# keys, so it does not depend on the signature. No production signing
+# material is present here; the release identity lives only in
+# release.yml.
 #
 # `make update-key` runs before the build so the dev update-signing
-# keyring baked into the devel profile is the same key the OTA test
-# signs the v2 manifest with. The devel profile is what points the
-# transfers at the host's dev server, which the upgrade test needs.
+# keyring baked into the devel profile is the same key the shipped
+# manifest trust-chain test signs with. (The OTA upgrade suite is
+# VM-only and skips in this job's nspawn run.)
 
 name: CI
 
@@ -38,10 +43,10 @@ concurrency:
 jobs:
   build-and-test:
     name: Lint, build and test
-    if: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: [self-hosted, linux, x64, kvm, fedora, ci-vm]
+    runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
+      BACKEND: nspawn
       PROFILES: desktop,shell,devel
     steps:
       # $XDG_DATA_HOME must be set in a step: the runner context
@@ -60,6 +65,14 @@ jobs:
         run: |
           git config --global url."https://github.com/".insteadOf "git@github.com:"
           git submodule update --init --recursive
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm jq systemd-container
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          rustup component add rustfmt clippy
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
       - name: Set up uv
         uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
