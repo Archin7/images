@@ -1,15 +1,26 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Shared fixtures for the Operator image smoke tests.
 
-The `machine` fixture boots the built image once per pytest session in a
-QEMU VM (ephemeral first boot, driven non-interactively via firstboot
-credentials) and exposes `Machine.ssh()` to run commands in it. The image
-and upgrade suites share that boot and assert against its state.
+The `machine` fixture boots the built image once per pytest session
+(ephemeral first boot, driven non-interactively via firstboot
+credentials) and exposes `Machine.ssh()` to run commands in it. The
+image and upgrade suites share that boot and assert against its state.
+
+Two backends boot that one guest:
+
+- `vm` (default, `OPERATOR_TEST_BACKEND=vm`): a QEMU VM via `mkosi vm`,
+  reached over vsock ssh. This is the only backend that exercises the
+  real boot chain (UEFI/systemd-boot, dm-verity, LUKS/TPM enrolment).
+- `nspawn` (`OPERATOR_TEST_BACKEND=nspawn`): a systemd-nspawn PID1
+  container dissected from the same disk image, reached with
+  `systemd-run --machine`. No KVM, no boot chain: the guest cmdline,
+  block-device and `ConditionVirtualization=!container` unit behaviour
+  differ, so tests that need those are marked `vm_only` and skip here.
 
 The image tests run by default: they are the project's only automated
 evidence that an image is sound, so a run that silently skips all of them is
 worse than no run. Pass `--skip-image` to run only the pure helper tests. A
-missing image, a VM that never boots, or an ssh command that hangs are hard
+missing image, a guest that never boots, or a command that hangs are hard
 failures with the console log attached.
 """
 
@@ -17,23 +28,28 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import signal
 import subprocess
 import time
-from collections.abc import Callable, Iterator
-from pathlib import Path
 
 import pytest
 
 from smokeenv import (
+    ADMIN_USER,
     FIRSTBOOT_CREDENTIALS,
+    HOSTNAME,
     MACHINE,
     ROOT,
     machine_state_path,
+    nspawn_argv,
+    nspawn_run_argv,
+    nspawn_terminate,
     run_host,
     ssh_argv,
     ssh_bytes,
     ssh_control_exit,
+    test_backend,
 )
 from update_build import PendingBuild
 
@@ -67,22 +83,43 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    backend = test_backend()
     if config.getoption("--skip-image"):
         for item in items:
             if "image" in item.keywords or "update" in item.keywords or "bootcount" in item.keywords or "notpm" in item.keywords:
                 item.add_marker(
-                    pytest.mark.skip(reason="VM-backed tests skipped with --skip-image")
+                    pytest.mark.skip(reason="guest-backed tests skipped with --skip-image")
                 )
-    elif os.environ.get("OPERATOR_TEST_NO_TPM") != "1":
-        # The no-TPM flow needs several extra boots; keep it out of the
-        # default suite and run it only via `make test-no-tpm`, which sets
-        # the gate. The pure helper tests in that file are unmarked and
-        # still run.
-        for item in items:
-            if "notpm" in item.keywords:
-                item.add_marker(
-                    pytest.mark.skip(reason="runs only via `make test-no-tpm`")
-                )
+    else:
+        if os.environ.get("OPERATOR_TEST_NO_TPM") != "1":
+            # The no-TPM flow needs several extra boots; keep it out of the
+            # default suite and run it only via `make test-no-tpm`, which sets
+            # the gate. The pure helper tests in that file are unmarked and
+            # still run.
+            for item in items:
+                if "notpm" in item.keywords:
+                    item.add_marker(
+                        pytest.mark.skip(reason="runs only via `make test-no-tpm`")
+                    )
+        if backend == "nspawn":
+            # nspawn has no UEFI boot chain, encrypted volumes, block-device
+            # partition labels or `!container`-conditioned units, so the
+            # suites that assert those stay VM-only and skip here instead
+            # of failing (or passing) for the wrong reason.
+            for item in items:
+                if item.get_closest_marker("skip") is not None:
+                    continue
+                if (
+                    "vm_only" in item.keywords
+                    or "update" in item.keywords
+                    or "bootcount" in item.keywords
+                    or "notpm" in item.keywords
+                ):
+                    item.add_marker(
+                        pytest.mark.skip(
+                            reason="requires the VM backend; skipped under OPERATOR_TEST_BACKEND=nspawn"
+                        )
+                    )
     config.stash[UPDATE_SELECTED] = not config.getoption("--skip-image") and any(
         "update" in item.keywords and item.get_closest_marker("skip") is None
         for item in items
@@ -129,20 +166,40 @@ def image() -> Path:
 
 
 class Machine:
-    """A running Operator VM reachable via `mkosi ssh`."""
+    """A running Operator guest: a QEMU VM (backend `vm`) or an
+    systemd-nspawn container (backend `nspawn`), reached through the
+    same `ssh()` call shape so tests stay backend-agnostic."""
 
     def __init__(
-        self, proc: subprocess.Popen[bytes] | None, log: Path, name: str
+        self,
+        proc: subprocess.Popen[bytes] | None,
+        log: Path,
+        name: str,
+        backend: str = "vm",
     ) -> None:
         self.proc = proc
         self._proc = proc
         self.log = log
         self.name = name
+        self.backend = backend
 
     def ssh(
         self, *command: str, timeout: float = SSH_COMMAND_TIMEOUT
     ) -> subprocess.CompletedProcess[str]:
         try:
+            if self.backend == "nspawn":
+                # ssh joins argv into one remote-shell line, so a single
+                # token already carrying a script ('sh -c ...') must be
+                # handed to the guest shell verbatim; multi-token argv
+                # is quoted per-token, like a remote shell would parse it.
+                joined = command[0] if len(command) == 1 else shlex.join(command)
+                argv = nspawn_run_argv(
+                    self.name, ("/bin/sh", "-c", joined)
+                )
+                return subprocess.run(
+                    argv, cwd=ROOT, capture_output=True, text=True,
+                    env=_CHILD_ENV, timeout=timeout,
+                )
             argv = ssh_argv(self.name, command)
             if argv is not None:
                 return subprocess.run(
@@ -155,15 +212,26 @@ class Machine:
             )
         except subprocess.TimeoutExpired:
             raise RuntimeError(
-                f"`mkosi ssh {' '.join(command)}` hung for {timeout:.0f}s"
+                f"guest command `{' '.join(command)}` hung for {timeout:.0f}s"
             ) from None
 
     def ssh_bytes(
         self, *command: str, data: bytes, timeout: float = 300
     ) -> subprocess.CompletedProcess[bytes]:
+        if self.backend == "nspawn":
+            joined = command[0] if len(command) == 1 else shlex.join(command)
+            argv = nspawn_run_argv(
+                self.name, ("/bin/sh", "-c", joined)
+            )
+            return subprocess.run(
+                argv, cwd=ROOT, input=data, capture_output=True,
+                env=_CHILD_ENV, timeout=timeout,
+            )
         return ssh_bytes(self.name, command, data, timeout=timeout)
 
     def reset_ssh(self) -> None:
+        if self.backend == "nspawn":
+            return  # no multiplexed ssh master to reset
         ssh_control_exit(self.name)
 
     def console(self, lines: int = 60) -> str:
@@ -171,7 +239,7 @@ class Machine:
             text = self.log.read_text(errors="replace").splitlines()
         except OSError as exc:
             return f"(cannot read {self.log}: {exc})"
-        return f"VM console log {self.log}:\n" + "\n".join(text[-lines:])
+        return f"guest console log {self.log}:\n" + "\n".join(text[-lines:])
 
 def _generate_ssh_key(directory: Path) -> tuple[Path, Path]:
     key = directory / "smoke.key"
@@ -199,39 +267,11 @@ def machine(
     request: pytest.FixtureRequest,
 ) -> Machine:
     """Boot the image once (ephemeral first boot) and keep it running for the session."""
-    key, cert = _generate_ssh_key(tmp_path_factory.mktemp("ssh"))
+    backend = test_backend()
 
-    # Keep the VM console output: on a boot failure it is the only telemetry.
-    vm_log = tmp_path_factory.mktemp("vm") / "vm.log"
-    log = vm_log.open("wb")
-    proc = subprocess.Popen(
-        [
-            "uv", "run", "mkosi", "vm",
-            "--ephemeral=yes",
-            "--ssh=always",
-            f"--ssh-key={key}",
-            f"--ssh-certificate={cert}",
-            "--vsock=yes",
-            "--register=no",
-            "--console=read-only",
-            "--machine", MACHINE,
-            *FIRSTBOOT_CREDENTIALS,
-        ],
-        cwd=ROOT,
-        stdout=log,
-        stderr=subprocess.STDOUT,
-            env=_CHILD_ENV,
-            start_new_session=True,
-        )
-
-    machine = Machine(proc, vm_log, MACHINE)
-
-    def console_tail() -> str:
-        try:
-            lines = vm_log.read_text(errors="replace").splitlines()
-        except OSError as exc:
-            return f"(cannot read {vm_log}: {exc})"
-        return f"VM console log: {vm_log}\n" + "\n".join(lines[-40:])
+    # Keep the guest console output: on a boot failure it is the only telemetry.
+    guest_log = tmp_path_factory.mktemp("guest") / "guest.log"
+    log = guest_log.open("wb")
 
     started_build: PendingBuild | None = None
 
@@ -247,14 +287,57 @@ def machine(
             return
         request.config.stash[BACKGROUND_BUILD] = started_build
 
+    if backend == "nspawn":
+        proc = subprocess.Popen(
+            nspawn_argv(image, MACHINE),
+            cwd=ROOT,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            env=_CHILD_ENV,
+            start_new_session=True,
+        )
+    else:
+        key, cert = _generate_ssh_key(tmp_path_factory.mktemp("ssh"))
+        proc = subprocess.Popen(
+            [
+                "uv", "run", "mkosi", "vm",
+                "--ephemeral=yes",
+                "--ssh=always",
+                f"--ssh-key={key}",
+                f"--ssh-certificate={cert}",
+                "--vsock=yes",
+                "--register=no",
+                "--console=read-only",
+                "--machine", MACHINE,
+                *FIRSTBOOT_CREDENTIALS,
+            ],
+            cwd=ROOT,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            env=_CHILD_ENV,
+            start_new_session=True,
+        )
+
+    machine = Machine(proc, guest_log, MACHINE, backend)
+
+    def stop_guest() -> None:
+        if backend == "nspawn":
+            nspawn_terminate(MACHINE)
+        else:
+            ssh_control_exit(MACHINE)
+
     try:
-        _wait_for_ssh(machine, on_state=start_background_build)
-    except Exception as exc:
+        _wait_for_guest(
+            machine,
+            on_state=start_background_build if backend == "vm" else None,
+        )
+    except Exception:
         if started_build is not None:
             started_build.close()
             request.config.stash[BACKGROUND_BUILD] = None
         proc.terminate()
-
+        stop_guest()
+        raise
     try:
         yield machine
     finally:
@@ -271,7 +354,7 @@ def machine(
                     proc.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     proc.kill()
-        ssh_control_exit(MACHINE)
+        stop_guest()
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -310,7 +393,7 @@ def background_update_build(
             pending.close()
 
 
-def _wait_for_ssh(
+def _wait_for_guest(
     machine: Machine, on_state: Callable[[], None] | None = None
 ) -> None:
     deadline = time.monotonic() + SSH_TIMEOUT
@@ -333,16 +416,29 @@ def _wait_for_ssh(
                     on_state()
         try:
             if machine.ssh("true", timeout=20).returncode == 0:
-                return
+                # Reachable is not ready: firstboot (admin user,
+                # hostname, settings) runs after the guest first
+                # answers commands, and an nspawn guest answers
+                # within a second, long before the wizard lands.
+                # Wait until firstboot has provisioned the admin
+                # user, under both backends.
+                ready = machine.ssh(
+                    "getent", "passwd", ADMIN_USER, timeout=20
+                )
+                if ready.returncode == 0:
+                    return
         except RuntimeError:
-            pass  # transient: sshd is not up yet
+            pass  # transient: the guest is not up yet
         if machine._proc is not None and machine._proc.poll() is not None:
             raise RuntimeError(
-                "VM exited before becoming ssh-accessible "
-                f"(exit {machine._proc.returncode})"
+                f"guest exited before becoming reachable "
+                f"(exit {machine._proc.returncode})\n" + machine.console()
             )
         time.sleep(0.25)
-    raise TimeoutError(f"VM did not become ssh-accessible within {SSH_TIMEOUT}s")
+    raise TimeoutError(
+        f"guest did not become reachable within {SSH_TIMEOUT}s\n"
+        + machine.console()
+    )
 
 
 @pytest.fixture(scope="module")

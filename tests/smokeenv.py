@@ -36,6 +36,87 @@ def run_host(
         timeout=timeout,
     )
 
+def test_backend() -> str:
+    """Which guest backend the session `machine` fixture boots: vm or nspawn."""
+    backend = (os.environ.get("OPERATOR_TEST_BACKEND") or "vm").lower()
+    if backend not in ("vm", "nspawn"):
+        raise ValueError(
+            f"OPERATOR_TEST_BACKEND={backend!r}: expected 'vm' or 'nspawn'"
+        )
+    return backend
+
+
+def sudo_prefix() -> list[str]:
+    """Prefix for host commands that need root (nspawn, systemd-run, machinectl).
+
+    Empty when already root; otherwise passwordless sudo when available.
+    On GitHub hosted runners the job user has passwordless sudo.
+    """
+    if os.geteuid() == 0:
+        return []
+    if shutil.which("sudo"):
+        return ["sudo", "-n"]
+    return []
+
+
+# Dissect the production disk image in nspawn without dm-verity keys or
+# encrypted volumes: /usr readable, ESP mounted at /efi, root/swap/home
+# absent so the volatile root is used. Boot-chain trust is deliberately
+# not exercised here; the VM backend owns that coverage.
+NSPAWN_IMAGE_POLICY = (
+    "esp=unprotected:xbootldr=unprotected+unused+absent:"
+    "usr=unprotected:root=unprotected+absent:"
+    "swap=unprotected+unused+absent:home=unprotected+absent:=ignore"
+)
+
+
+def nspawn_argv(image: Path, machine: str) -> list[str]:
+    """systemd-nspawn PID1 boot argv for `image` under host name `machine`."""
+    argv = [
+        *sudo_prefix(),
+        "systemd-nspawn",
+        "--boot",
+        "--ephemeral",
+        "--volatile=yes",
+        "--private-network",
+        f"--machine={machine}",
+        "--no-pager",
+        "--private-users=0",
+        f"--image={image}",
+        f"--image-policy={NSPAWN_IMAGE_POLICY}",
+    ]
+    for cred in FIRSTBOOT_CREDENTIALS:
+        # '--credential=<name>=<value>' -> '--set-credential=<name>:<value>'
+        body = cred.removeprefix("--credential=")
+        name, _, value = body.partition("=")
+        argv.append(f"--set-credential={name}:{value}")
+    return argv
+
+
+def nspawn_run_argv(machine: str, command: tuple[str, ...]) -> list[str]:
+    """systemd-run argv executing `command` in a running nspawn container."""
+    return [
+        *sudo_prefix(),
+        "systemd-run",
+        f"--machine={machine}",
+        "--collect",
+        "--wait",
+        "--pipe",
+        "--quiet",
+        *command,
+    ]
+
+
+def nspawn_terminate(machine: str) -> None:
+    """Terminate a running nspawn container by its recorded machine name."""
+    try:
+        subprocess.run(
+            [*sudo_prefix(), "machinectl", "terminate", machine],
+            cwd=ROOT, capture_output=True, env=CHILD_ENV, timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
 def machine_state_path(machine: str) -> Path:
     """Where mkosi records a running VM's ssh state for `machine`."""
     runtime = os.environ.get("XDG_RUNTIME_DIR") or str(Path("/tmp"))

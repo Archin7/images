@@ -23,10 +23,11 @@ publish = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [
-    "image: boots the built image in a VM (use --run-image)",
-    "update: end-to-end OTA upgrade (builds a second image and upgrades the guest)",
-    "bootcount: end-to-end systemd-boot boot counting (boots the built image repeatedly)",
-    "notpm: end-to-end no-TPM first-boot passphrase flow (boots the built image with --tpm=no repeatedly)",
+    "image: boots the built image once per session (VM by default, nspawn when OPERATOR_TEST_BACKEND=nspawn)",
+    "vm_only: needs the VM backend (real boot chain, encrypted volumes, partition labels); skipped under nspawn",
+    "update: end-to-end OTA upgrade (VM only; builds a second image and upgrades the guest)",
+    "bootcount: end-to-end systemd-boot boot counting (VM only; boots the built image repeatedly)",
+    "notpm: end-to-end no-TPM first-boot passphrase flow (VM only; boots the built image with --tpm=no repeatedly)",
 ]
 
 [tool.uv.sources]

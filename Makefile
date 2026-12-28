@@ -38,11 +38,12 @@ DIR ?= mkosi.output
 # Build into a separate directory. test-update uses this so the second build
 # cannot prune the image and TPM state of the VM it is running against.
 OUTPUT_DIR ?=
+BACKEND ?= vm
 
 .PHONY: help init keys doctor setup rpm build live iso iso-test sysext lint test \
          vm vm-no-tpm vnc spice shell run ssh update summary output stop \
         clean clean-setup distclean serve update-key sign-updates \
-         publish prerelease sign release install-test burn check test-update test-bootcount test-no-tpm
+          publish prerelease sign release install-test burn check test-update test-bootcount test-no-tpm test-image
 
 help:
 > @printf '%s\n' \
@@ -61,6 +62,7 @@ help:
 >   '  make rpm             build the extctl RPM only' \
 >   '  make lint            rustfmt, clippy and shellcheck' \
 >   '  make test            image smoke tests + OTA upgrade (needs a build)' \
+>   '  make test-image      image smoke tests only, no OTA (BACKEND=vm|nspawn)' \
 >   '  make test-update     end-to-end OTA upgrade only (boots, builds v2, upgrades)' \
 >   '  make test-bootcount  end-to-end systemd-boot boot counting only (needs a build)' \
 >   '  make test-no-tpm     no-TPM passphrase first-boot flow only (needs a build)' \
@@ -217,7 +219,14 @@ test: init
 > @. "$(LIB)"
 > cd_root
 > require_fresh_image
-> OPERATOR_TEST_UPDATE_PROFILES="$(PROFILES)" uv run pytest
+> OPERATOR_TEST_BACKEND="$(BACKEND)" OPERATOR_TEST_UPDATE_PROFILES="$(PROFILES)" uv run pytest
+
+test-image: init
+> @. "$(LIB)"
+> cd_root
+> require_fresh_image
+> note "Image smoke tests only (backend $(BACKEND); VM-only tests skip under nspawn)"
+> OPERATOR_TEST_BACKEND="$(BACKEND)" uv run pytest tests/test_image.py
 
 test-update: init
 > @. "$(LIB)"
