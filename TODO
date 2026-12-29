@@ -49,6 +49,12 @@ done:
   there and run locally under the VM backend. Release
   signing/publishing stays manual-dispatch in `release.yml`, also
   on hosted runners.
+• dev env: pinned Nix flake (`flake.nix`/`flake.lock`, `.envrc`)
+  gives contributors one `nix develop` shell with uv/Python 3.14,
+  Rust with rustfmt+clippy, shellcheck and the pure-suite helpers
+  (docs/development.md). Additive only: CI keeps apt+rustup, and
+  the image build, KVM and nspawn's systemd host stay host
+  requirements.
 • build: mkosi 28's ElTorito=auto writes an ISO 9660 descriptor and an
   El Torito boot catalog into every disk image. Production images are plain
   disk images (no live mode, nothing installable from read-only media), so

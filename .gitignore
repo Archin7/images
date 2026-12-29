@@ -35,3 +35,4 @@ mkosi.key.aside-*
 mkosi.crt.aside-*
 mkosi.pcr.key.aside-*
 mkosi.pcr.crt.aside-*
+.direnv/

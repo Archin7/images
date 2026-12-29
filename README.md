@@ -104,6 +104,7 @@ See `docs/` for more: [architecture](docs/architecture.md),
 [boot counting](docs/boot-counting.md),
 [OTA updates](docs/ota-updates.md), [update server](docs/update-server.md),
 [testing](docs/testing-strategy.md),
+[development](docs/development.md),
 [Hyprland/Noctalia shell](docs/shell.md),
 [release pinning](docs/rawhide.md), [releases](docs/releases.md).
 
