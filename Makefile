@@ -39,10 +39,12 @@ DIR ?= mkosi.output
 # cannot prune the image and TPM state of the VM it is running against.
 OUTPUT_DIR ?=
 BACKEND ?= vm
+DEMO_IMAGE ?=
+DEMO_CMD ?=
 
 .PHONY: help init keys doctor setup rpm build live iso iso-test sysext lint test \
-         vm vm-no-tpm vnc spice shell run ssh update summary output stop \
-        clean clean-setup distclean serve update-key sign-updates \
+          vm vm-no-tpm vnc spice shell run ssh update summary output stop demo demo-stop \
+          clean clean-setup distclean serve update-key sign-updates \
           publish prerelease sign release install-test burn check test-update test-bootcount test-no-tpm test-image
 
 help:
@@ -76,6 +78,8 @@ help:
 >   '  make run RUN_CMD=..  run a command inside the image' \
 >   '  make update          sysupdate inside the VM, then reboot' \
 >   '  make stop            stop VMs started from this worktree' \
+>   '  make demo            ephemeral nspawn demo: shell in the built image (DEMO_IMAGE=.., DEMO_CMD=..)' \
+>   '  make demo-stop       stop the demo machine from this worktree' \
 >   '' \
 >   '  make summary         resolved mkosi configuration' \
 >   '  make output          list build outputs' \
@@ -204,7 +208,7 @@ lint:
 > note "shellcheck"
 > uv run shellcheck -S warning \
 >     mkosi.bump mkosi.clean mkosi.postinst.initrd.chroot mkosi.finalize \
->     mkosi.postinst.chroot tools/lib.sh tools/build-live tools/install-test \
+>     mkosi.postinst.chroot tools/lib.sh tools/demo tools/build-live tools/install-test \
 >     tools/build-iso tools/iso-test \
 >     tools/build-rpm tools/build-sysext tools/release tools/sign-image \
 >     updates/genkey.sh \
@@ -308,6 +312,16 @@ ssh: init
 > else
 >     uv run mkosi ssh
 > fi
+
+demo:
+> @. "$(LIB)"
+> cd_root
+> DEMO_IMAGE="$(DEMO_IMAGE)" DEMO_CMD="$(DEMO_CMD)" PROFILES="$(PROFILES)" OUTPUT_DIR="$(OUTPUT_DIR)" "$(ROOT)/tools/demo"
+
+demo-stop:
+> @. "$(LIB)"
+> cd_root
+> "$(ROOT)/tools/demo" stop
 
 update: init
 > @. "$(LIB)"

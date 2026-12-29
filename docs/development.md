@@ -49,6 +49,43 @@ and clippy on the three crates, then shellcheck), and
 `uv run pytest --skip-image -q` runs the pure helper suites that
 need no booted guest.
 
+## Trying Operator with `make demo`
+
+After cloning, `nix develop` and then `make demo` boots the most
+recently built image in a throwaway systemd-nspawn container and
+gives you a shell in it. If no image exists yet, the demo builds one
+first (respecting `PROFILES=`); it rebuilds nothing when an image is
+already present, and says so when that image predates the build
+inputs. `DEMO_IMAGE=<path>` boots a specific image instead.
+
+The interactive path opens a host terminal window running a login
+shell in the guest when a graphical session and a terminal emulator
+are available. Without one it uses the current terminal; with no
+terminal at all it prints attach instructions and leaves the guest
+running for `make demo-stop` to terminate. A closing window, an
+exiting shell, or Ctrl-C tears the current invocation's guest down.
+
+Host requirements beyond the Nix shell: the host systemd tools
+(`systemd-nspawn`, `machinectl`, `systemd-run`) and root or passwordless
+sudo to run them. A window additionally needs a graphical session
+(`WAYLAND_DISPLAY` or `DISPLAY`) and a terminal emulator. The flake
+itself does not provide the image build or KVM; see the next section.
+
+For headless testing and CI, `DEMO_CMD` runs one command in the
+guest, prints its output, tears the guest down and exits with the
+guest exit code:
+
+```sh
+make demo DEMO_CMD='hostname; id'
+```
+
+The demo guest is ephemeral and volatile: no change survives it, and
+there is no persistence to promise. It dissects the disk image as a
+userspace container, so it is not proof of the boot chain, TPM/LUKS
+unlock, or sysupdate; the VM backend owns that coverage. `make
+demo-stop` terminates only the demo machine recorded for this
+worktree.
+
 ## What it deliberately does not cover
 
 The flake is additive: the plain-host flows (`make lint`,

@@ -55,6 +55,16 @@ done:
   (docs/development.md). Additive only: CI keeps apt+rustup, and
   the image build, KVM and nspawn's systemd host stay host
   requirements.
+• demo: `make demo` boots the newest built image (or builds one
+  when absent) as an ephemeral nspawn guest and opens a host
+  terminal window on a guest shell when a graphical session and
+  terminal are available, with console/headless fallbacks
+  (`DEMO_IMAGE`, `DEMO_CMD`, `make demo-stop`)
+  [headless `DEMO_CMD` path verified; window path not verifiable
+  in the session where it was developed: no `WAYLAND_DISPLAY`/
+  `DISPLAY` and no terminal emulator installed]
+  (docs/development.md). Userspace demo only: not
+  boot-chain/TPM/LUKS/sysupdate proof.
 • build: mkosi 28's ElTorito=auto writes an ISO 9660 descriptor and an
   El Torito boot catalog into every disk image. Production images are plain
   disk images (no live mode, nothing installable from read-only media), so

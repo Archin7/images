@@ -1,0 +1,330 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Boot the built Operator image in an ephemeral systemd-nspawn container
+# and give the contributor a shell inside it:
+#
+#   make demo                       # window or console shell in the guest
+#   make demo DEMO_CMD='hostname; id'
+#                                   # run a command in the guest, then stop
+#   make demo-stop                  # terminate the recorded demo machine
+#
+# The guest is volatile and ephemeral: nothing persists past the demo.
+# It is a userspace container dissected from the disk image, not a boot
+# of the image: there is no UEFI/systemd-boot, dm-verity, LUKS/TPM or
+# sysupdate coverage here (the VM backend owns that), exactly like the
+# nspawn test backend in tests/smokeenv.py.
+#
+# Host requirements (not provided by the Nix shell): systemd-nspawn,
+# machinectl and systemd-run from the host systemd, and sudo (or root).
+# A window additionally needs a graphical session (WAYLAND_DISPLAY or
+# DISPLAY) and a terminal emulator; without one the demo falls back to
+# the current terminal, or prints attach instructions and keeps the
+# machine running for `make demo-stop` to terminate.
+#
+# Overrides:
+#   DEMO_IMAGE   image to boot instead of the newest built one
+#   DEMO_CMD     run this shell command in the guest, then tear down;
+#                the guest exit code becomes this script's exit code
+#   OUTPUT_DIR   directory holding built images (default mkosi.output)
+#   PROFILES     forwarded to `make build` when no image exists yet
+#   DEMO_TIMEOUT seconds to wait for firstboot (default 180)
+#   DEMO_CMD_TIMEOUT seconds to wait for DEMO_CMD (default 300)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+. ./tools/lib.sh
+
+root="$PWD"
+admin_user="demo"
+admin_password="demo-pass-12345"
+state="$(state_dir)"
+machine_file="$state/demo-machine"
+pid_file="$state/demo.pid"
+window_pid_file="$state/demo-window.pid"
+log_file="$state/demo.log"
+window_log="$state/demo-window.log"
+# One machine name per worktree, like the smoke suite, so checkouts
+# never share a demo guest.
+machine="operator-demo-$(printf '%s' "$root" | sha1sum | cut -c1-8)"
+policy="esp=unprotected:xbootldr=unprotected+unused+absent:usr=unprotected:root=unprotected+absent:swap=unprotected+unused+absent:home=unprotected+absent:=ignore"
+teardown=0
+timeout_s="${DEMO_TIMEOUT:-180}"
+
+usage() {
+    cat <<'EOF'
+Usage: make demo [DEMO_IMAGE=path] [DEMO_CMD='command']
+       make demo-stop
+
+Boot the newest built image (mkosi.output, or $OUTPUT_DIR) under
+systemd-nspawn as an ephemeral, volatile guest and open a shell in
+it: a host terminal window when a graphical session and a terminal
+emulator are available, otherwise the current terminal when attached
+to one, otherwise printed attach instructions with the machine left
+running for `make demo-stop`. Nothing in the guest persists.
+
+DEMO_CMD runs one guest shell command non-interactively, prints its
+output, tears the guest down and exits with the guest exit code.
+EOF
+}
+
+# Host tools that need root get passwordless sudo when available, like
+# the test harness (tests/smokeenv.py). An interactive run may use a
+# plain sudo prompt instead; the cached credentials then cover the
+# backgrounded nspawn.
+sudo_prefix=()
+if [ "$(id -u)" -ne 0 ]; then
+    if ! command -v sudo >/dev/null 2>&1; then
+        die "demo needs root or sudo for systemd-nspawn; none available"
+    elif sudo -n true 2>/dev/null; then
+        sudo_prefix=(sudo -n)
+    elif [ -t 0 ] && sudo true; then
+        sudo_prefix=(sudo)
+    else
+        die "demo needs passwordless sudo (or root) for systemd-nspawn"
+    fi
+fi
+
+machine_running() {
+    env -u LD_LIBRARY_PATH -u LD_PRELOAD "${sudo_prefix[@]}" \
+        machinectl status "$1" >/dev/null 2>&1
+}
+
+# Terminate only the machine named in the state files: the recorded
+# name for machinectl, and the recorded pids exactly as recorded.
+terminate_recorded() {
+    local name="" pid="" f
+    [ -f "$machine_file" ] && name="$(cat "$machine_file")"
+    [ -n "$name" ] || name="$machine"
+    env -u LD_LIBRARY_PATH -u LD_PRELOAD "${sudo_prefix[@]}" \
+        machinectl terminate "$name" >/dev/null 2>&1 || true
+    # machinectl terminate is asynchronous: the machine can still
+    # answer briefly after the command returns. Wait for it to be
+    # gone so callers (DEMO_CMD, demo-stop) can rely on it.
+    for _ in $(seq 1 100); do
+        machine_running "$name" || break
+        sleep 0.2
+    done
+    for f in "$window_pid_file" "$pid_file"; do
+        [ -f "$f" ] || continue
+        pid="$(cat "$f")"
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            kill -TERM "$pid" 2>/dev/null || true
+        fi
+        rm -f "$f"
+    done
+    rm -f "$machine_file"
+}
+
+cleanup() {
+    if [ "$teardown" -eq 1 ]; then
+        terminate_recorded
+    fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+stop_mode() {
+    if [ -f "$machine_file" ] || [ -f "$pid_file" ]; then
+        note "stopping demo machine $(cat "$machine_file" 2>/dev/null || printf '%s' "$machine")"
+        terminate_recorded
+        note "demo machine stopped"
+    else
+        note "no demo machine recorded in this worktree"
+    fi
+}
+
+case "${1:-}" in
+    "") ;;
+    stop) stop_mode; exit 0 ;;
+    -h | --help) usage; exit 0 ;;
+    *) usage >&2; die "unknown argument: $1" ;;
+esac
+
+for c in systemd-nspawn machinectl systemd-run timeout; do
+    require_cmd "$c"
+done
+
+# --- image ---------------------------------------------------------------
+# DEMO_IMAGE wins; otherwise the newest Operator image in
+# ${OUTPUT_DIR:-mkosi.output}. With no image at all, build one first
+# (the friendly first-clone path); the build itself stays a host
+# requirement because mkosi needs the host tools tree.
+newest_image() {
+    local dir="${OUTPUT_DIR:-mkosi.output}"
+    [ -d "$dir" ] || return 0
+    find "$dir" -maxdepth 1 -name 'Operator_*_x86-64.raw' -printf '%T@ %p\n' |
+        sort -n | tail -1 | cut -d' ' -f2-
+}
+
+image="${DEMO_IMAGE:-}"
+if [ -n "$image" ]; then
+    [ -f "$image" ] || die "DEMO_IMAGE=$image does not exist"
+else
+    image="$(newest_image)"
+    if [ -z "$image" ]; then
+        note "no built image in ${OUTPUT_DIR:-mkosi.output}; building one (one-time)"
+        build_args=(--no-print-directory -C "$root" build)
+        [ -n "${PROFILES:-}" ] && build_args+=("PROFILES=$PROFILES")
+        [ -n "${OUTPUT_DIR:-}" ] && build_args+=("OUTPUT_DIR=$OUTPUT_DIR")
+        make "${build_args[@]}"
+        image="$(newest_image)"
+        [ -n "$image" ] || die "make build produced no Operator_*_x86-64.raw image; see above"
+    fi
+    # Say which image is booted, and when it predates the build inputs
+    # say so too instead of silently demoing stale code.
+    note "demo image: $image (built $(stat -c '%y' "$image" | cut -d. -f1))"
+    if [ -z "${OUTPUT_DIR:-}" ] && ! (require_fresh_image) 2>"$state/demo-fresh.err"; then
+        warn "that image is older than the build inputs; demoing it anyway"
+        warn "for current code, run 'make build' first"
+        sed 's/^/warning: /' "$state/demo-fresh.err" >&2 || true
+    fi
+    rm -f "$state/demo-fresh.err"
+fi
+
+# --- boot ------------------------------------------------------------------
+if machine_running "$machine"; then
+    die "demo machine $machine is already running; run 'make demo-stop' first"
+fi
+
+note "booting $image as ephemeral nspawn machine $machine (admin user: $admin_user)"
+: >"$log_file"
+setsid env -u LD_LIBRARY_PATH -u LD_PRELOAD "${sudo_prefix[@]}" \
+    systemd-nspawn \
+    --boot --ephemeral --volatile=yes --private-network \
+    --machine="$machine" --no-pager --private-users=0 \
+    --image="$image" --image-policy="$policy" \
+    --set-credential=firstboot.locale:C \
+    --set-credential=firstboot.keymap:us \
+    --set-credential=firstboot.timezone:UTC \
+    --set-credential=firstboot.hostname:operator-demo \
+    --set-credential="firstboot.username:$admin_user" \
+    --set-credential="passwd.plaintext-password.$admin_user:$admin_password" \
+    >>"$log_file" 2>&1 &
+launcher=$!
+printf '%s\n' "$machine" >"$machine_file"
+printf '%s\n' "$launcher" >"$pid_file"
+teardown=1
+
+# Guest commands go through systemd-run, like the nspawn test backend.
+guest_run() {
+    local secs="$1"
+    shift
+    env -u LD_LIBRARY_PATH -u LD_PRELOAD timeout "$secs" "${sudo_prefix[@]}" \
+        systemd-run --machine="$machine" --collect --wait --pipe --quiet "$@"
+}
+
+# Reachable is not ready: firstboot runs after the guest first answers
+# commands, so wait until it has provisioned the admin user.
+note "waiting for firstboot to provision user $admin_user (log: $log_file)"
+ready=0
+elapsed=0
+while [ "$elapsed" -lt "$timeout_s" ]; do
+    if ! kill -0 "$launcher" 2>/dev/null; then
+        warn "nspawn exited before the guest became ready; last log lines:"
+        tail -n 30 "$log_file" >&2 || true
+        die "demo guest failed to boot"
+    fi
+    if guest_run 30 /usr/bin/getent passwd "$admin_user" >/dev/null 2>&1; then
+        ready=1
+        break
+    fi
+    sleep 2
+    elapsed=$((elapsed + 2))
+done
+if [ "$ready" -ne 1 ]; then
+    warn "guest did not become ready within ${timeout_s}s; last log lines:"
+    tail -n 30 "$log_file" >&2 || true
+    die "demo guest not ready (see $log_file)"
+fi
+note "guest ready: machine $machine"
+
+# --- attach ----------------------------------------------------------------
+# Non-interactive mode (CI/headless): run the command, print its output,
+# tear down and propagate the exit code.
+if [ -n "${DEMO_CMD:-}" ]; then
+    note "running DEMO_CMD in the guest: $DEMO_CMD"
+    rc=0
+    guest_run "${DEMO_CMD_TIMEOUT:-300}" -p "User=$admin_user" /bin/sh -c "$DEMO_CMD" || rc=$?
+    exit "$rc"
+fi
+
+find_terminal() {
+    local t
+    for t in foot kitty alacritty ghostty wezterm gnome-terminal kgx ptyxis elementary-terminal xterm; do
+        if command -v "$t" >/dev/null 2>&1; then
+            printf '%s\n' "$t"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# The guest shell, as a host argv: a PTY service for the admin user.
+guest_shell=(
+    env -u LD_LIBRARY_PATH -u LD_PRELOAD "${sudo_prefix[@]}"
+    systemd-run --machine="$machine" --pty --collect --wait
+    -p "User=$admin_user" /bin/bash -l
+)
+terminal_argv=()
+
+# Build the host terminal argv. Direct argv (not a shell function) so
+# the window can be launched under setsid and waited on by pid.
+build_terminal_argv() {
+    case "$terminal" in
+        foot) terminal_argv=(foot -e "${guest_shell[@]}") ;;
+        kitty) terminal_argv=(kitty "${guest_shell[@]}") ;;
+        alacritty) terminal_argv=(alacritty -e "${guest_shell[@]}") ;;
+        ghostty) terminal_argv=(ghostty -e "${guest_shell[@]}") ;;
+        wezterm) terminal_argv=(wezterm start -- "${guest_shell[@]}") ;;
+        gnome-terminal) terminal_argv=(gnome-terminal -- "${guest_shell[@]}") ;;
+        kgx) terminal_argv=(kgx -- "${guest_shell[@]}") ;;
+        ptyxis) terminal_argv=(ptyxis -- "${guest_shell[@]}") ;;
+        elementary-terminal) terminal_argv=(elementary-terminal -e "${guest_shell[@]}") ;;
+        xterm) terminal_argv=(xterm -e "${guest_shell[@]}") ;;
+        *) terminal_argv=("$terminal" -e "${guest_shell[@]}") ;;
+    esac
+}
+
+terminal=""
+if [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${DISPLAY:-}" ]; then
+    terminal="$(find_terminal || true)"
+fi
+
+if [ -n "$terminal" ]; then
+    : >"$window_log"
+    note "opening guest shell in a $terminal window (machine $machine)"
+    note "closing the window stops the demo; 'make demo-stop' also works"
+    build_terminal_argv
+    setsid "${terminal_argv[@]}" >>"$window_log" 2>&1 &
+    wpid=$!
+    printf '%s\n' "$wpid" >"$window_pid_file"
+    rc=0
+    wait "$wpid" || rc=$?
+    rm -f "$window_pid_file"
+    if [ "$rc" -ne 0 ]; then
+        warn "terminal window exited $rc; last lines:"
+        tail -n 20 "$window_log" >&2 || true
+    fi
+    exit "$rc"
+elif [ -t 0 ]; then
+    note "no graphical terminal found; opening a guest shell in this terminal"
+    note "exit the guest shell (or Ctrl-C here) to stop the demo"
+    rc=0
+    "${guest_shell[@]}" || rc=$?
+    exit "$rc"
+else
+    # Headless with nobody to attach: leave the machine running and
+    # say exactly how to reach it and stop it.
+    teardown=0
+    cat <<EOF
+==> demo guest is running and will stay up until stopped
+    machine:  $machine (ephemeral; nothing persists)
+    user:     $admin_user (password: $admin_password)
+    attach:   sudo machinectl shell $admin_user@$machine
+              # or: sudo systemd-run --machine=$machine --pty -p User=$admin_user /bin/bash -l
+    stop:     make demo-stop
+    log:      $log_file
+EOF
+    exit 0
+fi
