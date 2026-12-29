@@ -28,25 +28,30 @@ from the rawhide tools tree installs rawhide packages; dropping
 
 ## Fix
 
-Pin the tools tree to the image release so host-config and image agree:
+Pin both the tools-tree distribution and release to the image so
+host-config and image agree:
 
 ```ini
 [Build]
+ToolsTreeDistribution=fedora
 ToolsTreeRelease=45
 ```
 
-mkosi rebuilds the tools tree from Fedora 45, and `--use-host-config` then
-resolves `$releasever` to 45, matching the `--releasever` flag. The whole
-image finally builds from real Fedora 45 packages.
-
-This also changes what the profiles resolve, but the postinst
-package-manager strip (`rpm -e --nodeps`, see docs/branding-and-services.md)
-is release-independent.
+Unpinned, mkosi follows the *host* distribution (Ubuntu hosts get a
+Debian tools tree), so a Fedora image build on Ubuntu bootstraps the
+wrong tree and demands host keyrings it never uses. The distribution
+pin keeps the tools tree Fedora on any host; the release pin makes
+dnf's `--use-host-config` resolve `$releasever` to 45, matching the
+`--releasever` flag. Bootstrapping that Fedora tools tree still needs
+a host `dnf` binary (CI installs apt's `dnf`); no other Fedora
+toolchain is required. The whole image finally builds from real
+Fedora 45 packages.
 
 ## Notes
 
 - The tools tree directory (`mkosi.tools/`) is rebuilt from scratch when
-  `ToolsTreeRelease` changes; it is gitignored and not part of the repo.
+  `ToolsTreeDistribution=` or `ToolsTreeRelease` changes; it is gitignored
+  and not part of the repo.
 - The initrd (`mkosi.initrd.conf`) has no release override either; it follows
   the main image's distribution config once the tools tree agrees.
 - When bumping the base release, bump `ToolsTreeRelease=`, `Release=` and the

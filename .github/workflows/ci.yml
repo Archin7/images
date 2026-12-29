@@ -2,18 +2,19 @@
 # Lint, build and test on every push to main and every pull request,
 # including forks: the job runs on a GitHub-hosted runner.
 #
-# mkosi builds the Fedora image from its tools tree, so the host does not
-# need the Fedora toolchain. The smoke suite runs on the nspawn backend
-# (BACKEND=nspawn below): systemd-nspawn needs no KVM. Tests that need
+# mkosi builds the Fedora image from its tools tree; the host only needs
+# dnf to bootstrap it (see the install step). The smoke suite runs on
+# the nspawn backend (BACKEND=nspawn below): systemd-nspawn needs no KVM.
 # the real boot chain stay VM-only and skip under nspawn (see
 # docs/testing-strategy.md); run them locally with the default vm backend.
 # Strict mode is on by default via the Makefile (STRICT=1): runtime
 # capability skips fail, while backend skips under nspawn still skip.
 #
 # Host dependencies (see the install step): systemd-container for
-# nspawn, rpm for the extctl RPM, a current Rust (apt's cargo is too
-# old for the edition-2024 crates, hence rustup), and relaxing Ubuntu's
-# AppArmor userns restriction for mkosi's sandbox (see the install step).
+# nspawn, rpm for the extctl RPM, dnf to bootstrap mkosi's Fedora tools
+# tree, a current Rust (apt's cargo is too old for the edition-2024
+# crates, hence rustup), and relaxing Ubuntu's AppArmor userns
+# restriction for mkosi's sandbox (see the install step).
 #
 # The image is built signed with the throwaway test identity that
 # `make init` generates, kept job-private under a per-job
@@ -72,7 +73,7 @@ jobs:
       - name: Install host dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y rpm jq systemd-container sbsigntool mtools
+          sudo apt-get install -y rpm jq systemd-container sbsigntool mtools dnf
           # Ubuntu 24.04's AppArmor restriction (kernel.apparmor_restrict_
           # unprivileged_userns=1) leaves mkosi's unprivileged sandbox without
           # CAP_SETPCAP, and its capability setup dies with EPERM. This runner

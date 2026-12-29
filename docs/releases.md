@@ -93,12 +93,12 @@ apart; see docs/update-server.md for the store configuration.
 `.github/workflows/ci.yml` runs `make lint`, `make build`, and
 `make test` on every push to `main` and every pull request,
 including forks, on a GitHub-hosted `ubuntu-24.04` runner. mkosi
-builds the Fedora image from its tools tree, so the host needs no
-Fedora toolchain; the job installs `systemd-container` (nspawn),
-`rpm`, and a current Rust, relaxes Ubuntu's AppArmor
-unprivileged-userns restriction for mkosi's sandbox, then runs
-the smoke suite on the nspawn backend (`BACKEND=nspawn`), which
-needs no KVM. The image is built
+builds the Fedora image from its pinned Fedora tools tree, so the
+host needs only `dnf` to bootstrap it; the job installs
+`systemd-container` (nspawn), `rpm`, `dnf`, and a current Rust,
+relaxes Ubuntu's AppArmor unprivileged-userns restriction for
+mkosi's sandbox, then runs the smoke suite on the nspawn backend
+(`BACKEND=nspawn`), which needs no KVM. The image is built
 signed with the generated test identity (kept in a per-job temp
 directory), not unsigned, because an unsigned image cannot boot
 under `usr=signed`; the nspawn backend dissects the image without
@@ -113,9 +113,10 @@ docs/testing-strategy.md.
 `.github/workflows/release.yml` builds, signs and publishes the
 production image when the workflow is dispatched manually.
 It runs on a GitHub-hosted `ubuntu-24.04` runner: mkosi builds the
-Fedora image from its tools tree, so no Fedora host toolchain is
-needed. The job installs the signing host tools (`sbsigntools`,
-`mtools`, `jq`, `rpm`) and a current Rust, builds unsigned for the
+Fedora image from its pinned Fedora tools tree, so the host needs
+only `dnf` to bootstrap it. The job installs the signing host tools
+(`sbsigntools`, `mtools`, `jq`, `rpm`, `dnf`) and a current Rust,
+builds unsigned for the
 `desktop,shell` profiles (override with the `OPERATOR_PROFILES`
 repository variable), signs the UKI and verity root hash, signs the
 update manifest, and publishes the signed artifacts to the R2 update

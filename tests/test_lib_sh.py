@@ -505,6 +505,20 @@ def test_spice_packages_stay_in_tools_tree_canary() -> None:
         assert pkg in conf
 
 
+def test_tools_tree_distribution_stays_fedora_canary() -> None:
+    """Contract canary: the default tools tree must always be Fedora.
+
+    Unpinned, mkosi follows the host distribution (Ubuntu -> Debian), so a
+    hosted build tries to bootstrap a Debian tools tree for a Fedora image
+    and dies demanding debian-archive-keyring on the host. Fedora hosts
+    masked it because the default already resolved to Fedora there.
+    Parsing mkosi.conf is the direct check; a cross-distro bootstrap
+    belongs in CI, not this host suite.
+    """
+    conf = (ROOT / "mkosi.conf").read_text()
+    assert "ToolsTreeDistribution=fedora" in conf
+
+
 def test_make_no_tpm_targets_expand_tpm_no() -> None:
     """`make vm-no-tpm` boots with --tpm=no; `make test-no-tpm` sets the gate.
 

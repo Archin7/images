@@ -48,7 +48,8 @@ done:
   `desktop,shell,devel` build + `make test` on pushes to `main` and
   pull requests (including forks) on GitHub-hosted `ubuntu-24.04`
   runners, smoke tests on the nspawn backend; hosted jobs relax
-  Ubuntu's AppArmor userns restriction for mkosi's sandbox.
+  Ubuntu's AppArmor userns restriction for mkosi's sandbox and
+  install dnf to bootstrap the pinned Fedora tools tree.
   VM-only suites skip there and run locally under the VM backend.
   Release
   signing/publishing stays manual-dispatch in `release.yml`, also

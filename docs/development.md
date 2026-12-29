@@ -100,8 +100,9 @@ of the host rather than of the toolchain:
   tools tree, which the host provides; the shell does not try to
   replace it. Building an image still needs the usual host setup
   (see `README.md` and `docs/architecture.md`). On Ubuntu 24.04
-  that includes relaxing `kernel.apparmor_restrict_unprivileged_userns`
-  for mkosi's unprivileged sandbox; CI sets it on its ephemeral
+  that includes a host `dnf` binary to bootstrap the Fedora tools
+  tree and relaxing `kernel.apparmor_restrict_unprivileged_userns`
+  for mkosi's unprivileged sandbox; CI sets both on its ephemeral
   runner.
 - The VM test backend needs KVM on the host. The shell can run
   the pure suites and lint, but booting the image under QEMU is a

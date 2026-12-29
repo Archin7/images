@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Build, sign and publish the production image when the workflow is
 # dispatched manually on a GitHub-hosted runner. mkosi builds the Fedora
-# image from its tools tree, so no Fedora host toolchain is needed;
+# image from its tools tree; the host only needs dnf to bootstrap it.
 # signing prefers the tools tree's systemd 262 ukify/measure/repart
 # copies when present (see tools/sign-image).
 #
@@ -57,7 +57,7 @@ jobs:
       - name: Install host dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y rpm jq mtools sbsigntools
+          sudo apt-get install -y rpm jq mtools sbsigntools dnf
           # Ubuntu 24.04's AppArmor restriction (kernel.apparmor_restrict_
           # unprivileged_userns=1) leaves mkosi's unprivileged sandbox without
           # CAP_SETPCAP, and its capability setup dies with EPERM. This runner
