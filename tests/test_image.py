@@ -24,7 +24,16 @@ from pathlib import Path
 
 import pytest
 
-from smokeenv import ADMIN_PASSWORD, ADMIN_USER, HOSTNAME, ROOT, run_host
+from smokeenv import (
+    ADMIN_PASSWORD,
+    ADMIN_USER,
+    HOSTNAME,
+    ROOT,
+    capability_skip,
+    is_pcrlock_token,
+    pcrlock_enrollment_problems,
+    run_host,
+)
 
 # Journal/service failures that are expected on a clean first boot. Anything
 # else matching the checks below is a test failure. Keep every pattern
@@ -134,13 +143,12 @@ def _tokens(machine, part: str) -> dict[int, dict]:
 
 
 def _is_pcrlock(token: dict) -> bool:
-    """A systemd-tpm2 token that unseals through the pcrlock NV index."""
-    value = token.get("tpm2_pcrlock", token.get("tpm2-pcrlock"))
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        return value.strip().lower() == "true"
-    return "pcrlock" in token
+    """A systemd-tpm2 token that unseals through the pcrlock NV index.
+
+    Delegates to smokeenv so only the explicit flag counts; a key-presence
+    fallback would misclassify the neighbouring NV-policy field.
+    """
+    return is_pcrlock_token(token)
 
 
 def test_no_unexpected_error_priority_entries(machine) -> None:
@@ -296,9 +304,10 @@ def test_coredump_captures_crash(machine) -> None:
     systemd 262's manager (`systemd-coredumpd.service`) upholds the
     register unit that points `kernel.core_pattern` at it. Assert
     that chain (enabled, active, pattern), then crash a throwaway
-    shell and require `coredumpctl` to find the dump. Placed after
-    the journal-error assertions: a deliberate crash legitimately
-    logs at error priority. The dump is removed again afterwards.
+    shell and require `coredumpctl` to find the dump. It must run
+    after the journal-error assertions in the same session (collection
+    skips it otherwise): a deliberate crash legitimately logs at error
+    priority. The dump is removed again afterwards.
     """
     result = machine.ssh("systemctl", "is-enabled", "systemd-coredumpd.service")
     assert result.stdout.strip() == "enabled", (
@@ -335,7 +344,8 @@ def test_coredump_captures_crash(machine) -> None:
     assert crashed.returncode != 0, "throwaway shell did not crash"
 
     listing = ""
-    for _ in range(30):
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
         result = machine.ssh("coredumpctl", "list", "--no-legend")
         listing = result.stdout
         if listing.strip():
@@ -765,7 +775,7 @@ def test_shipped_update_manifest_trust_chain(machine, tmp_path) -> None:
     pass.
     """
     if machine.ssh("test", "-f", IMPORT_PUBRING).returncode != 0:
-        pytest.skip(f"{IMPORT_PUBRING} is not shipped in this image")
+        capability_skip(f"{IMPORT_PUBRING} is not shipped in this image")
     dev_pubring = (
         Path(ROOT)
         / "mkosi.profiles/devel/mkosi.extra/usr/lib/systemd/import-pubring.pgp"
@@ -773,7 +783,7 @@ def test_shipped_update_manifest_trust_chain(machine, tmp_path) -> None:
     guest = machine.ssh("sha256sum", IMPORT_PUBRING)
     assert guest.returncode == 0, guest.stderr
     if guest.stdout.split()[0] != hashlib.sha256(dev_pubring.read_bytes()).hexdigest():
-        pytest.skip(
+        capability_skip(
             "the image was built with a different update keyring than this "
             "checkout's dev update key"
         )
@@ -794,7 +804,7 @@ def test_shipped_update_manifest_trust_chain(machine, tmp_path) -> None:
         "uv", "run", "python", "updates/sign.py", "--dir", str(source), timeout=120
     )
     if signed.returncode != 0:
-        pytest.skip(
+        capability_skip(
             "the dev update-signing key is unavailable in this checkout "
             f"(`make update-key`): {signed.stderr.strip()}"
         )
@@ -828,7 +838,7 @@ def test_shipped_update_manifest_trust_chain(machine, tmp_path) -> None:
 def test_homed_and_home_partition(machine) -> None:
     """Desktop-family images carry a dedicated home partition and homed."""
     if not _is_desktop_image(machine):
-        pytest.skip("base image without the desktop component (homed is desktop-only)")
+        capability_skip("base image without the desktop component (homed is desktop-only)")
     if getattr(machine, "backend", "vm") != "nspawn":
         # nspawn dissects with the home volume absent, so the partition
         # device is not visible there; the homed asserts below still run.
@@ -875,7 +885,7 @@ def test_homed_verifier_is_yescrypt(machine) -> None:
     against the credential the suite provisioned.
     """
     if not _is_desktop_image(machine):
-        pytest.skip("base image without the desktop component (homed is desktop-only)")
+        capability_skip("base image without the desktop component (homed is desktop-only)")
     path = f"/var/lib/systemd/home/{ADMIN_USER}.identity"
     identity = machine.ssh("cat", path)
     assert identity.returncode == 0, f"cannot read {path}: {identity.stderr}"
@@ -942,6 +952,10 @@ def test_pcrlock_policy_bound(machine) -> None:
             f"{part} still carries value-based TPM2 token(s) {value}; "
             "libcryptsetup tries them first, so PCR 11 protects nothing.\n"
             + dump_text
+        )
+        problems = pcrlock_enrollment_problems(exported)
+        assert not problems, (
+            f"{part} pcrlock enrollment incomplete: " + "; ".join(problems)
         )
 
     # PCR 11 is only predictable because operator-pcrlock-lock-uki describes the

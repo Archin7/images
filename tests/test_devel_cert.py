@@ -69,20 +69,30 @@ def test_devel_without_cert_is_an_error(tmp_path: Path) -> None:
     assert "make keys" in result.stderr
 
 
-def test_ship_cert_is_gone_and_clean_covers_both_paths() -> None:
-    lib = (ROOT / "tools/lib.sh").read_text()
-    makefile = (ROOT / "Makefile").read_text()
-    assert "ship_cert" not in lib
-    assert "ship_cert" not in makefile
-    assert "mkosi.profiles/devel/mkosi.extra/usr/lib/operator/mkosi.crt" in makefile
-    gitignore = (ROOT / ".gitignore").read_text()
-    assert "mkosi.profiles/devel/mkosi.extra/usr/lib/operator/mkosi.crt" in gitignore
+def test_clean_setup_removes_both_staged_cert_paths() -> None:
+    """`make clean-setup` must drop the cert at both staged locations.
+
+    Checked by expansion (`make -n`), not by grepping the Makefile text:
+    what matters is that the recipe that runs removes both paths, so a
+    stale cert cannot survive clean into the next build. (The old test
+    pinned the path spellings in Makefile/.gitignore/lib.sh.)
+    """
+    result = subprocess.run(
+        ["make", "-n", "clean-setup"], cwd=ROOT, capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+    assert str(CORE_CERT) in result.stdout
+    assert str(DEVEL_CERT) in result.stdout
 
 
 def test_images_ship_no_verity_trust_anchor() -> None:
-    """mkosi copies the cwd signing cert into /usr/lib/verity.d/ on every
+    """Contract canary: operator-core must strip mkosi's verity cert copy.
+
+    mkosi copies the cwd signing cert into /usr/lib/verity.d/ on every
     build; operator-core must remove it so no image auto-trusts the build
     signer. Devel images carry the cert only as the untrusted
-    /usr/lib/operator/mkosi.crt copy."""
+    /usr/lib/operator/mkosi.crt copy. The RemoveFiles entry is build
+    config with no host-side behaviour to run instead.
+    """
     core = (ROOT / "components/operator-core/mkosi.conf").read_text()
     assert "/usr/lib/verity.d/*.crt" in core

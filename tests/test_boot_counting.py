@@ -30,11 +30,13 @@ drives one VM lifetime through repeated *real* systemd-boot boots (the
    is sticky, and with no `default @saved` nothing pins the old entry;
    fallback comes from the exhausted counter sorting last).
 
-Hermetic: the built image is staged into a short `/tmp` directory
-(the deep worktree path breaks swtpm's AF_UNIX socket bind), so every
-run gets fresh TPM state; the staging directory and VM are removed in
-`finally`. Set `OPERATOR_BOOTCOUNT_IMAGE_DIR` to stage from a build
-made with `OUTPUT_DIR=` instead of the default `mkosi.output`.
+Hermetic: the built image is staged under the worktree `.state/` tree
+(on the large root filesystem, not quota-capped tmpfs `/tmp`), reached
+through a short `$XDG_RUNTIME_DIR` symlink so swtpm's AF_UNIX socket path
+stays short, so every run gets fresh TPM state; the staging symlink,
+staging directory and VM are removed in `finally`. Set
+`OPERATOR_BOOTCOUNT_IMAGE_DIR` to stage from a build made with
+`OUTPUT_DIR=` instead of the default `mkosi.output`.
 """
 
 from __future__ import annotations
@@ -289,7 +291,18 @@ def counted_vm(tmp_path_factory: pytest.TempPathFactory):
     )
     work = tmp_path_factory.mktemp("bootcount")
     key, cert = _generate_ssh_key(work)
-    staging = Path(tempfile.mkdtemp(prefix="opbc-", dir="/tmp"))
+    # Stage on the root filesystem under .state (multi-GiB image; /tmp is
+    # tmpfs and quota-capped on this host), but boot through a short
+    # $XDG_RUNTIME_DIR symlink: swtpm binds <output>.tpmstate/sock and the
+    # deep worktree path breaks that AF_UNIX bind.
+    staging_root = ROOT / ".state" / "bootcount-test"
+    staging_root.mkdir(parents=True, exist_ok=True)
+    staging_real = Path(tempfile.mkdtemp(prefix="opbc-", dir=staging_root))
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp")
+    staging_link = runtime / f"opbc-{staging_real.name}"
+    staging_link.unlink(missing_ok=True)
+    staging_link.symlink_to(staging_real, target_is_directory=True)
+    staging = staging_link
     proc: subprocess.Popen[bytes] | None = None
     log_handle = None
     try:
@@ -320,7 +333,6 @@ def counted_vm(tmp_path_factory: pytest.TempPathFactory):
             time.sleep(0.5)
         else:
             vm.fail("the guest never became reachable on the factory boot")
-        time.sleep(3)
         yield vm
     finally:
         if proc is not None:
@@ -328,7 +340,8 @@ def counted_vm(tmp_path_factory: pytest.TempPathFactory):
         if log_handle is not None:
             log_handle.close()
         ssh_control_exit(MACHINE)
-        shutil.rmtree(staging, ignore_errors=True)
+        shutil.rmtree(staging_real, ignore_errors=True)
+        staging_link.unlink(missing_ok=True)
 
 
 def _entries(vm: CountedMachine) -> set[str]:
@@ -455,7 +468,6 @@ def test_boot_counting_end_to_end(counted_vm: CountedMachine) -> None:
     vm.record("renamed to +3-0:", (renamed.stdout + renamed.stderr).rstrip())
     assert counted(3, 0) in renamed.stdout, renamed.stderr
     _reboot(vm, "counted clean")
-    time.sleep(2)
     journal = _wait_journal(vm, "Marked boot as 'good'")
     bless_lines = [l for l in journal.splitlines() if "bless-boot" in l.lower()
                    or "Marked boot" in l or "Health check" in l]
@@ -503,7 +515,6 @@ def test_boot_counting_end_to_end(counted_vm: CountedMachine) -> None:
 
     for attempt in (1, 2, 3):
         _reboot(vm, f"failing boot {attempt}")
-        time.sleep(2)
         journal = _wait_journal(vm, "Health check: 1 units have failed")
         entries = _entries(vm)
         expected = counted(3 - attempt, attempt)
@@ -527,7 +538,6 @@ def test_boot_counting_end_to_end(counted_vm: CountedMachine) -> None:
     assert counted(0, 3) in removed.stdout, removed.stderr
     for label in ("fallback", "fallback again"):
         _reboot(vm, label)
-        time.sleep(2)
         _wait_system_running(vm, "running")
         entries = _entries(vm)
         listing = vm.ssh("bootctl", "list", "--no-pager", timeout=60)

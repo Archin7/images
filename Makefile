@@ -41,6 +41,12 @@ OUTPUT_DIR ?=
 BACKEND ?= vm
 DEMO_IMAGE ?=
 DEMO_CMD ?=
+# Strict test mode: runtime capability skips (missing devel keyring,
+# non-desktop image, missing host tools) fail instead of skipping.
+# Backend skips (--skip-image, nspawn vm_only) still skip. STRICT=0
+# allows a local production-image run whose missing devel keyring is
+# expected; see docs/testing-strategy.md.
+STRICT ?= 1
 
 .PHONY: help init keys doctor setup rpm build live iso iso-test sysext lint test \
           vm vm-no-tpm vnc spice shell run ssh update summary output stop demo demo-stop \
@@ -223,35 +229,35 @@ test: init
 > @. "$(LIB)"
 > cd_root
 > require_fresh_image
-> OPERATOR_TEST_BACKEND="$(BACKEND)" OPERATOR_TEST_UPDATE_PROFILES="$(PROFILES)" uv run pytest
+> OPERATOR_TEST_STRICT="$(STRICT)" OPERATOR_TEST_BACKEND="$(BACKEND)" OPERATOR_TEST_UPDATE_PROFILES="$(PROFILES)" uv run pytest --durations=10
 
 test-image: init
 > @. "$(LIB)"
 > cd_root
 > require_fresh_image
 > note "Image smoke tests only (backend $(BACKEND); VM-only tests skip under nspawn)"
-> OPERATOR_TEST_BACKEND="$(BACKEND)" uv run pytest tests/test_image.py
+> OPERATOR_TEST_STRICT="$(STRICT)" OPERATOR_TEST_BACKEND="$(BACKEND)" uv run pytest tests/test_image.py
 
 test-update: init
 > @. "$(LIB)"
 > cd_root
 > require_image
 > note "OTA upgrade test: boots the built image, builds the next version, upgrades in the guest"
-> OPERATOR_TEST_UPDATE_PROFILES="$(PROFILES)" uv run pytest tests/test_update.py
+> OPERATOR_TEST_STRICT="$(STRICT)" OPERATOR_TEST_UPDATE_PROFILES="$(PROFILES)" uv run pytest tests/test_update.py
 
 test-bootcount: init
 > @. "$(LIB)"
 > cd_root
 > require_image "$(if $(OUTPUT_DIR),$(OUTPUT_DIR),mkosi.output)"
 > note "Boot-counting test: boots the built image through systemd-boot repeatedly"
-> OPERATOR_BOOTCOUNT_IMAGE_DIR="$(if $(OUTPUT_DIR),$(OUTPUT_DIR),$(ROOT)/mkosi.output)" uv run pytest tests/test_boot_counting.py
+> OPERATOR_TEST_STRICT="$(STRICT)" OPERATOR_BOOTCOUNT_IMAGE_DIR="$(if $(OUTPUT_DIR),$(OUTPUT_DIR),$(ROOT)/mkosi.output)" uv run pytest tests/test_boot_counting.py
 
 test-no-tpm: init
 > @. "$(LIB)"
 > cd_root
 > require_image "$(if $(OUTPUT_DIR),$(OUTPUT_DIR),mkosi.output)"
 > note "No-TPM test: boots the built image with --tpm=no through the passphrase first-boot flow"
-> OPERATOR_TEST_NO_TPM=1 OPERATOR_NOTPM_IMAGE_DIR="$(if $(OUTPUT_DIR),$(OUTPUT_DIR),$(ROOT)/mkosi.output)" uv run pytest tests/test_no_tpm.py
+> OPERATOR_TEST_STRICT="$(STRICT)" OPERATOR_TEST_NO_TPM=1 OPERATOR_NOTPM_IMAGE_DIR="$(if $(OUTPUT_DIR),$(OUTPUT_DIR),$(ROOT)/mkosi.output)" uv run pytest tests/test_no_tpm.py
 # The pre-merge ritual: what has to pass before a branch is called done.
 check: lint test
 vm: init

@@ -209,6 +209,24 @@ class NoTpmVM:
             f"never saw {needle!r}\n" + self.clean_text()[start:][-6000:]
         )
 
+    def wait_for_output_growth(self, timeout: float = 10) -> bool:
+        """Poll until the console emits new output; False on timeout.
+
+        Replaces blind sleeps between TUI keystrokes: the wizard redraws
+        after each accepted key, so growth is the observable condition.
+        Returns False (rather than raising) so a screen that does not
+        redraw does not abort a flow the following wait_for will judge.
+        """
+        start = len(self.clean_text())
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if len(self.clean_text()) > start:
+                return True
+            if self.proc is not None and self.proc.poll() is not None:
+                return False
+            time.sleep(0.25)
+        return False
+
     def _pids_referencing_staging(self) -> list[int]:
         needle = str(self.staging).encode()
         found = []
@@ -337,8 +355,12 @@ class NoTpmVM:
                 self.wait_for("~]$", timeout=60, since=off)
             except Exception:
                 continue
+            off = len(self.clean_text())
             self.send("exit\r")
-            time.sleep(2)
+            try:
+                self.wait_for("login:", timeout=30, since=off)
+            except Exception:
+                pass
             return
 
     def wait_ssh(self, timeout: float = 360) -> None:
@@ -467,12 +489,10 @@ def _cleanup(vm: NoTpmVM) -> None:
 def _enter_recovery(vm: NoTpmVM) -> None:
     vm.wait_for("Recovery key (Operator-root)", timeout=300)
     vm.send("\r")
-    time.sleep(2)
     vm.wait_for("Press Enter once you have written it down", timeout=120)
     vm.send("\r")
     vm.wait_for("Recovery key (Operator-swap)", timeout=300)
     vm.send("\r")
-    time.sleep(2)
     vm.wait_for("Press Enter once you have written it down", timeout=120)
     vm.send("\r")
 
@@ -502,16 +522,24 @@ def notpm_vm(tmp_path_factory: pytest.TempPathFactory) -> NoTpmVM:
 @pytest.mark.notpm
 def test_no_tpm_end_to_end(notpm_vm: NoTpmVM) -> None:
     vm = notpm_vm
-    # Boot 0: prompt appears, wait past the 90s root-device timeout with
-    # nothing entered, then kill (reboot-during-prompt must resume next boot).
+    # Boot 0: prompt appears, poll past the 90s root-device timeout with
+    # nothing entered (failing as soon as the boot gives up), then kill
+    # (reboot-during-prompt must resume next boot).
     vm.launch(SETTINGS_CREDS, "boot0-reboot-during-prompt")
     vm.wait_for("Choose a disk encryption passphrase", timeout=420)
-    time.sleep(95)
-    tail = vm.clean_text()[vm.clean_text().rfind(
-        "Choose a disk encryption passphrase"
-    ):]
-    assert "Timed out waiting for device" not in tail, tail[-3000:]
-    assert "You are in emergency mode" not in tail, tail[-3000:]
+    deadline = time.monotonic() + 95
+    while time.monotonic() < deadline:
+        tail = vm.clean_text()[vm.clean_text().rfind(
+            "Choose a disk encryption passphrase"
+        ):]
+        assert "Timed out waiting for device" not in tail, tail[-3000:]
+        assert "You are in emergency mode" not in tail, tail[-3000:]
+        if vm.proc is not None and vm.proc.poll() is not None:
+            raise AssertionError(
+                f"VM exited during prompt wait status={vm.proc.returncode}\n"
+                + tail[-3000:]
+            )
+        time.sleep(0.5)
     vm.kill()
 
     # Boot 1: mismatch retry, correct pair, recovery enrollment, kill before
@@ -543,30 +571,30 @@ def test_no_tpm_end_to_end(notpm_vm: NoTpmVM) -> None:
     )
     vm.send(DISK_PASS + "\r")
     vm.wait_for("Operator First Boot", timeout=600)
-    time.sleep(2)
+    vm.wait_for_output_growth()
     for _ in range(4):
         vm.send("\x1b[B")
-        time.sleep(0.3)
+        vm.wait_for_output_growth(timeout=2)
     vm.send("\r")  # Admin user form
-    time.sleep(1)
+    vm.wait_for_output_growth()
     vm.send(ADMIN_USER)
     vm.send("\r")
-    time.sleep(0.5)
+    vm.wait_for_output_growth(timeout=5)
     vm.send(ADMIN_PASSWORD)
     vm.send("\r")
-    time.sleep(0.5)
+    vm.wait_for_output_growth(timeout=5)
     vm.send(ADMIN_PASSWORD)
     vm.send("\r")
-    time.sleep(0.5)
+    vm.wait_for_output_growth(timeout=5)
     vm.wait_for("Username and password look good", timeout=120)
     vm.send("\r")
-    time.sleep(2)
+    vm.wait_for_output_growth()
     vm.send("\x1b[B\x1b[B")
-    time.sleep(0.5)
+    vm.wait_for_output_growth(timeout=5)
     vm.send("\r")  # Done
-    time.sleep(0.5)
+    vm.wait_for_output_growth(timeout=5)
     vm.send("\x1b[B\x1b[B")
-    time.sleep(0.5)
+    vm.wait_for_output_growth(timeout=5)
     vm.send("\r")  # Done
     vm.wait_ssh(timeout=600)
     ssh_control_exit(MACHINE)
@@ -598,7 +626,6 @@ def test_no_tpm_end_to_end(notpm_vm: NoTpmVM) -> None:
         timeout=600, since=off,
     )
     vm.send(WRONG_PASS + "\r")
-    time.sleep(3)
     vm.wait_for(
         "Please enter passphrase or recovery key for disk Operator-root",
         timeout=180, since=off,
@@ -633,7 +660,11 @@ def test_no_tpm_end_to_end(notpm_vm: NoTpmVM) -> None:
     assert final.returncode == 0, final.stderr
     assert "/dev/tpm" not in final.stdout or "No such" in final.stdout
     vm.sh("systemctl poweroff", timeout=60)
-    time.sleep(3)
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if vm.proc is None or vm.proc.poll() is not None:
+            break
+        time.sleep(0.5)
     vm.kill()
 
     # Factory reset: prompt returns, volumes recreated, recovery re-enrolled,

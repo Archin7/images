@@ -3,6 +3,8 @@
 [Unit]
 Description=Re-bind LUKS volumes with TPM pcrlock policy
 Documentation=man:systemd-pcrlock(8)
+StartLimitIntervalSec=0
+StartLimitBurst=0
 # The recovery key must exist before the value-based token is dropped, or a
 # broken pcrlock policy would leave the machine with no way in. The first-boot
 # wizard enrolls it and only completes late in sysinit, so this unit runs at

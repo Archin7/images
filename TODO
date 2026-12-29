@@ -11,7 +11,9 @@ todo:
 • live: verify installed first boot on real hardware (a real TPM unseal
   AND that the pcrlock token is the one that unseals: no recovery-key prompt
   is not evidence, the value-based token masks it; swtpm exercises the flow
-  in the VM, real firmware/TPM quirks still need metal)
+  in the VM, including the no-value-token token-inventory proof and the
+  OTA controlled boot after value-token removal, but real firmware/TPM
+  quirks still need metal)
 • security (P0, done 2026-12-05): the pcrlock enrol removes the
   systemd-repart value token from root and swap after verifying the pcrlock
   binding; a reboot with no value token unlocks both through pcrlock

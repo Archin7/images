@@ -16,7 +16,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from smokeenv import CHILD_ENV
+from smokeenv import CHILD_ENV, capability_skip
 
 ROOT = Path(__file__).resolve().parent.parent
 LIB = ROOT / "tools" / "lib.sh"
@@ -180,6 +180,7 @@ def test_wrong_pcr_key_is_upgraded(tmp_path: Path) -> None:
 
 
 def test_sign_image_refuses_a_uri_without_a_provider_source(tmp_path: Path) -> None:
+    """Contract canary: sign-image must refuse a bare token URI."""
     cert = generate(tmp_path, 4096)
     result = subprocess.run(
         [
@@ -201,6 +202,7 @@ def test_sign_image_refuses_a_uri_without_a_provider_source(tmp_path: Path) -> N
 
 
 def test_sign_image_accepts_a_provider_uri(tmp_path: Path) -> None:
+    """Contract canary: a provider URI is accepted, then stops at the missing artifact."""
     cert = generate(tmp_path, 4096)
     result = subprocess.run(
         [
@@ -240,11 +242,11 @@ def test_sign_image_enrolls_key_on_esp(tmp_path: Path) -> None:
     boot = tools / "usr/lib/systemd/boot/efi/systemd-bootx64.efi"
     stub = tools / "usr/lib/systemd/boot/efi/linuxx64.efi.stub"
     if not all(p.is_file() for p in (ukify, repart, boot, stub)):
-        pytest.skip("mkosi tools tree not present")
+        capability_skip("mkosi tools tree not present")
     for cmd in ("sbsign", "sbvarsign", "sbsiglist", "sbverify", "jq",
                 "openssl", "mdir", "mcopy", "mmd"):
         if shutil.which(cmd) is None:
-            pytest.skip(f"{cmd} not found")
+            capability_skip(f"{cmd} not found")
 
     cert = generate(tmp_path, 4096)
     key = tmp_path / "key.pem"

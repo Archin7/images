@@ -23,6 +23,176 @@ CHILD_ENV = {
 }
 
 
+def strict_tests() -> bool:
+    """Strict mode: a missing capability is a failure, not a skip.
+
+    The Makefile `test` targets set OPERATOR_TEST_STRICT=1 by default, so a
+    green `make test` really exercised the covered paths. Backend skips
+    (--skip-image, nspawn vm_only, the no-TPM gate) are collection-time and
+    stay skips even in strict mode; only runtime capability skips (see
+    capability_skip) become failures. Set OPERATOR_TEST_STRICT=0 for a
+    production-image local run whose missing devel keyring is expected.
+    """
+    return os.environ.get("OPERATOR_TEST_STRICT", "").lower() in ("1", "true", "yes")
+
+
+def capability_skip(reason: str) -> None:
+    """Skip for a missing host/guest capability, or fail in strict mode.
+
+    Use at the runtime skip sites that would otherwise green-out real
+    coverage (missing pubring, missing dev key, non-desktop image, missing
+    host tools). Never returns: pytest.skip and the strict AssertionError
+    both unwind the test. Imported lazily so smokeenv stays pytest-free
+    for importers outside a test session.
+    """
+    import pytest
+
+    if strict_tests():
+        raise AssertionError(f"{reason} [strict mode: OPERATOR_TEST_STRICT]")
+    pytest.skip(reason)
+
+
+def pid_alive(pid: int) -> bool:
+    """True when `pid` exists (permission errors still mean it exists)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def proc_cmdline(pid: int) -> str:
+    """The NUL-separated cmdline of `pid` as one string, or empty."""
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return ""
+    return raw.replace(b"\0", b" ").decode(errors="replace").strip()
+
+
+def stale_machine_blocker(
+    machine: str,
+    state_path: Path | None = None,
+    cmdline: str | None = None,
+) -> str | None:
+    """Actionable blocker when a leaked test VM owns `machine`, else None.
+
+    Machine names are deterministic per worktree, so a VM leaked by a dead
+    pytest session blocks every later run with an opaque mkosi error and a
+    cascade of fixture errors. Detect that state before booting: the mkosi
+    state file names the pid, and the pid must still be alive with a cmdline
+    that is the smoke VM for exactly this machine name. Anything else (no
+    state, dead pid, unrelated process reusing the pid) is not a blocker.
+    """
+    path = state_path or machine_state_path(machine)
+    try:
+        state = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(state, dict) or state.get("Machine") != machine:
+        return None
+    pid = state.get("Pid")
+    if not isinstance(pid, int) or pid <= 0 or not pid_alive(pid):
+        return None
+    cmd = proc_cmdline(pid) if cmdline is None else cmdline
+    if "mkosi vm" not in cmd:
+        return None
+    if f"--machine {machine}" not in cmd and f"--machine={machine}" not in cmd:
+        return None
+    return (
+        f"stale test VM '{machine}' is still running (mkosi pid {pid}): "
+        f"{cmd[:300]}\n"
+        f"stop that recorded pid (verify /proc/{pid}/cmdline first, then "
+        f"SIGTERM its process group), or `make stop` if this worktree "
+        f"started it; then rerun. Refusing to cascade fixture errors."
+    )
+
+
+def is_pcrlock_token(token: dict) -> bool:
+    """True for a systemd-tpm2 token bound through the pcrlock NV index.
+
+    Only the explicit `tpm2_pcrlock` flag counts. The neighbouring
+    `tpm2_pcrlock_nv` field is the NV policy blob and says nothing about the
+    token type, so a substring/key-presence fallback would misclassify
+    tokens and could green a boot the pcrlock token never carried.
+    """
+    value = token.get("tpm2_pcrlock", token.get("tpm2-pcrlock"))
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() == "true"
+    return False
+
+
+def pcrlock_token_ok(token: dict) -> bool:
+    """True for a pcrlock token carrying an NV policy and a real hash.
+
+    Mirrors operator-pcrlock-enroll.sh's proof: the token must carry the
+    pcrlock NV policy (`tpm2_pcrlock_nv`) and a non-zero policy hash. An
+    empty/zero hash is the value-based repart token's shape, which
+    libcryptsetup tries first and which makes PCR 11 protect nothing.
+    systemd-cryptenroll exports `tpm2-policy-hash` as a string on older
+    versions and as a list of hashes on current ones (measured on the
+    systemd 262 guest: a two-entry list); both shapes count, an absent
+    or all-zero field does not.
+    """
+    if not is_pcrlock_token(token):
+        return False
+    nv = token.get("tpm2_pcrlock_nv", token.get("pcrlock"))
+    if nv is None or nv is False or nv == "" or nv == [] or nv == {}:
+        return False
+    raw = token.get("tpm2-policy-hash", token.get("tpm2_policy_hash"))
+    if isinstance(raw, str):
+        hashes = [raw]
+    elif isinstance(raw, (list, tuple)):
+        hashes = [item for item in raw if isinstance(item, str)]
+    else:
+        return False
+    return any(
+        item.strip() and set(item.strip().lower()) != {"0"} for item in hashes
+    )
+
+
+def value_token_ids(tokens: dict[int, dict]) -> list[int]:
+    """Token ids of systemd-tpm2 value-based (non-pcrlock) tokens."""
+    return [
+        token_id
+        for token_id, token in sorted(tokens.items())
+        if token.get("type") == "systemd-tpm2" and not is_pcrlock_token(token)
+    ]
+
+
+def pcrlock_enrollment_problems(tokens: dict[int, dict]) -> list[str]:
+    """Why this token inventory does not prove pcrlock enrollment, or [].
+
+    Green requires all of: no value-based token (it masks the pcrlock
+    token), a pcrlock token carrying an NV policy with a non-empty policy
+    hash, and a systemd-recovery fallback token. Used by the guest pcrlock
+    tests and, with synthetic inventories, as their negative control.
+    """
+    problems: list[str] = []
+    value = value_token_ids(tokens)
+    if value:
+        problems.append(
+            f"value-based systemd-tpm2 token(s) {value} still present; "
+            "libcryptsetup tries them first, so PCR 11 protects nothing"
+        )
+    pcrlocks = [token for token in tokens.values() if is_pcrlock_token(token)]
+    if not pcrlocks:
+        problems.append("no pcrlock token")
+    elif not any(pcrlock_token_ok(token) for token in pcrlocks):
+        problems.append(
+            "pcrlock token lacks an NV policy or has an empty/zero policy hash"
+        )
+    if not any(token.get("type") == "systemd-recovery" for token in tokens.values()):
+        problems.append("no systemd-recovery token")
+    return problems
+
+
 def run_host(
     *args: str, timeout: float | None = None
 ) -> subprocess.CompletedProcess[str]:

@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from smokeenv import capability_skip
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "updates"))
@@ -372,7 +373,7 @@ def test_pkcs7_roundtrip_and_tamper_detection(tmp_path: Path, monkeypatch) -> No
     import shutil
 
     if shutil.which("openssl") is None:
-        pytest.skip("openssl not available")
+        capability_skip("openssl not available")
     key = tmp_path / "pkcs7.key"
     cert = tmp_path / "pkcs7.crt"
     subprocess.run(

@@ -226,7 +226,12 @@ def test_symlink_to_elsewhere_is_repointed(tmp_path: Path) -> None:
 
 
 def test_init_shared_waits_for_the_adoption_lock(tmp_path: Path) -> None:
-    """Adoption is serialised: a second init blocks while one holds the lock."""
+    """Adoption is serialised: init cannot finish while the lock is held.
+
+    Behavioural, not wall-clock: while the holder keeps the flock the
+    contender must stay running and must not have linked the cache; once
+    the holder releases, the contender completes and links it.
+    """
     cache = tmp_path / "cache"
     data = tmp_path / "data"
     work = tmp_path / "wt"
@@ -234,21 +239,48 @@ def test_init_shared_waits_for_the_adoption_lock(tmp_path: Path) -> None:
     lock = cache / "operator" / "init.lock"
     lock.parent.mkdir(parents=True)
     held = tmp_path / "held"
+    release = tmp_path / "release"
     holder = subprocess.Popen(
-        ["flock", str(lock), "bash", "-c", f'touch "{held}"; sleep 1']
+        [
+            "flock",
+            str(lock),
+            "bash",
+            "-c",
+            f'touch "{held}"; while [ ! -f "{release}" ]; do sleep 0.05; done',
+        ]
     )
+    contender: subprocess.Popen[str] | None = None
     try:
         deadline = time.monotonic() + 5
         while not held.exists():
             assert time.monotonic() < deadline, "the lock holder never started"
             time.sleep(0.01)
-        started = time.monotonic()
-        result = init_shared_worktree(work, cache, data)
-        elapsed = time.monotonic() - started
+        contender = subprocess.Popen(
+            ["bash", "-c", INIT_SCRIPT],
+            cwd=work,
+            env=init_env(cache, data),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            assert contender.poll() is None, (
+                "init_shared finished while the adoption lock was held"
+            )
+            assert not (work / "mkosi.cache").is_symlink(), (
+                "cache linked while the adoption lock was held"
+            )
+            time.sleep(0.05)
+        release.touch()
+        _, err = contender.communicate(timeout=30)
+        assert contender.returncode == 0, err
+        assert (work / "mkosi.cache").is_symlink()
     finally:
+        release.touch()
         holder.wait()
-    assert result.returncode == 0, result.stderr
-    assert elapsed >= 0.8, f"init_shared did not wait for the lock ({elapsed:.2f}s)"
+        if contender is not None and contender.poll() is None:
+            contender.kill()
 
 
 def test_parallel_init_adopts_exactly_one_cache(tmp_path: Path) -> None:
@@ -430,52 +462,57 @@ def test_summary_without_profiles_passes_none(tmp_path: Path) -> None:
     assert summary_args(tmp_path, "") == ["run", "mkosi", "summary"]
 
 
-def test_makefile_run_target_uses_shell_verb() -> None:
-    """mkosi 28 removed the `run` verb; `shell -- <cmd>` is the replacement."""
-    makefile = (ROOT / "Makefile").read_text()
-    assert "uv run mkosi -f shell -- sh -c" in makefile
-    assert "mkosi -f run" not in makefile
-    assert 'mkosi_summary "$(PROFILES)"' in makefile
+def _make_dry_run(*args: str) -> str:
+    """`make -n` output: what the target would run, without running it."""
+    result = subprocess.run(
+        ["make", "-n", *args], cwd=ROOT, capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout
 
 
-def test_makefile_spice_target_mirrors_vnc() -> None:
-    """`make spice` boots headless with SPICE on the worktree port.
+def test_make_run_target_expands_to_shell_verb() -> None:
+    """mkosi 28 removed `run`; `make run` must expand to `shell --`."""
+    out = _make_dry_run("run", "RUN_CMD=true")
+    assert "mkosi -f shell" in out
+    assert "mkosi -f run" not in out
 
-    Regression: mkosi runs QEMU from its tools-tree sandbox, whose gui
-    profile ships SDL/OpenGL only, so `-spice` died with "no option
-    group 'spice'". The packages now come from ToolsTreePackages in
-    mkosi.conf; the target must not regress to a display/SDL form.
+
+def test_make_spice_target_expands_headless_spice() -> None:
+    """`make spice` boots headless with SPICE on the worktree port."""
+    out = _make_dry_run("spice")
+    assert "--console=headless" in out
+    assert "-spice addr=" in out
+    assert "wt_port spice" in out
+
+
+def test_spice_packages_stay_in_tools_tree_canary() -> None:
+    """Contract canary: SPICE QEMU modules must stay in ToolsTreePackages.
+
+    mkosi runs QEMU from its tools-tree sandbox, whose gui profile ships
+    SDL/OpenGL only, so `-spice` died with "no option group 'spice'".
+    Parsing mkosi.conf is the direct check; a boot-level check would need
+    the display stack this host suite deliberately avoids.
     """
-    makefile = (ROOT / "Makefile").read_text()
-    assert "run_recorded spice uv run mkosi vm --console=headless" in makefile
-    assert "-spice addr=127.0.0.1,port=$$port,disable-ticketing=on" in makefile
-    assert "-device virtio-vga" in makefile
-    assert "-device virtio-serial-pci" in makefile
-    assert "-chardev spicevmc,id=vdagent,name=vdagent" in makefile
-    assert "-device virtserialport,chardev=vdagent,name=com.redhat.spice.0" in makefile
-    assert 'wt_port spice' in makefile
     conf = (ROOT / "mkosi.conf").read_text()
+    assert "ToolsTreePackages=" in conf
     for pkg in (
         "qemu-ui-spice-core",
         "qemu-ui-spice-app",
         "qemu-char-spice",
         "qemu-audio-spice",
     ):
-        assert f"ToolsTreePackages=" in conf and pkg in conf
+        assert pkg in conf
 
 
-def test_makefile_no_tpm_targets() -> None:
-    """`make vm-no-tpm` / `make test-no-tpm` must stay wired to --tpm=no.
+def test_make_no_tpm_targets_expand_tpm_no() -> None:
+    """`make vm-no-tpm` boots with --tpm=no; `make test-no-tpm` sets the gate.
 
     Regression: the no-TPM flow is opt-in. The manual target records
     itself as vm-no-tpm for ssh/stop, and the test target sets the
     conftest gate so the VM-backed tests run only on request.
     """
-    makefile = (ROOT / "Makefile").read_text()
-    assert "run_recorded vm-no-tpm uv run mkosi vm --tpm=no" in makefile
-    assert "OPERATOR_TEST_NO_TPM=1" in makefile
-    assert "OPERATOR_NOTPM_IMAGE_DIR=" in makefile
-    assert "tests/test_no_tpm.py" in makefile
-    assert 'pidfile="$$(state_dir)/vm-no-tpm.pid"' in makefile
-    assert ".state/no-tpm-test" in makefile
-    assert "OPERATOR_TEST_NO_TPM" in (ROOT / "tests" / "conftest.py").read_text()
+    assert "--tpm=no" in _make_dry_run("vm-no-tpm")
+    out = _make_dry_run("test-no-tpm")
+    assert "OPERATOR_TEST_NO_TPM=1" in out
+    assert "tests/test_no_tpm.py" in out

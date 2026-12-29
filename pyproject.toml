@@ -28,6 +28,7 @@ markers = [
     "update: end-to-end OTA upgrade (VM only; builds a second image and upgrades the guest)",
     "bootcount: end-to-end systemd-boot boot counting (VM only; boots the built image repeatedly)",
     "notpm: end-to-end no-TPM first-boot passphrase flow (VM only; boots the built image with --tpm=no repeatedly)",
+    "after_upgrade: pcrlock-after-update tests; require test_upgrade in the same session (collection skips them otherwise)",
 ]
 
 [tool.uv.sources]

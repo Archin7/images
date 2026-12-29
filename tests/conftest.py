@@ -49,6 +49,8 @@ from smokeenv import (
     ssh_argv,
     ssh_bytes,
     ssh_control_exit,
+    stale_machine_blocker,
+    strict_tests,
     test_backend,
 )
 from update_build import PendingBuild
@@ -80,11 +82,27 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=False,
         help="skip the VM-backed tests (no VM boot) and run only the pure tests",
     )
+    parser.addoption(
+        "--strict-tests",
+        action="store_true",
+        default=False,
+        help="fail (do not skip) on missing host/guest capabilities; "
+        "equivalent to OPERATOR_TEST_STRICT=1 (the Makefile sets it)",
+    )
 
 
+@pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if config.getoption("strict_tests"):
+        os.environ["OPERATOR_TEST_STRICT"] = "1"
     backend = test_backend()
     if config.getoption("--skip-image"):
+        if strict_tests():
+            raise pytest.UsageError(
+                "strict mode (OPERATOR_TEST_STRICT) forbids --skip-image: "
+                "it would skip the guest suites strict mode exists to "
+                "protect; unset OPERATOR_TEST_STRICT for a pure-only run"
+            )
         for item in items:
             if "image" in item.keywords or "update" in item.keywords or "bootcount" in item.keywords or "notpm" in item.keywords:
                 item.add_marker(
@@ -119,7 +137,66 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
                         pytest.mark.skip(
                             reason="requires the VM backend; skipped under OPERATOR_TEST_BACKEND=nspawn"
                         )
+                        )
+    # Stale leaked VM guard and saga dependency run for both the
+    # --skip-image and default branches: under --skip-image every guest
+    # item already carries a skip marker, so the guard's any() below is
+    # false and the saga check is a no-op (test_upgrade is still in
+    # items). Outside it, a VM leaked by a dead pytest session (machine
+    # names are deterministic per worktree) aborts here with the recorded
+    # pid instead of cascading into one fixture error per guest test,
+    # and the pcrlock-after-update tests skip loudly when test_upgrade
+    # is not in the same session to create the state they consume.
+    if backend == "vm" and any(
+        (
+            "image" in item.keywords
+            or "update" in item.keywords
+            or "bootcount" in item.keywords
+            or "notpm" in item.keywords
+            or "vm_only" in item.keywords
+        )
+        and item.get_closest_marker("skip") is None
+        for item in items
+    ):
+        blocker = stale_machine_blocker(MACHINE)
+        if blocker:
+            raise pytest.UsageError(blocker)
+    saga_dependents = [
+        item
+        for item in items
+        if item.name
+        in {
+            "test_pcrlock_policy_covers_the_kernel_after_an_update",
+            "test_pcrlock_alone_unlocks_the_updated_uki",
+            "test_pcrlock_refuses_an_undescribed_uki",
+        }
+    ]
+    if saga_dependents and not any(item.name == "test_upgrade" for item in items):
+        for item in saga_dependents:
+            item.add_marker(
+                pytest.mark.skip(
+                    reason="requires test_upgrade first in the same "
+                    "session (run tests/test_update.py unfiltered)"
+                )
+            )
+    # Coredump ordering: test_coredump_captures_crash deliberately
+    # crashes a process, which legitimately logs at error priority, so
+    # it must run after the journal-error assertions in the same
+    # session. A -k partial run without them skips loudly.
+    coredump = [i for i in items if i.name == "test_coredump_captures_crash"]
+    journal_first = {
+        "test_no_unexpected_error_priority_entries",
+        "test_no_failed_units",
+    }
+    if coredump and not journal_first.issubset({i.name for i in items}):
+        for item in coredump:
+            if item.get_closest_marker("skip") is None:
+                item.add_marker(
+                    pytest.mark.skip(
+                        reason="requires the journal-error tests first in "
+                        "the same session (run tests/test_image.py unfiltered)"
                     )
+                )
     config.stash[UPDATE_SELECTED] = not config.getoption("--skip-image") and any(
         "update" in item.keywords and item.get_closest_marker("skip") is None
         for item in items
@@ -268,6 +345,10 @@ def machine(
 ) -> Machine:
     """Boot the image once (ephemeral first boot) and keep it running for the session."""
     backend = test_backend()
+    if backend == "vm":
+        blocker = stale_machine_blocker(MACHINE)
+        if blocker:
+            raise RuntimeError(blocker)
 
     # Keep the guest console output: on a boot failure it is the only telemetry.
     guest_log = tmp_path_factory.mktemp("guest") / "guest.log"
@@ -283,7 +364,19 @@ def machine(
             return
         try:
             started_build = PendingBuild().start()
-        except Exception:
+        except Exception as exc:
+            note = (
+                f"[background v2 build] failed to start ({exc!r}); "
+                "the upgrade fixture will build on demand"
+            )
+            print(note, flush=True)
+            try:
+                log = ROOT / ".state" / "update-build.log"
+                log.parent.mkdir(parents=True, exist_ok=True)
+                with log.open("a") as fh:
+                    fh.write(f"\n{note}\n")
+            except OSError:
+                pass
             return
         request.config.stash[BACKGROUND_BUILD] = started_build
 
@@ -379,11 +472,16 @@ def background_update_build(
     ).is_dir():
         try:
             request.getfixturevalue("machine")
-        except Exception:
+        except Exception as exc:
             # Let the tests that need the VM (or the upgrade fixture's
             # on-demand build) report the failure themselves; pure tests
-            # must still run.
-            pass
+            # must still run. Logged, not swallowed: a silent pass here
+            # hid the loss of the overlapped build in the audit.
+            print(
+                f"[background v2 build] machine fixture failed ({exc!r}); "
+                "continuing without an overlapped build",
+                flush=True,
+            )
         else:
             pending = request.config.stash.get(BACKGROUND_BUILD, None)
     try:

@@ -135,7 +135,9 @@ grep -Eq '"pcr"[[:space:]]*:[[:space:]]*11([^0-9]|$)' "$POLICY" ||
 
 for part in Operator-root Operator-swap; do
     dev="/dev/disk/by-partlabel/$part"
-    cryptsetup isLuks "$dev" 2>/dev/null || continue
+    [ -e "$dev" ] || continue
+    cryptsetup isLuks "$dev" 2>/dev/null ||
+        die "$part: $dev exists but is not a LUKS volume; refusing to mark enrollment complete"
 
     pcrlock_slot="$(slot_of "$dev" tpm2-pcrlock)" || die "$part: cannot enumerate the LUKS tokens"
     if [ -z "$pcrlock_slot" ]; then
@@ -162,9 +164,17 @@ for part in Operator-root Operator-swap; do
         *'"tpm2_pcrlock_nv":"'*|*'"pcrlock":"'*) ;;
         *) die "$part: the pcrlock token carries no NV policy" ;;
     esac
-    case "$pcrlock_json" in
-        *'"tpm2-policy-hash":"0000000000000000000000000000000000000000000000000000000000000000"'*)
-            die "$part: the pcrlock token has an empty policy hash" ;;
+    # `tpm2-policy-hash` is a string on older systemd and a list of hashes
+    # on current ones (measured: a two-entry list on the systemd 262
+    # guest). Extract every hash value either way; an absent field, an
+    # empty list, or nothing but the 64-zeroes value-token hash fails.
+    flat_json="$(printf '%s' "$pcrlock_json" | tr -d ' \n')"
+    policy_hashes="$(printf '%s' "$flat_json" |
+        sed -n 's/.*"tpm2-policy-hash":\(\[[^]]*\]\|"[^"]*"\).*/\1/p' |
+        tr -d '[]",')"
+    case "$policy_hashes" in
+        *[!0]*) ;;
+        *) die "$part: the pcrlock token has an empty policy hash" ;;
     esac
     note "  => $part is bound to the pcrlock policy (keyslot $pcrlock_slot)"
 
@@ -181,10 +191,10 @@ for part in Operator-root Operator-swap; do
     note "Removing the value-based token from $part (token $value_id)..."
     cryptsetup token remove --token-id "$value_id" "$dev"
 
-    # The token must be gone, the pcrlock token and the recovery token must
-    # have survived.
     left="$(id_of "$dev" tpm2-value)" || die "$part: cannot enumerate the LUKS tokens"
     [ -z "$left" ] || die "$part still has a value-based token (token $left)"
+    pcrlock_left="$(id_of "$dev" tpm2-pcrlock)" || die "$part: cannot enumerate the LUKS tokens"
+    [ -n "$pcrlock_left" ] || die "$part lost its pcrlock token when the value token was removed"
     recovery_slot="$(slot_of "$dev" recovery)" || die "$part: cannot enumerate the LUKS tokens"
     [ -n "$recovery_slot" ] || die "$part lost its recovery token when the value token was removed"
     note "  => $part has no value-based token; the pcrlock token carries the next boot"

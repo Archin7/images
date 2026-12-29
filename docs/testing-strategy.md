@@ -40,9 +40,11 @@ throwaway process in the guest.
 
 #### Masking a unit for a negative build test
 
-To test that the suite fails when a unit does not run, mask the unit in the
-image and rebuild. Four placements behave very differently here, all
-verified against `operator-pcrlock-lock-uki.service`:
+This is a manual recipe, not an automated test: no suite step masks a
+unit and asserts the resulting failure. To check that the suite is
+sensitive to a dead unit, mask it in the image and rebuild. Four
+placements behave very differently here, all verified against
+`operator-pcrlock-lock-uki.service`:
 
 - **Selected profile, `/usr/lib` mask (works).** A throwaway profile under
   `mkosi.profiles/<name>/` whose `mkosi.extra` carries
@@ -164,16 +166,18 @@ with the default backend (`make test`, `make test-update`,
   os-release, and `build` packages run under both backends; the
   keygen→sign→install→ls→remove path is VM-only (`systemd-dissect`
   cannot allocate a user namespace inside the nspawn guest)
-- `test_pcrlock_policy_bound` — VM-only: first boot leaves
-  pcrlock-bound root and swap tokens; `systemd-pcrlock predict`
-  lists PCR 11 in the protection mask (which only happens when
-  the installed UKI was described), and every PCR 11 value in
-  the policy is one the installed descriptions predict
-- `test_pcrlock_describes_installed_uki` — VM-only: every UKI on
-  the ESP has a description under `/var/lib/pcrlock.d`, and each
-  description equals a fresh one generated from the ESP file
-  (catches a stale description left by a hand-copied or replaced
-  UKI)
+- `test_pcrlock_policy_bound` — VM-only: green means enrolment really
+  happened on this boot. Root and swap must have no value-based token
+  left (it masks the pcrlock token and carries the boot regardless of
+  PCR 11), a pcrlock token carrying an NV policy with a non-empty
+  non-zero policy hash, and a recovery token; the enrol marker must be
+  present. `systemd-pcrlock predict` must list PCR 11 in the protection
+  mask (which only happens when the installed UKI was described), and
+  every PCR 11 value in the policy must be one the installed
+  descriptions predict. `systemd-cryptsetup` does not log which token
+  unlocked a volume, so the suite does not pretend to trace it: the
+  proof is the token inventory above, plus the OTA controlled boot
+  after value-token removal in `test_update.py`
 
 The image tests run by default. The suite is the only automated
 evidence that an image is sound, so a run that skips all of it is
@@ -185,6 +189,19 @@ build inputs (`require_fresh_image`). Under nspawn, `vm_only`
 tests and the `update`/`bootcount`/`notpm` suites skip cleanly —
 they are not covered by a hosted run. `make check` is the
 pre-merge ritual: lint plus the full suite.
+
+**Strict mode**: `make test` sets `OPERATOR_TEST_STRICT=1` by default.
+Runtime capability skips (missing devel keyring, non-desktop image,
+missing host tools) then fail instead of skipping. Backend skips still
+skip: `--skip-image`, nspawn `vm_only`, and the no-TPM gate. A local
+production-image run may set `STRICT=0` when the missing devel keyring
+is expected. `make test` also prints the slowest tests
+(`--durations=10`); that report is advisory, not a gate.
+
+**Stale VM guard**: machine names are deterministic per worktree. If a
+VM leaked by a dead session still owns this worktree's name, collection
+aborts with the recorded pid and how to stop it, instead of cascading
+into one fixture error per guest test.
 
 **Shared-boot hygiene**: the guest boots once per session, so tests
 that mutate system state must clean up after *and* defend against
@@ -263,10 +280,11 @@ is the expected TPM behavior, not an install failure). See
 image through systemd-boot repeatedly in one VM lifetime: the factory
 entry boots uncounted, a `+3-0` counted entry is blessed on a clean
 boot, three boots with a failing unit decrement to `+0-3`, and
-systemd-boot then falls back to the previous plain entry. The static
 scaffolding (tries=3, no `default` line) is also asserted by
-`test_boot_counting_configuration` in the image smoke suite. See
-docs/boot-counting.md.
+`test_boot_counting_configuration` in the image smoke suite. The image
+is staged under the worktree `.state/` tree (not quota-capped `/tmp`),
+reached through a short runtime-dir symlink so swtpm's socket path
+stays short. See docs/boot-counting.md.
 
 ### No TPM (end-to-end in the VM)
 

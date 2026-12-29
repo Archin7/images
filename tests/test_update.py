@@ -50,6 +50,9 @@ from smokeenv import (
     CHILD_ENV,
     FIRSTBOOT_CREDENTIALS,
     ROOT,
+    capability_skip,
+    is_pcrlock_token,
+    pcrlock_token_ok,
     ssh_argv,
     ssh_bytes,
     ssh_control_exit,
@@ -348,15 +351,10 @@ def _tokens(machine: Machine, part: str) -> dict[int, dict]:
 def _is_pcrlock(token: dict) -> bool:
     """A systemd-tpm2 token that unseals through the pcrlock NV index.
 
-    The exported JSON spells the flag `tpm2_pcrlock` (underscore, boolean) even
-    though luksDump prints `tpm2-pcrlock`. Only the explicit flag counts: the
-    neighbouring `tpm2_pcrlock_nv` is the NV policy blob and says nothing about
-    the token type.
+    Delegates to smokeenv: only the explicit flag counts, not the
+    neighbouring NV-policy blob field.
     """
-    value = token.get("tpm2_pcrlock", token.get("tpm2-pcrlock"))
-    if isinstance(value, bool):
-        return value
-    return isinstance(value, str) and value.strip().lower() == "true"
+    return is_pcrlock_token(token)
 
 
 def _policy_pcrs(policy: dict) -> str:
@@ -657,7 +655,7 @@ def upgrade(
     harness when it closes.
     """
     if not (ROOT / "updates/gnupg").is_dir():
-        pytest.skip("no dev update-signing key (`make update-key`)")
+        capability_skip("no dev update-signing key (`make update-key`)")
 
     images = _images()
     assert images, "no built image; run `make build PROFILES=devel` first"
@@ -826,6 +824,7 @@ def test_upgrade(upgrade: Upgrade) -> None:
     record("", f"v2 entry after first reboot: {'blessed' if blessed in entries else 'counted'}")
 
 
+@pytest.mark.after_upgrade
 def test_pcrlock_policy_covers_the_kernel_after_an_update(upgrade: Upgrade) -> None:
     """The pcrlock policy must still cover PCR 11 on the updated boot.
 
@@ -841,6 +840,7 @@ def test_pcrlock_policy_covers_the_kernel_after_an_update(upgrade: Upgrade) -> N
     )
 
 
+@pytest.mark.after_upgrade
 def test_pcrlock_alone_unlocks_the_updated_uki(upgrade: Upgrade) -> None:
     """Root must unlock from the pcrlock token after the UKI was replaced.
 
@@ -866,6 +866,12 @@ def test_pcrlock_alone_unlocks_the_updated_uki(upgrade: Upgrade) -> None:
         assert any(_is_pcrlock(token) for token in exported.values()), (
             f"{part} has no pcrlock token; there is no binding to test"
         )
+        assert any(pcrlock_token_ok(token) for token in exported.values()), (
+            f"{part} pcrlock token lacks an NV policy or a non-empty policy hash"
+        )
+        assert any(
+            token.get("type") == "systemd-recovery" for token in exported.values()
+        ), f"{part} has no recovery token; enrollment is incomplete"
         # The enrol removes the value-based tokens on the first boot. If they
         # are already gone the test starts from its controlled state; any that
         # remain are removed below.
@@ -988,6 +994,7 @@ def _sign_uki(source: Path, target: Path) -> None:
     )
 
 
+@pytest.mark.after_upgrade
 def test_pcrlock_refuses_an_undescribed_uki(upgrade: Upgrade) -> None:
     """A kernel the policy does not authorise must not unlock root.
 
@@ -1015,6 +1022,12 @@ def test_pcrlock_refuses_an_undescribed_uki(upgrade: Upgrade) -> None:
         assert any(_is_pcrlock(token) for token in exported.values()), (
             f"{part} has no pcrlock token; there is no kernel binding to test"
         )
+        assert any(pcrlock_token_ok(token) for token in exported.values()), (
+            f"{part} pcrlock token lacks an NV policy or a non-empty policy hash"
+        )
+        assert any(
+            token.get("type") == "systemd-recovery" for token in exported.values()
+        ), f"{part} has no recovery token; enrollment is incomplete"
         for token_id, token in sorted(exported.items()):
             if token.get("type") != "systemd-tpm2" or _is_pcrlock(token):
                 continue
