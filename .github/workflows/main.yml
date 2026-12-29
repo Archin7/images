@@ -23,13 +23,7 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Set up Python
-        run: uv python install
-
-      - name: Install project dependencies
-        run: uv sync --locked
-
-      - name: Install mkosi dependencies
+      - name: Install system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -37,6 +31,9 @@ jobs:
             systemd-container \
             qemu-utils \
             systemd-boot
+      
+      - name: Install Python dependencies
+        run: uv sync --locked
 
       - name: Build image
         run: make build
