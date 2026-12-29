@@ -47,8 +47,10 @@ done:
 • CI/CD: `.github/workflows/ci.yml` — lint + signed
   `desktop,shell,devel` build + `make test` on pushes to `main` and
   pull requests (including forks) on GitHub-hosted `ubuntu-24.04`
-  runners, smoke tests on the nspawn backend; VM-only suites skip
-  there and run locally under the VM backend. Release
+  runners, smoke tests on the nspawn backend; hosted jobs relax
+  Ubuntu's AppArmor userns restriction for mkosi's sandbox.
+  VM-only suites skip there and run locally under the VM backend.
+  Release
   signing/publishing stays manual-dispatch in `release.yml`, also
   on hosted runners.
 • dev env: pinned Nix flake (`flake.nix`/`flake.lock`, `.envrc`)

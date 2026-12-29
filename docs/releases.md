@@ -95,8 +95,10 @@ apart; see docs/update-server.md for the store configuration.
 including forks, on a GitHub-hosted `ubuntu-24.04` runner. mkosi
 builds the Fedora image from its tools tree, so the host needs no
 Fedora toolchain; the job installs `systemd-container` (nspawn),
-`rpm`, and a current Rust, then runs the smoke suite on the nspawn
-backend (`BACKEND=nspawn`), which needs no KVM. The image is built
+`rpm`, and a current Rust, relaxes Ubuntu's AppArmor
+unprivileged-userns restriction for mkosi's sandbox, then runs
+the smoke suite on the nspawn backend (`BACKEND=nspawn`), which
+needs no KVM. The image is built
 signed with the generated test identity (kept in a per-job temp
 directory), not unsigned, because an unsigned image cannot boot
 under `usr=signed`; the nspawn backend dissects the image without

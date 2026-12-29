@@ -11,8 +11,9 @@
 # capability skips fail, while backend skips under nspawn still skip.
 #
 # Host dependencies (see the install step): systemd-container for
-# nspawn, rpm for the extctl RPM, and a current Rust (apt's cargo is too
-# old for the edition-2024 crates, hence rustup).
+# nspawn, rpm for the extctl RPM, a current Rust (apt's cargo is too
+# old for the edition-2024 crates, hence rustup), and relaxing Ubuntu's
+# AppArmor userns restriction for mkosi's sandbox (see the install step).
 #
 # The image is built signed with the throwaway test identity that
 # `make init` generates, kept job-private under a per-job
@@ -72,6 +73,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y rpm jq systemd-container sbsigntool mtools
+          # Ubuntu 24.04's AppArmor restriction (kernel.apparmor_restrict_
+          # unprivileged_userns=1) leaves mkosi's unprivileged sandbox without
+          # CAP_SETPCAP, and its capability setup dies with EPERM. This runner
+          # is ephemeral and single-use, so relax the restriction for the job.
+          # Guarded: kernels without the sysctl (non-Ubuntu) skip it.
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
           rustup component add rustfmt clippy
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
